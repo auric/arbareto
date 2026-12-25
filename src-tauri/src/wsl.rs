@@ -6930,7 +6930,10 @@ mod tests {
                     .iter()
                     .any(|image| image.eq_ignore_ascii_case("wslhost.exe"))
             });
-            assert!(joined, "wslhost.exe in the Job while the anchor runs: {images:?}");
+            assert!(
+                joined,
+                "wslhost.exe in the Job while the anchor runs: {images:?}"
+            );
             assert_eq!(count, Some(0), "no Linux descendant");
             supervisor.ended(operation, false);
         }

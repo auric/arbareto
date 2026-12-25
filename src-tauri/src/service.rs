@@ -3983,7 +3983,9 @@ mod tests {
         let send = |operation: &str, payload: Value| {
             answer(&shell.stores, &Fake::default(), &[], operation, &payload)
         };
-        let read = send("readSyncSettings", json!({})).expect("answer").expect("settings");
+        let read = send("readSyncSettings", json!({}))
+            .expect("answer")
+            .expect("settings");
         assert_eq!(
             read["backgroundFetch"],
             json!({ "enabled": false, "minutes": 15, "remotes": "default", "available": NETWORK_FACTS })
@@ -4886,18 +4888,24 @@ mod tests {
             r#"{"kind":"public","progress":{"requestId":"\ud800A"}}"#.to_string(),
             r#"{"\ud800":"process"}"#.to_string(),
         ];
-        frames.push(format!(r#"{{"kind":"public","response":{{"text":"\ud800","requestId":"{CALL}"}}}}"#));
+        frames.push(format!(
+            r#"{{"kind":"public","response":{{"text":"\ud800","requestId":"{CALL}"}}}}"#
+        ));
         for frame in &frames {
             assert_eq!(routed(frame), routed_by_three_decodes(frame), "{frame}");
         }
         assert_eq!(
             routed(r#"{"kind":"process","process":{"type":"run","callId":"\ud800"}}"#),
-            Some(Routed::Process(json!({ "kind": "process", "process": { "type": "run", "callId": null } }))),
+            Some(Routed::Process(
+                json!({ "kind": "process", "process": { "type": "run", "callId": null } })
+            )),
             "a lone surrogate decodes to null"
         );
         assert_eq!(
             routed(&frames[19]),
-            Some(Routed::Renderer(ToRenderer::Response(json!({ "text": null, "requestId": CALL }))))
+            Some(Routed::Renderer(ToRenderer::Response(
+                json!({ "text": null, "requestId": CALL })
+            )))
         );
         for refused in [2, 3, 4, 9, 10, 11, 12, 13, 14, 16, 17, 18] {
             assert_eq!(routed(&frames[refused]), None, "{}", frames[refused]);

@@ -30,8 +30,8 @@ use windows::Win32::System::Threading::{
 };
 
 use crate::bootstrap::{
-    ContextIdentity, ContextKind, Contexts, Identity, PhysicalIdentity, git_holder,
-    identity_reply, native_identity, read_identity,
+    ContextIdentity, ContextKind, Contexts, Identity, PhysicalIdentity, git_holder, identity_reply,
+    native_identity, read_identity,
 };
 use crate::close::{Mutation, Running};
 use crate::dialogs::Registered;
@@ -3349,7 +3349,10 @@ impl ProcessRequests {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.starts_with(CANDIDATE_PREFIX));
-            let directory = target.git_directory.as_ref().map(|(path, _)| path.as_path());
+            let directory = target
+                .git_directory
+                .as_ref()
+                .map(|(path, _)| path.as_path());
             if !named || file.parent() != directory {
                 return Err(INVALID);
             }
@@ -4988,13 +4991,7 @@ impl ProcessRequests {
                     _ => None,
                 };
                 Box::new(move || {
-                    me.bind_wsl(
-                        generation,
-                        &bootstrap,
-                        &repository_id,
-                        repository,
-                        &call,
-                    )
+                    me.bind_wsl(generation, &bootstrap, &repository_id, repository, &call)
                 })
             },
             move || {
@@ -9560,8 +9557,7 @@ pub(crate) mod tests {
     const WSL_GUID: &str = "{c6d24ae9-40f2-40bf-b35d-bf0b6ca4ea00}";
     const WSL_PATH: &str = r"\\wsl.localhost\Ubuntu-24.04\home\u\repo";
     /// The identity probe output of a repository `register`: the context path, then the Git directory.
-    const REGISTER_IDS: &[u8] =
-        b"Sid 4242 ef53:fedc9aa3bd65bc57\nid 4243 ef53:fedc9aa3bd65bc57\n";
+    const REGISTER_IDS: &[u8] = b"Sid 4242 ef53:fedc9aa3bd65bc57\nid 4243 ef53:fedc9aa3bd65bc57\n";
 
     /// The Git directory of `REGISTER_IDS`.
     fn wsl_git_directory() -> wsl::WslIdentity {

@@ -2309,9 +2309,15 @@ pub(crate) mod tests {
     const UPDATE: &str = "submodule-update";
 
     fn run_text(paths: &[String], program_count: u64, unchecked_count: u64) -> String {
-        run_confirmation(Path::new(RUN_ROOT), UPDATE, paths, program_count, unchecked_count)
-            .expect("a known action")
-            .text
+        run_confirmation(
+            Path::new(RUN_ROOT),
+            UPDATE,
+            paths,
+            program_count,
+            unchecked_count,
+        )
+        .expect("a known action")
+        .text
     }
 
     // Feature 025 plan.md "Texts" `programsRemove` and `programsSync`. Initialize shows no program dialog (plan.md D8).
@@ -2323,15 +2329,21 @@ pub(crate) mod tests {
         };
         assert_eq!(
             text("submodule-update").as_deref(),
-            Some("Update submodules runs 2 programs from lib/a. Run them only if you trust these submodules.")
+            Some(
+                "Update submodules runs 2 programs from lib/a. Run them only if you trust these submodules."
+            )
         );
         assert_eq!(
             text("submodule-remove").as_deref(),
-            Some("Remove submodule runs 2 programs from lib/a. Run them only if you trust these submodules.")
+            Some(
+                "Remove submodule runs 2 programs from lib/a. Run them only if you trust these submodules."
+            )
         );
         assert_eq!(
             text("submodule-sync").as_deref(),
-            Some("Synchronize submodule URLs runs 2 programs from lib/a. Run them only if you trust these submodules.")
+            Some(
+                "Synchronize submodule URLs runs 2 programs from lib/a. Run them only if you trust these submodules."
+            )
         );
         for action in ["submodule-init", "submodules", ""] {
             assert_eq!(text(action), None, "{action}");
@@ -2341,14 +2353,22 @@ pub(crate) mod tests {
     #[test]
     fn an_unknown_run_action_shows_no_dialog_and_declines() {
         let fake = Fake::pressing(&[Press::Label("Run")]);
-        assert!(!confirm_run(&fake, Path::new(RUN_ROOT), "submodule-init", &paths(1), 1, 0));
+        assert!(!confirm_run(
+            &fake,
+            Path::new(RUN_ROOT),
+            "submodule-init",
+            &paths(1),
+            1,
+            0
+        ));
         assert!(fake.calls().is_empty());
     }
 
     #[test]
     fn the_run_confirmation_shows_the_contract_delta_12_text_with_run_and_a_cancel_default() {
         let lib = [format!(r"{RUN_ROOT}\lib\a"), format!(r"{RUN_ROOT}\lib\b")];
-        let confirmation = run_confirmation(Path::new(RUN_ROOT), UPDATE, &lib, 4, 0).expect("a known action");
+        let confirmation =
+            run_confirmation(Path::new(RUN_ROOT), UPDATE, &lib, 4, 0).expect("a known action");
         assert_eq!(
             confirmation.instruction.as_deref(),
             Some("Run the programs of these submodules?")
@@ -2434,7 +2454,14 @@ pub(crate) mod tests {
             0
         ));
         for press in CANCELS {
-            assert!(!confirm_run(&Fake::pressing(&[press]), root, UPDATE, &paths, 1, 0));
+            assert!(!confirm_run(
+                &Fake::pressing(&[press]),
+                root,
+                UPDATE,
+                &paths,
+                1,
+                0
+            ));
         }
     }
 
@@ -3144,8 +3171,11 @@ pub(crate) mod tests {
         };
         let full = "a".repeat(SAVE_TEXT_FILE_BYTES);
         assert_eq!(
-            save_text_file(&native, &json!({ "text": full, "suggestedName": SAVE_TEXT_FILE_NAME }))
-                .map(|v| v["result"].clone()),
+            save_text_file(
+                &native,
+                &json!({ "text": full, "suggestedName": SAVE_TEXT_FILE_NAME })
+            )
+            .map(|v| v["result"].clone()),
             Ok(json!("saved"))
         );
         assert_eq!(

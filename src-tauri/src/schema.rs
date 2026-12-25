@@ -156,12 +156,10 @@ pub fn native_first(
             .as_str()
             .is_some_and(|path| path.split('/').all(crate::file_facts::is_component)),
         // Feature 027 data-model §1: typify drops the integer range of `minutes`.
-        Some("setBackgroundFetch") => payload["minutes"]
-            .as_u64()
-            .is_some_and(|minutes| {
-                (u64::from(BACKGROUND_MINUTES_MIN)..=u64::from(BACKGROUND_MINUTES_MAX))
-                    .contains(&minutes)
-            }),
+        Some("setBackgroundFetch") => payload["minutes"].as_u64().is_some_and(|minutes| {
+            (u64::from(BACKGROUND_MINUTES_MIN)..=u64::from(BACKGROUND_MINUTES_MAX))
+                .contains(&minutes)
+        }),
         // Feature 018 contract Δ3: typify drops the integer range of both sizes. `setFonts` answers a refused name with its reason.
         Some("setFonts") => Fonts::parse(payload) != Err(FontRefusal::Form),
         // Feature 006 data-model §8: typify drops the item bound and the repeat rule of `languages`.
@@ -509,9 +507,14 @@ pub fn event(value: &Value) -> bool {
     };
     typed::<event::ServiceEvent>(value).is_some_and(|event| {
         value["type"] == "backgroundFetch"
-            && value.get("changed").is_none_or(|changed| changed.as_u64().is_some())
+            && value
+                .get("changed")
+                .is_none_or(|changed| changed.as_u64().is_some())
             && utc_time(&event.at).is_some()
-            && event.remote.as_deref().is_none_or(|remote| !remote.is_empty())
+            && event
+                .remote
+                .as_deref()
+                .is_none_or(|remote| !remote.is_empty())
             && event.output.as_deref().is_none_or(|output| {
                 output.len() <= OUTPUT_TAIL_BYTES && tail_lines(output) <= OUTPUT_TAIL_LINES
             })
@@ -532,13 +535,21 @@ fn skipped_valid(value: &Value) -> bool {
     };
     !list.is_empty()
         && list.len() <= SYNC_REMOTES
-        && list.iter().all(|s| s["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
-        && list.iter().all(|s| s.get("value").is_none() || s["reason"] == "helper")
+        && list.iter().all(|s| {
+            s["remote"]
+                .as_str()
+                .is_some_and(|remote| !remote.is_empty())
+        })
+        && list
+            .iter()
+            .all(|s| s.get("value").is_none() || s["reason"] == "helper")
         && (value["outcome"] == "fetched"
             || value["outcome"] == "failed"
             || (value["outcome"] == "skipped"
                 && list.len() >= 2
-                && ["remote", "reason", "value"].iter().all(|key| value.get(key) == list[0].get(key))))
+                && ["remote", "reason", "value"]
+                    .iter()
+                    .all(|key| value.get(key) == list[0].get(key))))
 }
 
 /// User decision 2026-12-14 (G7): only `failed` carries `failures`, with 1 to `SYNC_REMOTES` entries.
@@ -554,10 +565,16 @@ fn failures_valid(value: &Value, tail_lines: impl Fn(&str) -> usize) -> bool {
     value["outcome"] == "failed"
         && !list.is_empty()
         && list.len() <= SYNC_REMOTES
-        && list.iter().all(|f| f["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
+        && list.iter().all(|f| {
+            f["remote"]
+                .as_str()
+                .is_some_and(|remote| !remote.is_empty())
+        })
         && outputs().map(str::len).sum::<usize>() <= OUTPUT_TAIL_BYTES
         && outputs().map(&tail_lines).sum::<usize>() <= OUTPUT_TAIL_LINES
-        && ["remote", "exitCode", "output"].iter().all(|key| value.get(key) == list[0].get(key))
+        && ["remote", "exitCode", "output"]
+            .iter()
+            .all(|key| value.get(key) == list[0].get(key))
 }
 
 /// The `process`, `mutation`, and `trust` refused codes are one contract §6 list. typify gives each schema its own enum.

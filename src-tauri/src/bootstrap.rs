@@ -662,10 +662,8 @@ pub(crate) mod tests {
             Some(fixture.path("outer"))
         );
         // The path of a junction reaches the same Git directory.
-        if crate::process_requests::tests::junction(
-            &fixture.path("linked"),
-            &fixture.path("outer"),
-        ) {
+        if crate::process_requests::tests::junction(&fixture.path("linked"), &fixture.path("outer"))
+        {
             assert_eq!(
                 holder("linked/sub", "outer/.git/modules/m"),
                 Some(fixture.path("linked/sub"))
@@ -674,13 +672,8 @@ pub(crate) mod tests {
             println!("SKIP junction: missing capability ntfs-junction (unverified)");
         }
 
-        let refused = |case: &str| {
-            assert_eq!(
-                holder("outer/sub", "outer/.git/modules/m"),
-                None,
-                "{case}"
-            )
-        };
+        let refused =
+            |case: &str| assert_eq!(holder("outer/sub", "outer/.git/modules/m"), None, "{case}");
         file("outer/sub", "../.git/modules/m");
         refused("no prefix");
         file("outer/sub", "gitdir: \n");

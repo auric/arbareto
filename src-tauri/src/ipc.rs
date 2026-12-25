@@ -3383,7 +3383,10 @@ mod tests {
     #[test]
     fn set_background_target_is_forwarded_and_set_background_fetch_is_answered_natively() {
         assert!(!NATIVE_FIRST.contains(&"setBackgroundTarget"));
-        for payload in [json!({ "repositoryId": OPERATION_ID }), json!({ "repositoryId": null })] {
+        for payload in [
+            json!({ "repositoryId": OPERATION_ID }),
+            json!({ "repositoryId": null }),
+        ] {
             let (ipc, frames, _) = connected(Box::new(|| Ok(None)));
             let body = request("setBackgroundTarget", payload).to_string();
             assert_eq!(

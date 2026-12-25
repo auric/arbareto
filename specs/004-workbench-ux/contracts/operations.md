@@ -342,6 +342,11 @@ No file decision gives a line refusal, so the `readComparison` `fileAction` neve
   - Reach read: a checked-out row can have a HEAD that differs from its target. Its reach read (`rev-list -n 1 <target> --not --all`) then starts with the other reads of that row. This holds for the list review and the update. Its result applies at the same place in the plan as before.
 - Every other §12 rule stays: the refusals, the update protocol, the progress, the deadlines, the reconciliation, and the remedies.
 
+### A submodule that loses its `.git` (2026-12-25)
+
+- The window of a submodule never acts on the superproject. After `git submodule deinit`, or when its `.git` goes away in another way, each read and each mutation of that window refuses with `REPOSITORY_UNAVAILABLE` (001 §6 "Repository binding").
+- The window works again after `git submodule update`, at the next refresh. `git submodule absorbgitdirs` keeps the identity of the Git directory, so the window stays usable. A new open of the folder after it registers the new paths.
+
 ## Δ13 Changes to 002 deltas
 
 - 002 Δ8: after a 004 outcome that the user started, the view refreshes with `{oid}` and shows no refs-changed notice (Δ8).

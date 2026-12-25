@@ -29,11 +29,13 @@ const ROOT = "/home/u/repo with space";
 
 describe("wslCommandLineUnits (contract §6 \"Process fields\")", () => {
   // T378: the 7th wrapper argument `noexp` is `1` when the probe fact `noexpand` is 0, and empty otherwise.
+  // The binding holds the widest inode and file-system ID (contract §6 "Repository binding").
   test("it measures the shell argument array with the widest unit number and the noexp argument", () => {
     const args = ["--no-lazy-fetch", "diff-files", "-p", "--", "a b", 'q"uote\\'];
     for (const [noexpand, noexp] of [[true, "1"], [false, ""]] as const) {
       const shell = [
         "--distribution", LAUNCH.distro, "--cd", "/", "--exec", "/bin/sh", "-c", wslProcess.wrapper.join("\n"), "sh",
+        "bind", "/usr/bin/stat", ROOT, "18446744073709551615 ef53:ffffffffffffffff",
         `arbareto-${OPERATION}-4294967295.scope`, "read", "", LAUNCH.systemdRun, LAUNCH.systemctl, LAUNCH.setsid, noexp, LAUNCH.git,
         "--no-lazy-fetch", "-C", ROOT, ...args.slice(1),
       ];

@@ -12,7 +12,7 @@ printOrigin("../support/wrapper-exports.ts", import.meta.dir);
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
 
 test("WRAPPER_EXPORTS holds the exact names that the wrapper exports", () => {
-  expect([...WRAPPER_EXPORTS].sort()).toEqual(["ARBARETO_REBASE_PLAN", "GCM_INTERACTIVE", "GIT_EDITOR", "GIT_INDEX_FILE", "GIT_PROTOCOL_FROM_USER", "GIT_SEQUENCE_EDITOR", "GIT_TERMINAL_PROMPT", "LC_ALL", "SSH_ASKPASS_REQUIRE"]);
+  expect([...WRAPPER_EXPORTS].sort()).toEqual(["ARBARETO_REBASE_PLAN", "GCM_INTERACTIVE", "GIT_CEILING_DIRECTORIES", "GIT_EDITOR", "GIT_INDEX_FILE", "GIT_PROTOCOL_FROM_USER", "GIT_SEQUENCE_EDITOR", "GIT_TERMINAL_PROMPT", "LC_ALL", "SSH_ASKPASS_REQUIRE"]);
 });
 
 test("the compare names each wrapper export that differs or is absent, and ignores the names that each wsl.exe start sets", () => {

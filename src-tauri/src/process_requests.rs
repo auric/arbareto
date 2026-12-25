@@ -30,8 +30,8 @@ use windows::Win32::System::Threading::{
 };
 
 use crate::bootstrap::{
-    ContextIdentity, ContextKind, Contexts, Identity, PhysicalIdentity, identity_reply,
-    native_identity, read_identity,
+    ContextIdentity, ContextKind, Contexts, Identity, PhysicalIdentity, git_holder,
+    identity_reply, native_identity, read_identity,
 };
 use crate::close::{Mutation, Running};
 use crate::dialogs::Registered;
@@ -258,6 +258,8 @@ fn installation_root(selected: &Path) -> PathBuf {
 struct Repository {
     worktree_root: PathBuf,
     git_directory: PathBuf,
+    /// Read at `register`. Each registered run needs it at the `.git` that Git would find (contract §6 "Repository binding").
+    git_identity: PhysicalIdentity,
     common_directory: PathBuf,
     /// A WSL identity read of a stored path runs with this Git (gaps.md W2).
     git_installation_id: String,
@@ -508,7 +510,8 @@ struct Target {
     bootstrap_id: Option<String>,
     /// `None` for a probe, whose context identity is the executable identity.
     git_identity: Option<Identity>,
-    git_directory: Option<PathBuf>,
+    /// The registered Git directory and its identity.
+    git_directory: Option<(PathBuf, PhysicalIdentity)>,
     /// A WSL Git, and the Linux form of `current_dir` (contract §11 "Paths and file access").
     wsl: Option<(wsl::Installation, String)>,
     clone: Option<CloneTarget>,
@@ -559,8 +562,8 @@ struct Drain {
     waiting: [bool; 2],
     /// The process handle signaled. A stream without a budget then takes the bytes of its next peek.
     exited: bool,
-    /// A WSL run read its first stdout byte, and that byte was the start byte.
-    first: Option<bool>,
+    /// The first stdout byte of a WSL run: `STARTED` or `UNBOUND` of the wrapper, or any other byte.
+    first: Option<u8>,
 }
 
 const STREAMS: [OutputStream; 2] = [OutputStream::Stdout, OutputStream::Stderr];
@@ -3346,7 +3349,8 @@ impl ProcessRequests {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.starts_with(CANDIDATE_PREFIX));
-            if !named || file.parent() != target.git_directory.as_deref() {
+            let directory = target.git_directory.as_ref().map(|(path, _)| path.as_path());
+            if !named || file.parent() != directory {
                 return Err(INVALID);
             }
         }
@@ -3364,9 +3368,9 @@ impl ProcessRequests {
             _ => None,
         };
         // Contract §11 "Process launch": a WSL Git runs through the wrapper, and `-C` takes the Linux directory.
-        let (wsl_command, full, environment) = match &target.wsl {
+        let (wsl_command, full, mut environment) = match &target.wsl {
             Some((installation, directory)) => {
-                let command = self.wsl_run_command(
+                let mut command = self.wsl_run_command(
                     &mut state,
                     operation_id,
                     installation,
@@ -3379,6 +3383,12 @@ impl ProcessRequests {
                     script,
                     plan_id,
                 )?;
+                // A script run names its own repositories, so it needs no binding.
+                if let (None, Some((_, PhysicalIdentity::Wsl(identity)))) =
+                    (script, &target.git_directory)
+                {
+                    command = command.bind(directory, identity);
+                }
                 (Some(command), Vec::new(), Vec::new())
             }
             None => {
@@ -3475,8 +3485,17 @@ impl ProcessRequests {
                 if let Err(code) = me.revalidate(&target, now) {
                     return refused(code);
                 }
+                // Contract §6 "Repository binding": the ceiling keeps a Git that skips a damaged `.git` out of the repositories above.
+                if let Some((_, PhysicalIdentity::Windows(identity))) = &target.git_directory {
+                    let Some(holder) = git_holder(&target.current_dir, *identity) else {
+                        return refused(Code::RepositoryUnavailable);
+                    };
+                    if let Some(above) = holder.parent() {
+                        environment.push(("GIT_CEILING_DIRECTORIES".into(), above.into()));
+                    }
+                }
                 let held = plan_id.as_deref().map(|id| {
-                    let git_directory = target.git_directory.as_deref().ok_or(INVALID)?;
+                    let (git_directory, _) = target.git_directory.as_ref().ok_or(INVALID)?;
                     let launch = &me.config.launch_directory;
                     let program = target.wsl.is_none();
                     rebase_plan::hold(launch, id, git_directory, program, &stop.flag).ok_or(INVALID)
@@ -3777,7 +3796,10 @@ impl ProcessRequests {
                     current_dir: repository.worktree_root.clone(),
                     bootstrap_id: None,
                     git_identity,
-                    git_directory: Some(repository.git_directory.clone()),
+                    git_directory: Some((
+                        repository.git_directory.clone(),
+                        repository.git_identity.clone(),
+                    )),
                     wsl,
                     clone: None,
                     worktree: None,
@@ -4483,12 +4505,6 @@ impl ProcessRequests {
                     return Err(UNKNOWN);
                 }
                 self.own(&mut state, bootstrap_id, operation_id, now)?;
-                let repository = Repository {
-                    worktree_root,
-                    git_directory,
-                    common_directory,
-                    git_installation_id: git_id.to_string(),
-                };
                 match (state.gits.get(git_id).ok_or(UNKNOWN)?, context.identity) {
                     (Git::Windows { .. }, ContextIdentity::Windows(_)) => {}
                     (Git::Wsl(installation), ContextIdentity::Wsl) => {
@@ -4500,7 +4516,8 @@ impl ProcessRequests {
                             repository_id,
                             &context.path,
                             &installation,
-                            repository,
+                            [worktree_root, git_directory, common_directory],
+                            git_id,
                             call_id,
                             read_at,
                         );
@@ -4508,7 +4525,7 @@ impl ProcessRequests {
                     _ => return Err(INVALID),
                 }
                 let repository_id = repository_id.to_string();
-                // The identity read of the context path is a walk (contract §6 "Walks").
+                // The identity reads of the context path and the Git directory are a walk (contract §6 "Walks").
                 self.spawn_walk(
                     &mut state,
                     Reply::Frame("process", reply::register_deadline),
@@ -4517,11 +4534,25 @@ impl ProcessRequests {
                     read_at,
                     move |_| {
                         let revalidated = revalidate();
+                        let found = native_identity(&git_directory);
                         Box::new(move || {
                             me.bind(revalidated, &bootstrap, now, generation, &call, |state| {
+                                let Some(git_identity) = found else {
+                                    return Some(reply::refused(
+                                        &call,
+                                        Code::RepositoryUnavailable,
+                                    ));
+                                };
                                 if !state.issued.insert(repository_id.clone()) {
                                     return Some(reply::refused(&call, INVALID));
                                 }
+                                let repository = Repository {
+                                    worktree_root,
+                                    git_directory,
+                                    git_identity,
+                                    common_directory,
+                                    git_installation_id: git,
+                                };
                                 state.repositories.insert(repository_id, repository);
                                 Some(reply::register(&call, RegisterResultResult::Approved))
                             })
@@ -4896,34 +4927,32 @@ impl ProcessRequests {
         repository_id: &str,
         context_path: &Path,
         installation: &wsl::Installation,
-        repository: Repository,
+        paths: [PathBuf; 3],
+        git_id: &str,
         call_id: &str,
         read_at: Instant,
     ) -> Result<(), Code> {
         let mut state = self.state();
         let bound = state.wsl_bound.get(bootstrap_id).cloned().ok_or(INVALID)?;
-        let distro = &bound.installation.distro;
-        let inside = [
-            &repository.worktree_root,
-            &repository.git_directory,
-            &repository.common_directory,
-        ]
-        .iter()
-        .all(|path| wsl::linux_path(path, distro).is_some());
-        if bound.installation.guid != installation.guid || !inside {
+        let linux = |path: &Path| wsl::linux_path(path, &bound.installation.distro).ok_or(INVALID);
+        for path in &paths {
+            linux(path)?;
+        }
+        if bound.installation.guid != installation.guid {
             return Err(INVALID);
         }
-        let linux = wsl::linux_path(context_path, &bound.installation.distro).ok_or(INVALID)?;
+        let probed = [linux(context_path)?, linux(&paths[1])?];
         let n = Self::next_unit(&mut state, operation_id);
         self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
         let me = self.me.upgrade().ok_or(OWNERSHIP)?;
         let closer = Arc::clone(&me);
         let (generation, deadline) = (self.current(), self.walk_bound());
         let installation = installation.clone();
-        let (operation, bootstrap, repository_id, call) = (
+        let (operation, bootstrap, repository_id, git, call) = (
             operation_id.to_string(),
             bootstrap_id.to_string(),
             repository_id.to_string(),
+            git_id.to_string(),
             call_id.to_string(),
         );
         let destroyed = bootstrap.clone();
@@ -4941,18 +4970,26 @@ impl ProcessRequests {
                     &installation,
                     &operation,
                     n,
-                    &[linux],
+                    &probed,
                     &me.config.base_environment,
                     Some((stop.event.0, deadline)),
                 );
-                let same = found
-                    .first()
-                    .zip(bound.identity.as_ref())
-                    .is_some_and(|(found, bound)| found.as_ref() == Ok(bound));
+                let [worktree_root, git_directory, common_directory] = paths;
+                let repository = match (<[_; 2]>::try_from(found), &bound.identity) {
+                    (Ok([Ok(context), Ok(git_identity)]), Some(bound)) if context == *bound => {
+                        Some(Repository {
+                            worktree_root,
+                            git_directory,
+                            git_identity: PhysicalIdentity::Wsl(git_identity),
+                            common_directory,
+                            git_installation_id: git,
+                        })
+                    }
+                    _ => None,
+                };
                 Box::new(move || {
                     me.bind_wsl(
                         generation,
-                        same,
                         &bootstrap,
                         &repository_id,
                         repository,
@@ -4972,10 +5009,9 @@ impl ProcessRequests {
     fn bind_wsl(
         &self,
         generation: u64,
-        same: bool,
         bootstrap_id: &str,
         repository_id: &str,
-        repository: Repository,
+        repository: Option<Repository>,
         call_id: &str,
     ) -> Option<Value> {
         let mut state = self.state();
@@ -4984,7 +5020,10 @@ impl ProcessRequests {
         }
         let live = self.contexts.take(bootstrap_id, Instant::now()).is_ok();
         state.wsl_bound.remove(bootstrap_id);
-        if !same || !live || !state.issued.insert(repository_id.to_string()) {
+        let (Some(repository), true) = (repository, live) else {
+            return Some(reply::refused(call_id, UNKNOWN));
+        };
+        if !state.issued.insert(repository_id.to_string()) {
             return Some(reply::refused(call_id, UNKNOWN));
         }
         state
@@ -5420,9 +5459,10 @@ impl ProcessRequests {
             let mut data = &buffer[..read];
             // Contract §11 "Process launch": the service never gets the start byte.
             if run.wsl && stream == 0 && drain.first.is_none() {
-                let rest = wsl::started(data);
-                drain.first = Some(rest.is_some());
-                data = rest.unwrap_or(data);
+                drain.first = Some(data[0]);
+                if matches!(data[0], wsl::STARTED | wsl::UNBOUND) {
+                    data = &data[1..];
+                }
             }
             drop(drain);
             if !data.is_empty() {
@@ -5526,7 +5566,8 @@ impl ProcessRequests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .0;
         }
-        let started = drain.first == Some(true);
+        let started = drain.first == Some(wsl::STARTED);
+        let unbound = drain.first == Some(wsl::UNBOUND);
         drop(drain);
 
         if let Some(tracker) = &run.tracker {
@@ -5543,7 +5584,12 @@ impl ProcessRequests {
         *lock(&run.exited) = true;
         // Contract §11 "Process launch": a WSL process that ended by itself without the start byte did not start in its scope.
         let reply = if run.wsl && !started && exit_code.is_some() && expired.is_none() {
-            reply::refused(&run.call_id, OWNERSHIP)
+            let code = if unbound {
+                Code::RepositoryUnavailable
+            } else {
+                OWNERSHIP
+            };
+            reply::refused(&run.call_id, code)
         } else {
             reply::exit(&run.call_id, exit_code, active, expired)
         };
@@ -9256,20 +9302,21 @@ pub(crate) mod tests {
         })
     }
 
-    /// Registers the test binary as Git and a repository with the three roots as given. Registration opens no root.
+    /// Registers the test binary as Git and a repository with the three roots as given.
+    /// `register` reads the Git directory, so the roots replace the paths of a real folder after it.
     fn register_roots(harness: &Harness, roots: [&str; 3]) -> Workspace {
         let git = harness.register_git(&test_exe());
         let worktree = harness.fixture.path(&uuid());
-        std::fs::create_dir(&worktree).expect("discovery folder");
-        let bootstrap_id = harness
-            .contexts
-            .create(ContextKind::RepositoryDiscovery, &worktree, Instant::now())
-            .expect("discovery context");
-        let repository = uuid();
-        harness.register(json!({
-            "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository,
-            "worktreeRoot": roots[0], "gitDirectory": roots[1], "commonDirectory": roots[2],
-        }));
+        std::fs::create_dir_all(worktree.join(".git")).expect("discovery folder");
+        let repository = harness.register_repository(&git, &worktree);
+        {
+            let mut state = harness.requests.state();
+            let bound = state.repositories.get_mut(&repository).expect("bound");
+            let [root, git_directory, common_directory] = roots.map(PathBuf::from);
+            bound.worktree_root = root;
+            bound.git_directory = git_directory;
+            bound.common_directory = common_directory;
+        }
         Workspace {
             git,
             repository,
@@ -9455,6 +9502,37 @@ pub(crate) mod tests {
     }
 
     /// Contract §11: a WSL repository never runs Git for Windows. No distro has this name, so no process reaches WSL.
+    /// Contract §6 "Repository binding": each registered run needs the registered Git directory, and its Git never looks above the worktree.
+    #[test]
+    fn a_registered_run_gets_the_ceiling_and_refuses_another_git_directory() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let run = || harness.run(&uuid(), &workspace, &["env", "GIT_CEILING_DIRECTORIES"]);
+        let line = harness.output_line(&run(), "stdout", "ENV");
+        let above = workspace.worktree.parent().expect("parent");
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).expect("ENV"),
+            json!({ "GIT_CEILING_DIRECTORIES": above })
+        );
+
+        let git_directory = workspace.worktree.join(".git");
+        std::fs::remove_dir(&git_directory).expect("remove");
+        let call = run();
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "REPOSITORY_UNAVAILABLE"),
+            "gone"
+        );
+        // A new folder at the same path has another file ID.
+        std::fs::create_dir(&git_directory).expect("create");
+        let call = run();
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "REPOSITORY_UNAVAILABLE"),
+            "replaced"
+        );
+    }
+
     #[test]
     fn a_windows_git_never_runs_in_a_registered_wsl_repository() {
         let harness = Harness::child();
@@ -9481,6 +9559,18 @@ pub(crate) mod tests {
 
     const WSL_GUID: &str = "{c6d24ae9-40f2-40bf-b35d-bf0b6ca4ea00}";
     const WSL_PATH: &str = r"\\wsl.localhost\Ubuntu-24.04\home\u\repo";
+    /// The identity probe output of a repository `register`: the context path, then the Git directory.
+    const REGISTER_IDS: &[u8] =
+        b"Sid 4242 ef53:fedc9aa3bd65bc57\nid 4243 ef53:fedc9aa3bd65bc57\n";
+
+    /// The Git directory of `REGISTER_IDS`.
+    fn wsl_git_directory() -> wsl::WslIdentity {
+        wsl::WslIdentity {
+            guid: WSL_GUID.to_string(),
+            file_system_id: "fedc9aa3bd65bc57".to_string(),
+            inode: "4243".to_string(),
+        }
+    }
 
     /// The reference distro probe output with Git 2.55.0 and the context path lines.
     fn wsl_probe_output(change: &[(&str, &str)]) -> String {
@@ -9876,7 +9966,7 @@ pub(crate) mod tests {
     /// A registered WSL repository. Each later walk process is a sleeping test child in its operation Job.
     fn slow_wsl_repository(wsl: &WslHarness) -> (String, String) {
         let (operation, bootstrap_id, git) = bound_wsl(wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let (call, repository) = (uuid(), uuid());
         let git_directory = format!(r"{WSL_PATH}\.git");
         wsl.harness.send(json!({ "type": "register", "callId": call, "operationId": operation, "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository, "worktreeRoot": WSL_PATH, "gitDirectory": git_directory, "commonDirectory": git_directory }));
@@ -10007,7 +10097,7 @@ pub(crate) mod tests {
     /// A registered WSL repository whose walks take the scripted outputs.
     fn wsl_repository(wsl: &WslHarness) -> (String, String) {
         let (operation, bootstrap_id, git) = bound_wsl(wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let (call, repository) = (uuid(), uuid());
         let git_directory = format!(r"{WSL_PATH}\.git");
         wsl.harness.send(json!({ "type": "register", "callId": call, "operationId": operation, "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository, "worktreeRoot": WSL_PATH, "gitDirectory": git_directory, "commonDirectory": git_directory }));
@@ -10446,7 +10536,7 @@ pub(crate) mod tests {
     fn a_wsl_register_reread_past_its_deadline_replies_deadline_and_destroys_the_context() {
         let wsl = wsl_harness_with(true, short_harness());
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         *wsl.host.slow.lock().expect("slow") = Some(Arc::clone(&wsl.harness.jobs));
         let call = uuid();
         wsl.harness
@@ -10478,7 +10568,7 @@ pub(crate) mod tests {
     fn a_wsl_register_reread_that_ends_after_a_service_exit_binds_nothing() {
         let wsl = wsl_harness(true);
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         wsl.host.hold(true);
         let call = uuid();
         wsl.harness
@@ -10764,7 +10854,7 @@ pub(crate) mod tests {
                 reply,
                 json!({ "type": "register", "callId": call, "result": "approved" })
             );
-            wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+            wsl.host.push(0, REGISTER_IDS);
             assert_eq!(
                 wsl.register_repository(&operation, &bootstrap_id, &git, WSL_PATH)["result"],
                 "approved"
@@ -10790,7 +10880,7 @@ pub(crate) mod tests {
     {
         let wsl = wsl_harness(true);
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         assert_eq!(
             wsl.register_repository(&operation, &bootstrap_id, &git, WSL_PATH)["result"],
             "approved"
@@ -10799,7 +10889,10 @@ pub(crate) mod tests {
         assert!(check.arguments.contains(&"/home/u/repo".to_string()));
 
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 9999 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(
+            0,
+            b"Sid 9999 ef53:fedc9aa3bd65bc57\nid 4243 ef53:fedc9aa3bd65bc57\n",
+        );
         let reply = wsl.register_repository(&operation, &bootstrap_id, &git, WSL_PATH);
         assert_eq!(reply["code"], "UNKNOWN_TARGET");
         assert!(
@@ -10888,7 +10981,13 @@ pub(crate) mod tests {
                 &base,
                 wsl::Stdin::Closed,
             );
-            command.expect("command").arguments
+            command.expect("command")
+        };
+        // A registered run also names its Git directory (contract §6 "Repository binding").
+        let bound_command = |mode, operation: &str, arguments: &[&str]| {
+            git_command(mode, operation, 1, arguments)
+                .bind("/home/u/repo", &wsl_git_directory())
+                .arguments
         };
         // The WSL Git of the context: the host gets the wrapper command in `probe` mode, and `-C` takes the Linux directory.
         let call = uuid();
@@ -10901,11 +11000,11 @@ pub(crate) mod tests {
         let arguments = ["--no-lazy-fetch", "rev-parse", "--is-bare-repository"];
         assert_eq!(
             wsl.host.commands().last().expect("Git").arguments,
-            git_command(wsl::Mode::Probe, &operation, 1, &arguments)
+            git_command(wsl::Mode::Probe, &operation, 1, &arguments).arguments
         );
 
         // A mutation of a registered WSL repository starts its anchor before its first Git process.
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let repository = uuid();
         let (register, git_directory) = (uuid(), format!(r"{WSL_PATH}\.git"));
         wsl.harness.send(json!({ "type": "register", "callId": register, "operationId": operation, "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository, "worktreeRoot": WSL_PATH, "gitDirectory": git_directory, "commonDirectory": git_directory }));
@@ -10942,7 +11041,7 @@ pub(crate) mod tests {
             launched,
             vec![
                 anchor.arguments,
-                git_command(wsl::Mode::Mutation, &mutation, 1, &arguments)
+                bound_command(wsl::Mode::Mutation, &mutation, &arguments)
             ]
         );
 
@@ -10984,7 +11083,7 @@ pub(crate) mod tests {
             launched,
             vec![
                 anchor.arguments,
-                git_command(wsl::Mode::Network, &network, 1, &arguments)
+                bound_command(wsl::Mode::Network, &network, &arguments)
             ]
         );
 
@@ -11029,7 +11128,7 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(
                 launched,
-                vec![anchor.arguments, git_command(mode, &sync, 1, &arguments)],
+                vec![anchor.arguments, bound_command(mode, &sync, &arguments)],
                 "{policy}"
             );
         }
@@ -11317,6 +11416,10 @@ pub(crate) mod tests {
                 "script {script}"
             );
         }
+        // Contract §6 "Repository binding": the wrapper found another Git directory, or none.
+        let call = uuid();
+        start(&call, &uuid(), &["emit", "U", "125"], false);
+        assert_eq!(end(&call), refused(&call, "REPOSITORY_UNAVAILABLE"));
         for (stdout, code) in [("", "1"), ("x", "0"), ("", "0")] {
             let call = uuid();
             start(&call, &uuid(), &["emit", stdout, code], false);
@@ -11376,7 +11479,7 @@ pub(crate) mod tests {
     fn a_wsl_file_facts_request_runs_the_perl_probe_and_maps_its_records() {
         let wsl = wsl_harness(true);
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let repository_call = uuid();
         let repository = uuid();
         let git_directory = format!(r"{WSL_PATH}\.git");
@@ -12734,6 +12837,7 @@ pub(crate) mod tests {
         let repository = Repository {
             worktree_root: PathBuf::from(WSL_PATH),
             git_directory: git_directory.clone(),
+            git_identity: PhysicalIdentity::Wsl(wsl_git_directory()),
             common_directory: git_directory,
             git_installation_id: uuid(),
         };
@@ -12742,10 +12846,9 @@ pub(crate) mod tests {
         assert_eq!(
             harness.requests.bind_wsl(
                 generation,
-                true,
                 &discovery,
                 &repository_id,
-                repository,
+                Some(repository),
                 &call
             ),
             None

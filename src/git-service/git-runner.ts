@@ -348,7 +348,7 @@ export interface SyncRunner {
 }
 
 export { REFUSED_CODES } from "../contracts/channel";
-export type RefusedCode = "INVALID_REQUEST" | "UNKNOWN_TARGET" | "GIT_CHANGED" | "PROCESS_OWNERSHIP_FAILED";
+export type RefusedCode = "INVALID_REQUEST" | "UNKNOWN_TARGET" | "GIT_CHANGED" | "REPOSITORY_UNAVAILABLE" | "PROCESS_OWNERSHIP_FAILED";
 
 export class RunnerRefusal extends Error {
   constructor(
@@ -426,19 +426,21 @@ export interface WslLaunch {
 
 // The shell keeps `<n>` as a `u32` (src-tauri/src/process_requests.rs `next_unit`), so this is its widest form.
 const WIDEST_UNIT = 4_294_967_295;
+// The widest identity that the shell binds: a 64-bit inode and a 64-bit file system ID (src-tauri/src/wsl.rs `bind`).
+const WIDEST_IDENTITY = `${"9".repeat(20)} ef53:${"f".repeat(16)}`;
 const WRAPPER = wslProcess.wrapper.join("\n");
 const WORK_SCRIPT = wslProcess.submoduleWork.join("\n");
 
 // The units of the `wsl.exe` command line that runs `program` through the wrapper (src-tauri/src/wsl.rs `wrapped`).
-function wrappedUnits(launch: WslLaunch, operationId: string, mode: string, index: string, program: string, args: readonly string[]): number {
-  const head = ["--distribution", launch.distro, "--cd", "/", "--exec", "/bin/sh", "-c", WRAPPER, "sh", wslUnitName(operationId, WIDEST_UNIT), mode, index];
+function wrappedUnits(launch: WslLaunch, operationId: string, mode: string, index: string, program: string, args: readonly string[], bind: readonly string[] = []): number {
+  const head = ["--distribution", launch.distro, "--cd", "/", "--exec", "/bin/sh", "-c", WRAPPER, "sh", ...bind, wslUnitName(operationId, WIDEST_UNIT), mode, index];
   return commandLineUnits(launch.wslExecutable, [...head, launch.systemdRun, launch.systemctl, launch.setsid, launch.noexpand ? "1" : "", program, ...args]);
 }
 
-// Contract §6 "Process fields": the units of the `wsl.exe` command line that the shell builds (src-tauri/src/wsl.rs `git_command` and `wrapped`).
+// Contract §6 "Process fields": the units of the `wsl.exe` command line that the shell builds (src-tauri/src/wsl.rs `git_command`, `wrapped`, and `bind`).
 // `args` start with `--no-lazy-fetch`. The shell puts `-C <directory>` right after it.
 export function wslCommandLineUnits(launch: WslLaunch, operationId: string, mode: string, index: string, directory: string, args: readonly string[]): number {
-  return wrappedUnits(launch, operationId, mode, index, launch.git, ["--no-lazy-fetch", "-C", directory, ...args.slice(1)]);
+  return wrappedUnits(launch, operationId, mode, index, launch.git, ["--no-lazy-fetch", "-C", directory, ...args.slice(1)], ["bind", "/usr/bin/stat", directory, WIDEST_IDENTITY]);
 }
 
 const launchOf = (w: NonNullable<Workspace["wsl"]>): WslLaunch => ({ wslExecutable: w.wslExecutable, distro: w.distro, git: w.path, systemdRun: w.systemdRun, systemctl: w.systemctl, setsid: w.setsid, noexpand: w.noexpand });

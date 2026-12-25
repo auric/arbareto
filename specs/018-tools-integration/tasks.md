@@ -262,7 +262,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 Run `bun test ./tests/windows/tools-packaged.test.ts` with `ARBARETO_APP_DIR` set to the app copy.
 
-Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packaged.test.ts` (T055). `tools-packaged.test.ts` does not exist; it stays the file of the 0.1.9 stories.
+Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packaged.test.ts` (T055). `tools-packaged.test.ts` does not exist; it stays the file of the 0.1.9 stories. Closed 2026-12-25: the file exists (22f79e0d).
 
 - [ ] T052 [US2] Packaged terminal cases: each of the four choices starts its program for a disposable repository. The CIM `Win32_Process` record shows the image path, the command line, and the parent. A missing program gives `PROGRAM_MISSING` within 1 s. End each process by PID (SC-004). Depends on T030.
   - Open 2026-12-11: needs a packaged run.
@@ -313,13 +313,15 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 line 21 and README.md line 55 list the command log. The 0.1.9 part is open.
 - [ ] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
   - Open 2026-12-11: needs T060.
+  - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T060.
 - [x] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran on the 018 code (research.md R11; report in local scratch review-0118/018-027.md). It did not check the `update-check.ts` body beyond the early review, the test bodies, or the `DockedPanel` focus return. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read `src/git-service/update-check.ts`, `src/contracts/update-check.ts`, and `src/frontend/components/docked-panel.tsx` in full, with the `DockedPanel` focus return (research.md R11). Still not read for a tick: the test bodies. T062 stays open. Target: 0.1.9.
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, the test bodies included (research.md R11). 05da502b adds the missing tests of the command log (T021). The analyze run of T061 is still open.
-- [ ] T063 Run `/speckit-converge`. Depends on T062.
+- [x] T063 Run `/speckit-converge`. Depends on T062.
   - Open 2026-12-11: needs T062.
+  - Done 2026-12-25: the converge ran on the code of 27632ea7. It found no missing work outside the open tasks. T062 is done.
 - [x] T064 [US1] Nit from the post-release review (local scratch review-0118/018-027.md, nit 4, `web-design-guidelines`): `src/frontend/tools/CommandLogPanel.tsx:63-67` builds the HH:MM:SS Time column by hand, but the background fetch line uses `Intl` (`BackgroundFetchStatus.tsx:23`). Smallest fix: `new Intl.DateTimeFormat(undefined, { timeStyle: "medium" })`, if plan.md D3 allows a locale format; else record the reason to keep it. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: plan.md D3 names no time format, so the locale format is allowed. `command-log-panel.test.tsx` is green. Control: a short fixed format turns the T064 case red. Each file came back by SHA-256.
 - [x] T065 [US6] Nit from the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md), nit 5: the releases request in `src/git-service/update-check.ts:71` has no `per_page`, so GitHub returns 30 releases. With 30 newer pre-releases or non-matching tags on a stable build, the check does not see the newest stable release and gives `upToDate`. No 0.1.8 caller exists. Smallest fix: add `?per_page=100`, with one test. Spec: FR-032, FR-033. Target: 0.1.9.

@@ -9,13 +9,13 @@ No new service storage. Git is the authority for every value except the sign-off
 | Field | Type | Lifetime | Source |
 |---|---|---|---|
 | `signoff` | boolean | per worktree (`worktreeKey`), persisted in `arbareto.signoff.v1` (research.md R10) | user |
-| `author` | `{ name, email }` or null | window session, reset after a started commit (FR-002) | user, prefilled from `readCommitIdentity` |
+| `author` | `{ name, email }` or null | window session, reset after a started commit (FR-002) | user, prefilled from `readCommitIdentity` Commit also uses a valid value that the user typed without Enter (T048, user decision 2026-12-21). |
 | `authorText` | string | as `author` | the raw field text; `author` is set only when `validAuthor` passes |
 | `fixup` | `{ kind, oid, shortId, subject, branch }` or null | window session, cleared at the commit end (see below), by Remove, by Amend, or by a branch switch | History menu |
 
 State changes:
 
-- Commit request sent and Git started (any terminal state, including `interrupted` and `unknown`) → `author = null`, `authorText = ""`, `fixup = null`.
+- Commit request sent and Git started (any terminal state, including `interrupted` and `unknown`) → `author = null`, `authorText = ""`. Amended 2026-12-25: `fixup = null` too, but `failed` and `canceled` keep the target (note of 2026-12-22 below).
 - Refusal before the start (`STALE_REVIEW`, trust refused, `AMEND_PUSH_REFUSED`, `FIXUP_NOT_CONTAINED`, validation) → no change, except `FIXUP_NOT_CONTAINED` and a stale target, which clear `fixup` and show the reason.
 - Amend checked → `fixup = null`. Fixup set → Amend unchecked; the amend text goes back to the draft rule of 004 FR-098.
 - Amended (2026-12-22, T031): `branch` is the full ref of HEAD at the choice, or the commit ID of a detached HEAD. A HEAD with another value clears `fixup` and shows a notice. The check waits while a commit runs, because the commit itself moves a detached HEAD.

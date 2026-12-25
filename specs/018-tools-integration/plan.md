@@ -36,7 +36,7 @@ Add six Git Extensions tools: a bounded, redacted, in-memory Git command log; Op
 | II. TypeScript/Bun and Minimal Native Code | Pass | Record, parse, URL build, and update compare are TypeScript. Native code only for program search, process start, Explorer, browser, and settings, which already live in the shell. |
 | III. Validated Operation Boundaries | Pass | New operations take a registered repository ID or a fixed setting value. The renderer never passes a program, a folder, or a URL to open (D4, D6, D8). |
 | IV. Real Git State Verification | Pass | Create pull request and `http.proxy` tests use real disposable repositories and compare configuration bytes (SC-006, SC-007). |
-| V. Untrusted Repositories and Credential Protection | Pass | Records pass the 001 §7 redaction (FR-003). `http.proxy` values pass the contract Δ6 redaction (FR-023). The page URL never carries user information (FR-028). No new repository program runs, so no trust prompt changes. |
+| V. Untrusted Repositories and Credential Protection | Pass | Records pass the 001 §7 redaction (FR-003). `http.proxy` values pass the contract Δ6 redaction (FR-023). The page URL never carries user information (FR-028). No new repository program runs. Amended 2026-12-25: a repository-level `http.proxy` needs a trust approval for sync, workbench, merge tool, diff tool, and revision actions (001 research R16). |
 | VI. Platform-Specific Evidence | Not verified (v0.1.8): T055 open parts, T059 (US1); the other stories are 0.1.9. Update 2026-12-25: T059 is done. | Packaged runs for terminal start, Explorer, fonts, and the no-network count (SC-004, SC-005, SC-008). The font name field is a new editable target, so it keeps the full IME evidence rule: packaged IME composition in the field must not apply the name or start another action (T054). |
 | VII. Accessible and Measured Interface | Not verified (v0.1.8): T016, T055, T057, T058 | Keyboard, names, contrast, forced colors, both densities (SC-009). Budgets below. |
 | VIII. Locked Dependencies | Pass | No dependency change. |
@@ -81,7 +81,7 @@ contracts/operations.md lists each new operation and process request with its fi
 ### D2 Command record (FR-001 to FR-009)
 
 - `createCommandLog()` in `src/git-service/command-log.ts` holds a ring of 1,000 records and a sequence number. `git-runner.ts` calls `begin(call)` before the spawn request and `end(handle, exit | notStarted)` after the exit reply. `begin` copies the context repository path, the policy, the WSL distro, and the arguments.
-- Order per argument: redact by `redactUrlUserInfo` first, then cut to 1,024 characters, then add to the 4,096-character record total. Redaction before the cut keeps a split URL from showing its user information.
+- Order per argument: redact by `redactUrlUserInfo` first, then cut to 1,024 characters, then add to the 4,096-character record total. Redaction before the cut keeps a split URL from showing its user information. Amended 2026-12-25: before these steps, "(search text)" replaces search text, and repository proxy values are hidden (FR-003).
 - The end comes from `exitKind()` and the cancel signal: `exited`, `canceled` (the call's `signal` aborted before the exit), `deadline`, `stopped`, or `jobClosed`. `diagnosticLimit` maps to `stopped`. A rejected call gives `canceled` when its signal aborted, `notStarted` when `checkCall` refuses it (no frame reached the shell), and `unknown` otherwise. The runner can reject after a start (a malformed exit reply, a broken channel), so only the `checkCall` refusal proves that no Git ran (Default 2026-12-10. Approved by the user 2026-12-11.)
 - The hook wraps `run` and the WSL Git probe `wslProbe`. A probe record has no arguments, the `probe` policy, and the distro of the probe. A context with only `gitInstallationId` (`globalConfig`, `clone`, discovery) gets the distro of that WSL Git.
 - Duration: `performance.now()` difference, whole milliseconds.
@@ -134,7 +134,7 @@ contracts/operations.md lists each new operation and process request with its fi
 
 ### D9 `http.proxy` (FR-021 to FR-023)
 
-- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value that holds an `@` is read-only (contract Δ6) in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs. Changed (2026-12-24): `%40` and `%2540` count too. A `%2540` in an IPv6 zone does not count (FR-023, contract Δ6).
+- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value that holds an `@` is read-only (contract Δ6) in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs. Changed (2026-12-24): `%40` and `%2540` count too. A `%2540` in an IPv6 zone does not count (FR-023, contract Δ6). Amended 2026-12-25: a proxy in the repository settings opens the trust question at the next Fetch (001 research R16).
 
 ### D10 Earlier spec notes
 

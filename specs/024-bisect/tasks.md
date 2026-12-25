@@ -34,10 +34,11 @@ description: "Task list for the Bisect feature"
 - [x] T001 Check every Git citation of research.md against the Git v2.55.0 tag and record any difference in research.md.
   - Open (2026-12-11): needs a review against the Git v2.55.0 tag. The batch test queue checks no citation.
   - Done (2026-12-11): 44 citations checked against the v2.55.0 tag (local scratch report): 36 confirmed, 5 wording fixes (C9, C13, C25, C30, C34), 2 incomplete (C11, C12), 1 not confirmed by the cited document (C33, probe T012 open on 2.55.0). research.md, spec.md, and contracts/operations.md Δ2 record the differences. Probe facts stay with T010 to T012.
-- [ ] T002 Run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/024-bisect` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix each CRITICAL and HIGH finding. Depends on T001.
+- [x] T002 Run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/024-bisect` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix each CRITICAL and HIGH finding. Depends on T001.
   - Open (2026-12-11): the analyze run of 2026-12-11 follows the batch test queue. The orchestrator closes this task.
   - Record (2026-12-20): the post-0.1.8 analyze (local scratch analyze-0118/024-bisect.md) gave 3 CRITICAL, 3 HIGH, 5 MEDIUM, 4 LOW. The record batch of 2026-12-20 records these dispositions: C1 and C2 move to 0.1.9 (user decision 2026-12-20, T071, T080); C3 changes plan.md rows VI and VII; H1 and H2 are 0.1.9 dispositions on T042 and T041; H3 adds the review task T093.
   - Unticked (2026-12-20, orchestrator default 2026-12-20; local scratch analyze-0118b/024-bisect.md, M1): the task asks to fix each CRITICAL and HIGH finding. C1, C2, H1, and H2 only moved to 0.1.9; they are not fixed. C3 and H3 are fixed. 025 T046 and 026 T003 stay open in the same state, so one rule applies. Target: 0.1.9.
+  - Done 2026-12-25: the analyze on 27632ea7 gives no CRITICAL finding, and its document findings are corrected. T041, T042, and T080 close the older C2, H1, and H2. T071 owns the older C1.
 - [x] T003 Add the note "Changed by 024 (<date>): see specs/024-bisect spec.md 'Changes to earlier requirements'." at the end of 002 FR-047, FR-050, 010 FR-011, FR-012, and the 004 workspace read line. Change nothing else in those specs.
   - Open (2026-12-11): the notes in the 002, 004, and 010 specs are not written.
   - Dropped part (user decision 2026-12-11): no note at 002 FR-049, because the 024 change to FR-049 is dropped (spec FR-021).
@@ -227,6 +228,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Open (2026-12-11): needs the last analyze and converge runs.
   - Status (2026-12-20): the analyze ran (T002). Open: the converge run after T093 to T097. Target: 0.1.9.
   - Status 2026-12-25: T093 to T097 are done. Open: the last analyze and converge runs.
+  - Status 2026-12-25: both runs are done on the code of 27632ea7, and its document findings are corrected. Correction: T094 is open. It waits for a text approval, so this task waits too.
 
 ## Dependencies and parallel work
 

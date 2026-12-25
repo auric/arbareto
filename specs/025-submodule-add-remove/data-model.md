@@ -25,7 +25,7 @@ All values come from Git reads or OS facts (research.md). Paths are worktree-rel
 
 - Bound facts: SubmoduleRowFacts, the submodule HEAD, the status digest, the ignored-file list digest, the `.gitmodules` record, the parent record of the path.
 - Plan: `ignored` (count and the first 20 paths in tree order), `storedRepository`, `programs` (001 FR-050 list), `steps` (1 to 3, step 1 only when `checkedOut`), `section` (boolean: the repository settings hold the section, so step 3 has work). Amended (2026-12-22, T050).
-- Refusal reasons: `gitmodules-changed`, `staged`, `moved`, `local-changes`, `unpushed` (with `count`), `no-entry`, `nested`, `git-directory`, `gitdir-config`, `limit` (a read above the 001 output bound).
+- Refusal reasons: `gitmodules-changed`, `staged`, `moved`, `local-changes`, `unpushed` (with `count`), `no-entry`, `nested`, `git-directory`, `gitdir-config`, `folder-not-empty`, `programs`, `path-link`, `active-value`, `limit` (a read above the 001 output bound).
 - Result: per step `{ step, state: done | not-done | unknown, exitCode?, outputTail?, command? }`.
 
 ## 4. SyncPlan (`submodule-sync`)

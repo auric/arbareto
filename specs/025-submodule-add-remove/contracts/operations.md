@@ -21,7 +21,7 @@ The service validates each string (spec FR-011 to FR-013) before any Git process
 ## Δ3. Review results
 
 - A plan (data-model.md §2 to §6) and a review token, or a refusal `{ refused: "UNSUPPORTED_SUBMODULE", reason }` with a reason from data-model.md. The token binds the bound facts. Its lifetime is the 004 approval lifetime.
-- Trust: each action can return the 001 trust refusal for the programs of the repository itself (spec FR-007, FR-016). Remove and sync also return the program list of the submodules for the 001 FR-050 confirmation. Init returns no program list: `submodule init` writes only the repository settings and starts no submodule program (research.md R6).
+- Trust: each action can return the 001 trust refusal for the programs of the repository itself (spec FR-007, FR-016) and for its connection settings (001 research R16). Remove and sync also return the program list of the submodules for the 001 FR-050 confirmation. Init returns no program list: `submodule init` writes only the repository settings and starts no submodule program (research.md R6).
 
 ## Δ4. `runWorkbench`
 

@@ -262,8 +262,9 @@ description: "Task list for the Remotes Management feature"
   - Status (2026-12-20): 0.1.8 shipped remote management, and 003 spec.md Scope Boundaries still excludes it. This batch edits only 022 to 027, so the doc pass stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the notes are written. Also amended: 001 FR-003 (spec.md "Changes to earlier feature requirements"). This task waits only for T033.
   - Done 2026-12-25: T033 is done, and the notes are written.
-- [ ] T041 [WP8, orchestrator] Run `/speckit-converge`.
+- [x] T041 [WP8, orchestrator] Run `/speckit-converge`.
   - Open (2026-12-11): needs the converge run.
+  - Done 2026-12-25: the converge ran on the code of 27632ea7. It found no missing work outside the open tasks.
 - [x] T042 [WP3, implementer] FR-009. Give `remote-prune` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).
   - Status (2026-12-22): done without a new reason (merge 0aee68d4). A generation change keeps the plain `STALE_REVIEW`, and the page shows the general stale text, not the code form. `prune-stale` would be wrong here, because the candidates did not change. Tests: the T042 case in `tests/git/remotes-prune.test.ts`, and "a stale apply result without prune-stale shows the general text" in `tests/contracts/remotes-actions.test.tsx`.
 - [x] T043 [WP3, implementer] FR-009. Resolve a spec inconsistency. Spec FR-009 refuses with `stale-remote` when the token differs. `contracts/operations.md` "Run result" gives `stale-remote` for any change after the review.

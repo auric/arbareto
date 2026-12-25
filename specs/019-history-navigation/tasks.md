@@ -279,8 +279,10 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 lines 22 to 27 and 42, and README.md line 56 list the 019 items. The 0.1.9 part is open.
 - [ ] T047 Run `/speckit-analyze` again. Fix every CRITICAL and HIGH finding. Depends on T046.
   - Open 2026-12-11: needs T046.
+  - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T046.
 - [ ] T048 Run `/speckit-converge`. Depends on T047.
   - Open 2026-12-11: needs T047.
+  - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T047.
 - [ ] T049 Final check: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run test:contracts`, and the history files of `bun run test:git`, with `ORIGIN` lines. Depends on T048.
   - Open 2026-12-11: needs T048.
   - Status 2026-12-20: no record before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -321,6 +323,43 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
 - WP0 → WPR → WP1 → WP2 → WP3 → WP4 (also after T006) → WP5. WP6 needs only WP2. WP7 needs WP5 and WP6.
 - US1 and US2 are the MVP: T015, T020, T027 to T030, T031, T032, T034, T035.
 - Note 2026-12-20: T052 to T055 (post-release review, 0.1.9) and T056 to T059 (follow-up review, 0.1.9) need no other open task. T053 and T055 change the US1 Go to path; run them one after the other. Status 2026-12-24: T050 and T053 to T057 are done. T051 waits for its control record. T058 and T059 wait for the packaged checks.
+
+## Requirement coverage
+
+| Requirement | Tasks |
+|---|---|
+| FR-001, FR-002 | T010, T011, T015 to T025 |
+| FR-003, SC-009 | T012, T015, T016, T031, T033 |
+| FR-004, SC-011 | T011, T044, T045 |
+| FR-005, SC-012 | T038, T039 |
+| FR-010 | T031, T034, T040 |
+| FR-011, FR-012 | T010, T015, T020, T055 |
+| FR-013, FR-014 | T028, T029, T034, T060 |
+| FR-015 | T031, T034, T053 |
+| FR-020 to FR-022 | T027, T029, T050 |
+| FR-023 | T032, T035, T040, T058, T059 |
+| FR-024, FR-025 | T028, T029, T057 |
+| FR-026 | T027 to T029 |
+| FR-030 | T033, T036, T054, T061 |
+| FR-031, FR-032, FR-034, FR-036 | T010, T016, T021, T022, T028, T029 |
+| FR-033, FR-035 | T010, T016, T021, T022, T029, T033 |
+| FR-037 to FR-039 | T028, T029, T033, T036 |
+| FR-040, FR-042 | T017, T023, T033, T036 |
+| FR-041 | T010, T017, T023 |
+| FR-043 | T028, T029 |
+| FR-050, FR-053 | T018, T024, T028, T029, T033 |
+| FR-051, FR-052 | T033, T036, T062 |
+| FR-054 | T028, T029, T036 |
+| FR-060 to FR-065 | T019, T025, T032, T035, T041, T056 |
+| FR-070, SC-010 | T042, T043 |
+| SC-001 | T015, T038, T039 |
+| SC-002 | T027 |
+| SC-003, SC-004 | T016 |
+| SC-005 | T017 |
+| SC-006 | T018 |
+| SC-007 | T019 |
+| SC-008 | T005, T042 |
+| 0.1.9 follow-ups | T050 to T062 |
 
 ## Parallel examples
 

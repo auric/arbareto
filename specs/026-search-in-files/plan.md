@@ -22,7 +22,7 @@ Four facts drive the design (research R2 to R4):
 
 ## Technical Context
 
-**Language/Version**: TypeScript `^7.0.2`, Bun `1.4.5` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
+**Language/Version**: TypeScript `^7.0.2`, Bun, version as `package.json` pins (`packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
 
 **Primary Dependencies**: No new package and no new crate. Git commands: `grep` and, for the probe, `init --bare` and `fast-import`.
 

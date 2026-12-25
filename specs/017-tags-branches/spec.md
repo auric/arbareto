@@ -247,7 +247,7 @@ Scope note 2026-12-20: not verified in 0.1.8. Amended 2026-12-24: `tests/wsl/tag
 
 - **FR-003**: The review MUST bind the full tag ref and its object ID. It MUST count the commits that only this tag holds, with Git's commit count. It MUST state whether the tag is annotated, from Git's object type.
 - **FR-004**: The confirmation MUST be a modal alert dialog with Cancel focused and no default button. It MUST name the tag, its object ID, its commit, and the commit count. It MUST state that the remote copy stays. For an annotated tag, it MUST state that the tag message is lost.
-- **FR-005**: The step MUST delete the tag only when the ref still holds the reviewed object ID. Otherwise Git MUST change nothing, and the outcome MUST state the change.
+- **FR-005**: The step MUST delete the tag only when the ref still holds the reviewed object ID. Otherwise Git MUST change nothing, and the outcome MUST state the change. Amended 2026-12-25: a tag whose ref file belongs to a tag in another letter case MUST refuse with `letter-case` (contract Δ6).
 - **FR-006**: The review MUST refuse while a mutation runs. It MUST use trust class `workbench`.
 
 #### Push one tag
@@ -273,7 +273,7 @@ Scope note 2026-12-20: not verified in 0.1.8. Amended 2026-12-24: `tests/wsl/tag
 #### Delete merged branches
 
 - **FR-030**: Each local branch and each remote-tracking branch menu MUST offer "Delete branches merged into <branch>…". It MUST open a docked panel for that target.
-- **FR-031**: The panel MUST list the local branches whose tips the target holds, from one Git ref listing with a merged filter on the target object ID. The current branch and the target MUST NOT be listed. A branch that another worktree holds MUST show unavailable with the 004 FR-017 reason.
+- **FR-031**: The panel MUST list the local branches whose tips the target holds, from one Git ref listing with a merged filter on the target object ID. The current branch and the target MUST NOT be listed. A branch that another worktree holds MUST show unavailable with the 004 FR-017 reason. Amended 2026-12-25: a branch whose ref file belongs to another letter case MUST show unavailable with `letter-case` (contract Δ6).
 - **FR-032**: Every available row MUST start checked. A row whose upstream is the branch that `refs/remotes/<remote>/HEAD` names MUST start unchecked and show the note from plan D12.
 - **FR-033**: The panel MUST list at most 1,000 branches. More MUST refuse with the limit.
 - **FR-034**: Delete MUST open one modal alert dialog that states the count and names each checked branch. Cancel MUST have the first focus. With no checked row, Delete MUST stay unavailable with its reason. Note 2026-12-11 (user decision, late batch): the dialog also states "The remote branches stay." (plan D12 G33e).

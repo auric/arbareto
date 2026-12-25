@@ -38,7 +38,7 @@ Add a Commit options menu button and an Earlier messages button to the commit wo
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. This check is not repeated yet.
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. Repeated 2026-12-25: 4.2.0 adds one bullet to principle V, and 4.2.1 changes only its wording. The bullet keeps the hooks of a local push target outside the trust gate. The duties for the open repository do not change. The check finds no violation. The open "Not verified" rows stay.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -142,7 +142,7 @@ Layout answers, user decision 2026-12-11 (late batch, mockup review):
 
 History commit menu (010): Create fixup commit and Create squash commit go in the group with Cherry-pick and Revert. While `readFixupTarget` runs, both items show as unavailable with the loading reason.
 
-Focus: the menus and the picker return focus to the message editor after a selection or Escape. A History item moves focus to the message editor (squash) or to Commit (fixup). The author field opens inline in the option line; Enter applies, Escape restores the earlier value and returns focus to the Commit options button.
+Focus: the menus and the picker return focus to the message editor after a selection or Escape. A History item moves focus to the message editor (squash) or to Commit (fixup). The author field opens inline in the option line; Enter applies, Escape restores the earlier value and returns focus to the Commit options button. Commit also uses a valid value that the user typed without Enter (T048, user decision 2026-12-21).
 
 ### D9 Sign-off persistence (FR-003)
 

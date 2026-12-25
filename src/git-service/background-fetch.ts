@@ -20,7 +20,7 @@ export interface BackgroundSettings {
 }
 
 // Data-model §3.
-export type SkipReason = "trust" | "review" | "helper" | "remote-helper" | "scheme" | "ssh-program" | "putty" | "git-proxy" | "connection";
+export type SkipReason = "trust" | "review" | "helper" | "remote-helper" | "scheme" | "ssh-program" | "putty" | "git-proxy";
 export type PauseReason = "offline" | "cost-unknown" | "metered" | "hidden" | "unsupported";
 
 // Data-model §5.
@@ -93,30 +93,6 @@ function validWin32Path(rest: string): boolean {
   return true;
 }
 
-// connect.c `parse_connect_url` for a Windows Git: `file://<host>/<share>` and a path that starts with two slashes name a host.
-// Windows then connects to that host and can send sign-in data. The path is percent-decoded, as in url.c `url_decode`.
-// Contract gap: a mapped drive letter also names a host, and the URL does not show it.
-function namesHost(url: string): boolean {
-  if (!url.startsWith("file://")) return /^[\\/]{2}/.test(url);
-  const path = url.slice("file://".length).replace(/%[0-9a-f]{2}/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16)));
-  return !hasDosDrivePrefix(path) && !/^\/(?![\\/])/.test(path);
-}
-
-// git-config(1) documents these `credential` keys, and none changes where the password goes. Each other key belongs to the helper program, for example `credential.httpProxy`.
-// `credential.protectProtocol` is not in the list: it lets a URL carry a line break into the helper protocol.
-const CREDENTIAL_KEYS: ReadonlySet<string> = new Set(["helper", "username", "usehttppath", "sanitizeprompt", "interactive"]);
-
-// A repository entry that changes where or how the connection goes. A stored password must not go there with no action of the user.
-function changesConnection(entry: ConfigEntry, remote: string): boolean {
-  if (entry.scope !== "local" && entry.scope !== "worktree") return false;
-  const parts = keyParts(entry.key);
-  if (parts === null) return false;
-  if (parts.section === "http") return true;
-  if (parts.section === "remote") return parts.subsection === remote && (parts.variable === "proxy" || parts.variable === "proxyauthmethod");
-  if (parts.section === "fetch") return parts.subsection === null && parts.variable === "bundleuri";
-  return parts.section === "credential" && !CREDENTIAL_KEYS.has(parts.variable);
-}
-
 export interface RemoteFacts {
   environment: ServiceEnvironment;
   sshClient: BackgroundSettings["sshClient"];
@@ -134,7 +110,6 @@ export function remoteSkip(entries: readonly ConfigEntry[], remote: string, url:
   if (kind === "scheme") return "scheme";
   // connect.c `git_use_proxy`: GIT_PROXY_COMMAND, then `core.gitProxy`. A WSL Git reads the distro environment (contract gap G3).
   if (kind === "git" && (f.wsl || environmentValue(f.environment, "GIT_PROXY_COMMAND") !== undefined || entries.some((e) => e.key === "core.gitproxy"))) return "git-proxy";
-  if (entries.some((e) => changesConnection(e, remote)) || (kind === "local" && f.windows && namesHost(url))) return "connection";
   if (kind !== "ssh") return null;
   // git(1): GIT_SSH_COMMAND and GIT_SSH replace `ssh`. git-config(1): `core.sshCommand` does too. Any of them skips.
   if (f.wsl || environmentValue(f.environment, "GIT_SSH") !== undefined || environmentValue(f.environment, "GIT_SSH_COMMAND") !== undefined) return "ssh-program";

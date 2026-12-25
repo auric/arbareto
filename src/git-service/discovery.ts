@@ -8,7 +8,7 @@ import { buildSubmoduleOutputTail } from "../contracts/submodules";
 import { hasWslPrefix, wslIdentityPath } from "../contracts/wsl-route";
 import { discoveryLayoutArgs, discoveryProfiles, isObjectId, isRefName, refExistsArgs, type ObjectFormat } from "./commands";
 import { createCollector, isChannelPath, type Collector, type GitRunner } from "./git-runner";
-import { hideProxies } from "./proxy-output";
+import { hideProxies, proxyValues } from "./proxy-output";
 import { PATH_RESULTS } from "./wsl";
 
 // Data-model §2 and contract §6 "Registration bootstrap": the remedy texts of discovery refusals.
@@ -77,6 +77,7 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 export function createTailCollector(mode: "progress" | "plain", owner: string | null) {
   let kept = new Uint8Array(0);
   let bytes = 0;
+  const proxies = proxyValues(owner);
   return {
     push(chunk: Uint8Array): void {
       bytes += chunk.length;
@@ -92,7 +93,7 @@ export function createTailCollector(mode: "progress" | "plain", owner: string | 
     get limited() {
       return bytes > kept.length;
     },
-    outputTail: (): string => buildSubmoduleOutputTail(kept, bytes > kept.length, mode, (text, cut) => hideProxies(text, owner, cut)),
+    outputTail: (): string => buildSubmoduleOutputTail(kept, bytes > kept.length, mode, (text, cut) => hideProxies(text, proxies, cut)),
   };
 }
 

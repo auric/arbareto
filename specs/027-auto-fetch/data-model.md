@@ -35,7 +35,7 @@ Order: a fetch end counts only when the fetch entered the exclusion. The fetch e
 
 | Reason | Kind | Source |
 |---|---|---|
-| `trust` | skip | review refused with `TRUST_REQUIRED` or `TRUST_CHANGED` (R2) |
+| `trust` | skip | review refused with `TRUST_REQUIRED` or `TRUST_CHANGED` (R2). A connection setting of the repository gives it too, for example a proxy, a remote group, or a URL with a network path (001 research R16, 2026-12-25) |
 | `review` | skip | review refused with another code, or a gate read failed (R2) |
 | `helper` | skip | helper outside the list (R3); `value` is the redacted helper |
 | `remote-helper` | skip | `<transport>::` URL or `remote.<name>.vcs` (R4) |

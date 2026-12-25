@@ -232,7 +232,7 @@ describe("Unavailable items (FR-092 to FR-094)", () => {
     await unmountRoots();
     const again = await mount();
     await answerReviews(again.double, chosen("ours"), chosen("theirs"), refused("TRUST_REQUIRED"));
-    expect(described(button("Open in merge tool", view()))).toBe("This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.");
+    expect(described(button("Open in merge tool", view()))).toBe("This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.");
   });
 
   test("an unmapped code shows the item label and the code", async () => {
@@ -390,7 +390,7 @@ describe("Open in merge tool (FR-093 to FR-096)", () => {
     await click(button("Open in merge tool", view()));
     await answer(m.double.pending("reviewWorkbench"), refused("TRUST_CHANGED"));
     expect(m.double.of("runWorkbench")).toHaveLength(0);
-    expect(text(view())).toContain("This action runs programs of this repository.");
+    expect(text(view())).toContain("This action uses programs or settings of this repository.");
   });
 });
 
@@ -535,7 +535,7 @@ describe("Trust ask of the resolve items (plan D12 \"Ask\", spec US6 scenario 5)
     await answer(m.double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
     expect(m.double.pending("reviewWorkbench")).toBeUndefined();
     expect(m.double.of("runWorkbench")).toHaveLength(0);
-    expect(text(view())).toContain("This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.");
+    expect(text(view())).toContain("This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.");
   });
 });
 

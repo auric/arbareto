@@ -5,6 +5,7 @@
 // Upstream rules cite git-for-windows 49d759b (v2.56.0.windows.1), the revision of the T280 probe (research R5).
 
 import { IdentityReply, TRUST_DIALOG_NAMES, type FileFact, type TrustAction, type TrustDetails, type TrustRecord } from "../contracts/channel";
+import { hasDosDrivePrefix } from "../contracts/drive-prefix";
 import type { ConfigScope } from "../contracts/envelope";
 import type { ErrorCode } from "../contracts/errors";
 import {
@@ -394,6 +395,34 @@ const HELPER_ALIAS = /^(?:credential|remote)-/i;
 const MERGE_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: true, difftool: true, revision: false } as const;
 // Feature 013 plan.md D4: a diff tool key takes only the class `difftool`.
 const DIFF_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: true, revision: false } as const;
+
+// git-config(1) of Git 2.56: these `http` keys set limits, timeouts, and labels of a connection. None changes its destination, its protection, or its sign-in data.
+const TUNING_KEYS: ReadonlySet<string> = new Set(["postbuffer", "maxrequests", "minsessions", "lowspeedlimit", "lowspeedtime", "keepaliveidle", "keepaliveinterval", "keepalivecount", "retryafter", "maxretries", "maxretrytime", "noepsv", "useragent", "version"]);
+// git-config(1) documents these `credential` keys, and none changes where the password goes. `helper` is a program key. Each other key belongs to the helper program, for example `credential.httpProxy`.
+// `credential.protectProtocol` is not in the list: it lets a URL carry a line break into the helper protocol.
+const CREDENTIAL_KEYS: ReadonlySet<string> = new Set(["helper", "username", "usehttppath", "sanitizeprompt", "interactive"]);
+
+// A key that changes where or how a connection goes. A stored password can then reach another server. It starts no program. An unknown key counts.
+export function connectionKey({ section, subsection, variable }: KeyParts): boolean {
+  if (section === "http") return !TUNING_KEYS.has(variable);
+  // builtin/fetch.c: a group with the name of a remote replaces that remote, so a fetch contacts other servers.
+  if (section === "remotes") return true;
+  if (section === "remote") return subsection !== null && (variable === "proxy" || variable === "proxyauthmethod");
+  if (section === "fetch") return subsection === null && variable === "bundleuri";
+  return section === "credential" && !CREDENTIAL_KEYS.has(variable) && !MANAGER_HELPERS.has(variable);
+}
+
+// The URLs of Git and of git-lfs-config(5).
+const urlKey = ({ section, subsection, variable }: KeyParts): boolean =>
+  section === "remote" ? subsection !== null && /^(?:lfs)?(?:push)?url$/.test(variable) : section === "lfs" && subsection === null && (variable === "url" || variable === "pushurl");
+// connect.c `parse_connect_url` for a Windows Git: `file://<host>/<share>` and a path that starts with two slashes name a host.
+// Windows then connects to that host and can send sign-in data. The path is percent-decoded, as in url.c `url_decode`.
+// Contract gap: a mapped drive letter also names a host, and the URL does not show it.
+export function namesHost(url: string): boolean {
+  if (!url.startsWith("file://")) return /^[\\/]{2}/.test(url);
+  const path = url.slice("file://".length).replace(/%[0-9a-f]{2}/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16)));
+  return !hasDosDrivePrefix(path) && !/^\/(?![\\/])/.test(path);
+}
 
 // Contract §12 "Trust" and feature 003 plan.md D11: the transport programs that a fetch or a push can run (probe S6).
 // git-config(1): Git runs `core.sshCommand` and `remote.<name>.uploadpack` through the shell.
@@ -1525,16 +1554,22 @@ async function buildListing(
     return p !== null && p.section === "protocol" && p.variable === "allow" && entryControlled(e);
   });
   const protocolControlled = protocolEntries.length > 0;
+  // The LFS smudge filter connects with the same keys, so they take its classes and `sync`.
+  const connectionEntries = entries.filter((e) => {
+    const p = keyParts(e.key);
+    return p !== null && (connectionKey(p) || (layout.rules.path.sep === "\\" && urlKey(p) && namesHost(e.value ?? ""))) && entryControlled(e);
+  });
+  const connection = connectionEntries.length > 0;
   const approvalRequired = {
     reads: inputLimited || integrations.some((i) => i.reads && i.repositoryControlled),
     commit: inputLimited || hooksPathControlled || folderUnlisted || commitHooks || integrations.some((i) => i.commit && i.repositoryControlled),
-    sync: inputLimited || hooksPathControlled || folderUnlisted || protocolControlled || activeHooks.some((h) => SYNC_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.sync && i.repositoryControlled),
-    workbench: inputLimited || hooksPathControlled || folderUnlisted || activeHooks.some((h) => WORKBENCH_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.workbench && i.repositoryControlled),
+    sync: inputLimited || hooksPathControlled || folderUnlisted || protocolControlled || connection || activeHooks.some((h) => SYNC_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.sync && i.repositoryControlled),
+    workbench: inputLimited || hooksPathControlled || folderUnlisted || connection || activeHooks.some((h) => WORKBENCH_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.workbench && i.repositoryControlled),
     // Feature 004 plan.md D12: the script runs `git add`, which can run `post-index-change` (research.md R9).
-    mergetool: inputLimited || hooksPathControlled || folderUnlisted || activeHooks.some((h) => h.event === "post-index-change" && h.repositoryControlled) || integrations.some((i) => i.mergetool && i.repositoryControlled),
+    mergetool: inputLimited || hooksPathControlled || folderUnlisted || connection || activeHooks.some((h) => h.event === "post-index-change" && h.repositoryControlled) || integrations.some((i) => i.mergetool && i.repositoryControlled),
     // Feature 013 plan.md D4: `git difftool` and `cat-file --filters` run no hook, and both pass `--no-optional-locks`, so no index write runs one.
-    difftool: inputLimited || integrations.some((i) => i.difftool && i.repositoryControlled),
-    revision: inputLimited || integrations.some((i) => i.revision && i.repositoryControlled),
+    difftool: inputLimited || connection || integrations.some((i) => i.difftool && i.repositoryControlled),
+    revision: inputLimited || connection || integrations.some((i) => i.revision && i.repositoryControlled),
     open: true as const,
   };
   const config = configPaths(entries, roots, layout, configFiles);
@@ -1548,7 +1583,7 @@ async function buildListing(
       fingerprint: digest.hex(),
       inputLimited,
       approvalRequired,
-      programs: programNames(activeHooks, hooksDirectory, integrations, [...(hooksPathControlled ? [hooksPath!] : []), ...protocolEntries], folderUnlisted),
+      programs: programNames(activeHooks, hooksDirectory, integrations, [...(hooksPathControlled ? [hooksPath!] : []), ...protocolEntries], connectionEntries, folderUnlisted),
       changeFiles: { configPaths: config.paths, programFiles: reader.programFiles, complete: config.complete },
       files: { integrations: integrationFiles, folder: folderFiles },
       ...(hooksOutside ? { hooksOutside: true as const } : {}),
@@ -1585,6 +1620,7 @@ function programNames(
   hooksDirectory: string | null,
   integrations: readonly ProgramIntegration[],
   keys: readonly ConfigEntry[],
+  connection: readonly ConfigEntry[],
   folderUnlisted: boolean,
 ): TrustDetails {
   const kinds = {
@@ -1595,6 +1631,7 @@ function programNames(
     mergeTools: [] as TrustDetails["mergeTools"]["names"],
     signing: [] as TrustDetails["signing"]["names"],
     other: [] as TrustDetails["other"]["names"],
+    connection: [] as TrustDetails["connection"]["names"],
   };
   const seen = new Set<string>();
   // Two names that both show as UNSHOWN_NAME stay two names, so `add` compares the texts before `shownName`.
@@ -1628,8 +1665,9 @@ function programNames(
     else if (section !== "hook" && (reads || commit || sync || workbench || difftool || revision)) add("other", { key: redactUrlUserInfo(key), scope }, exact);
   }
   for (const entry of keys) add("other", { key: redactUrlUserInfo(entry.key), scope: entry.scope }, entry.exact);
+  for (const entry of connection) add("connection", { key: redactUrlUserInfo(entry.key), scope: entry.scope }, entry.exact);
   const capped = <T>(items: T[]) => ({ names: items.slice(0, TRUST_DIALOG_NAMES), more: Math.max(0, items.length - TRUST_DIALOG_NAMES) });
-  return { hooks: capped(kinds.hooks), filters: capped(kinds.filters), monitors: capped(kinds.monitors), mergeDrivers: capped(kinds.mergeDrivers), mergeTools: capped(kinds.mergeTools), signing: capped(kinds.signing), other: capped(kinds.other) };
+  return { hooks: capped(kinds.hooks), filters: capped(kinds.filters), monitors: capped(kinds.monitors), mergeDrivers: capped(kinds.mergeDrivers), mergeTools: capped(kinds.mergeTools), signing: capped(kinds.signing), other: capped(kinds.other), connection: capped(kinds.connection) };
 }
 
 const SHELL_COMMAND = "<shell command>";

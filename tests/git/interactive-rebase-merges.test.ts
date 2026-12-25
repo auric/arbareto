@@ -75,7 +75,7 @@ describe("interactive-rebase with merges", () => {
     180_000,
   );
 
-  // Research.md R13: `--no-rebase-merges` countermands `rebase.rebaseMerges` (git-rebase(1)). FR-030: no `-c` override.
+  // Research.md R13: `--no-rebase-merges` countermands `rebase.rebaseMerges` (git-rebase(1)). FR-030: the only `-c` overrides are the two of the todo list.
   caseTest("T039", "rebase.rebaseMerges=true with Rebase merges off runs the linear rebase and equals Git's own --no-rebase-merges run", ["shell-double"], () =>
     withService({ name: "f023-merges-config" }, async (service) => {
       const t = twin("merges-config", ["a", "b", "c"].map((n) => ({ file: `${n}.txt`, text: `${n}\n`, message: `${n}\n` })), (repo) => git(repo, ["config", "rebase.rebaseMerges", "true"]));
@@ -85,7 +85,7 @@ describe("interactive-rebase with merges", () => {
       const started = await startRebase(service, t.app, t.base, rows);
       expect((started.run?.result as { outcome?: string }).outcome).toBe("done");
       const steps = service.runner.calls.slice(from).filter((call) => call.arguments.includes("rebase"));
-      expect(steps.map((call) => call.arguments)).toEqual([["--no-lazy-fetch", "rebase", "--interactive", "--no-autosquash", "--no-update-refs", "--no-rebase-merges", "--no-autostash", "--empty=stop", "--end-of-options", t.base]]);
+      expect(steps.map((call) => call.arguments)).toEqual([["--no-lazy-fetch", "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", "rebase", "--interactive", "--no-autosquash", "--no-update-refs", "--no-rebase-merges", "--no-autostash", "--empty=stop", "--end-of-options", t.base]]);
       ownRebase(t.own, t.base, rows, {}, ["--no-rebase-merges"]);
       expect(commitsAfter(t.app, t.base)).toEqual(commitsAfter(t.own, t.base));
     }),

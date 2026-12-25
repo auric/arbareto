@@ -564,8 +564,8 @@ caseTest(TASK, "`remote-helper`, `scheme`, `ssh-program`, `putty`, and `git-prox
   await gateCase("t027-git-proxy", { global: "[core]\n\tgitProxy = proxy-program\n", setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "git://127.0.0.1:1/r.git"]) }, noFetch("git-proxy"));
 }, 600_000);
 
-// Control mutation: remove the `connection` rule from `remoteSkip`. The first control below shows that this fixture reaches the server with the stored password.
-caseTest(TASK, "`connection`: a connection setting of the repository sends no stored password in the background", ["shell-double"], async () => {
+// Control mutation: give `connectionKey` in `trust.ts` the value false. The first control below shows that this fixture reaches the server with the stored password.
+caseTest(TASK, "`trust`: a connection setting of the repository sends no stored password in the background before the approval, and it runs after it", ["shell-double"], async () => {
   const seen: string[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -579,10 +579,11 @@ caseTest(TASK, "`connection`: a connection setting of the repository sends no st
     const at = `stored.invalid:${server.port}`;
     // The user has a stored password for `stored.invalid`. No name server knows that host.
     const home = `${hostFor("t027-connection-home").root}/home`;
-    const stored = (name: string, scope: "local" | "global", key: string, value: string, body: (ran: Ran) => void) =>
+    const stored = (name: string, scope: "local" | "global", key: string, value: string, body: (ran: Ran) => void, approve = false) =>
       gateCase(
         name,
         {
+          approve,
           env: { HOME: native(home), USERPROFILE: native(home), XDG_CONFIG_HOME: native(`${home}/.config`) },
           global: `[credential]\n\thelper = store\n${scope === "global" ? `[http]\n\t${key.slice("http.".length)} = ${value}\n` : ""}`,
           setup: (h, clone) => {
@@ -598,16 +599,23 @@ caseTest(TASK, "`connection`: a connection setting of the repository sends no st
     await stored("t027-connection-user", "global", "http.curloptResolve", resolve, ({ fetches }) => expect(fetches).toHaveLength(1));
     expect(seen).toContain(`Basic ${btoa("fake:FAKE")}`);
     seen.length = 0;
-    await stored("t027-connection-resolve", "local", "http.curloptResolve", resolve, noFetch("connection"));
-    await stored("t027-connection-proxy", "local", "http.proxy", proxy, noFetch("connection"));
-    await stored("t027-connection-url", "local", `http.http://${at}/.proxy`, proxy, noFetch("connection"));
-    await stored("t027-connection-remote", "local", "remote.origin.proxy", proxy, noFetch("connection"));
+    await stored("t027-connection-resolve", "local", "http.curloptResolve", resolve, noFetch("trust"));
+    await stored("t027-connection-proxy", "local", "http.proxy", proxy, noFetch("trust"));
+    await stored("t027-connection-url", "local", `http.http://${at}/.proxy`, proxy, noFetch("trust"));
+    await stored("t027-connection-remote", "local", "remote.origin.proxy", proxy, noFetch("trust"));
+    // builtin/fetch.c: the group replaces `origin`. The user approved nothing here.
+    await stored("t027-connection-group", "local", "remotes.origin", "other more", noFetch("trust"));
     expect(seen).toEqual([]);
+    const fetched = ({ fetches }: Ran) => expect(fetches).toHaveLength(1);
+    await stored("t027-connection-approved", "local", "remote.origin.proxy", proxy, fetched, true);
+    expect(seen).toContain(`Basic ${btoa("fake:FAKE")}`);
+    // git-config(1) `http.postBuffer` changes no destination, so it needs no approval.
+    await stored("t027-connection-buffer", "local", "http.postBuffer", "1048576", fetched);
   } finally {
     server.stop(true);
   }
   // Port 445 of the loopback address answers on Windows, so the URL is the only fact here.
-  if (isWindows) await gateCase("t027-connection-unc", { setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "file://127.0.0.1/none/r.git"]) }, noFetch("connection"));
+  if (isWindows) await gateCase("t027-connection-unc", { setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "file://127.0.0.1/none/r.git"]) }, noFetch("trust"));
 }, 600_000);
 
 // ---- T035: pauses ----

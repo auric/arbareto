@@ -118,7 +118,7 @@ export const callsFrom =(service: Service, from = 0) => service.runner.calls.sli
 export const remoteCalls = (service: Service, from = 0) => callsFrom(service, from).filter((c) => c.environmentPolicy === "remote" || c.environmentPolicy === "network");
 export const callsOf = (service: Service, operationId: string) => service.runner.calls.filter((c) => c.operationId === operationId);
 // The Git subcommand after the global options.
-export const subcommandOf = (args: readonly string[]): string | undefined => args.find((a, i) => i > 0 && !a.startsWith("--"));
+export const subcommandOf = (args: readonly string[]): string | undefined => args.find((a, i) => i > 0 && !a.startsWith("--") && a !== "-c" && args[i - 1] !== "-c");
 
 // The local configuration entries in file order, as `git config list --local` prints them.
 export const localConfig = (h: GitHost, repo: string): string[] => gitRun(h, repo, ["config", "list", "--local"]).stdout.toString("utf8").split("\n").filter((l) => l !== "");

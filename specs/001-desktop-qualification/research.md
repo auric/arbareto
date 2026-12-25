@@ -4062,6 +4062,43 @@ The classes are the trust classes of contract §7: `reads`, `commit`, `sync`, `w
 
 ### Keys that change the connection
 
-These keys start no program, so `programKey` does not list them. The background fetch skips a remote with the reason `connection` when a local or worktree entry holds one of them: `http.*`, `http.<url>.*`, `remote.<name>.proxy`, `remote.<name>.proxyAuthMethod`, `fetch.bundleURI`, and each `credential` key other than `helper`, `username`, `useHttpPath`, `sanitizePrompt`, and `interactive`. It also skips a `file://<host>` URL and a UNC path of a Windows Git, because Windows can send sign-in data to that host. `url.<base>.insteadOf` is already a `sync` trust item.
+These keys start no program, so `programKey` does not list them. `connectionKey` and `namesHost` in `trust.ts` find them (2026-12-25). An entry that the repository controls needs approval, because a stored password or Windows sign-in data can reach another server.
 
-Open: an explicit Fetch, Pull, or Push asks no trust question for these keys. A probe with `http.curloptResolve`, `http.proxy`, and `remote.<name>.proxy` sent a stored test password to a second local server for each of the three actions. A mapped drive letter also names a host, and no Git output shows that.
+| Key | Result |
+|---|---|
+| `http.*` and `http.<url>.*`, except the tuning keys below | Asks. An unknown key asks too. |
+| `remote.<name>.proxy`, `remote.<name>.proxyAuthMethod`, of each remote | Asks. |
+| `remotes.<name>` | Asks. A group with the name of a remote replaces it, so `git fetch origin` contacts each member (builtin/fetch.c). A group that names itself makes Git start itself without an end (probe). |
+| `fetch.bundleURI` | Asks. |
+| Each `credential` key except `helper`, `username`, `useHttpPath`, `sanitizePrompt`, and `interactive` | Asks. The other keys are `protectProtocol`, which weakens the helper protocol, and the keys of Git Credential Manager. `credential.trace`, `credential.traceSecrets`, and the store paths can write secrets into a file. |
+| `remote.<name>.url`, `.pushurl`, `.lfsurl`, `.lfspushurl`, `lfs.url`, and `lfs.pushurl`, only with a `file://<host>` URL or a UNC path of a Windows Git | Asks. Windows can send sign-in data to that host. |
+| `url.<base>.insteadOf`, `.pushInsteadOf` | A `sync` item already. |
+
+These `http` keys do not ask. The reason comes from git-config(1).
+
+| Key | Reason |
+|---|---|
+| `postBuffer`, `maxRequests`, `minSessions` | The size of a buffer and the number of requests and sessions. |
+| `lowSpeedLimit`, `lowSpeedTime` | The abort of a slow transfer. |
+| `keepAliveIdle`, `keepAliveInterval`, `keepAliveCount` | The TCP probes of an idle connection. |
+| `retryAfter`, `maxRetries`, `maxRetryTime` | The number and the delay of repeated requests to the same URL. |
+| `noEPSV` | The FTP passive mode. |
+| `userAgent`, `version` | The program name that the server sees, and the HTTP version. |
+
+The classes are `sync` and the classes of `filter.<driver>.smudge`. The LFS smudge filter connects with the same keys: a probe of a branch switch sent a stored test password to a second local server. So each action of the class `workbench` asks: switch, checkout, merge, rebase, cherry-pick, revert commit, reset, stash, bisect, and worktree. The file revert actions refuse a path with a filter, so they run no smudge filter. The gate of `sync` covers Fetch, Pull, Push, force push, tag push, remote branch and tag delete, the Prune check, and Connect in Terminal. The background fetch takes the same review, so it skips with `trust` before the approval and runs after it.
+
+`submodule add` and `submodule update` start `git clone`, which does not read the superproject configuration: a probe with a local `http.proxy` sent it no request. A fetch in a submodule reads the configuration of that submodule. The submodule review lists each of its local entries that Git did not write, and the URL of each of its remotes.
+
+The listing fingerprint covers each entry. A new entry after the review refuses the action. The stored approval of a folder has no fingerprint (004 FR-071), so a later entry in an approved folder does not ask.
+
+Open: a mapped drive letter also names a host, and no Git output shows that. A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
+
+### Keys that add a line to the todo list of a rebase
+
+Git writes the title of each commit into the todo list and then runs each `exec` line of that file (sequencer.c). Two keys can add such a line (probes, 2026-12-25). Each rebase of Arbareto runs with `-c rebase.instructionFormat= -c i18n.logOutputEncoding=UTF-8`, and so does the checkout step of a submodule update, which can rebase.
+
+| Key | Line |
+|---|---|
+| `rebase.instructionFormat` | `%s%nexec <command>` adds the line. |
+| `i18n.logOutputEncoding`, or `i18n.commitEncoding` without it | In `ISO-2022-JP-2` of libiconv, the character U+008A gives a line feed. Then a commit title holds the line. |
+| `core.commentString` | No effect: Git comments the line out or refuses the todo list. |

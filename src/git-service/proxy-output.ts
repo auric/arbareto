@@ -25,6 +25,22 @@ const noted = (): Noted => ({ seen: new Set(), forms: [], full: false });
 const session = noted();
 // The local and worktree values, by `repositoryId`. A repository must not change the output of another one.
 const repositories = new Map<string, Noted>();
+// Each released `repositoryId`. A registration never issues one again (001 contract §6). Its later output is hidden completely, because its values are gone.
+const released = new Set<string>();
+const HIDDEN: Noted = { ...noted(), full: true };
+
+// The values of one owner. A process output holds this object from its start, so a release takes no value away from the last output.
+export function proxyValues(owner: string | null): Noted {
+  if (owner === null) return session;
+  if (released.has(owner)) return HIDDEN;
+  let own = repositories.get(owner);
+  if (own === undefined) repositories.set(owner, (own = noted()));
+  return own;
+}
+export function releaseProxies(owner: string): void {
+  repositories.delete(owner);
+  released.add(owner);
+}
 const longestFirst = (forms: Iterable<[string, string]>) => [...forms].sort(([a], [b]) => b.length - a.length);
 
 // url.c `url_decode_internal`: `%00` stays.
@@ -37,8 +53,7 @@ function decodeMem(text: string): string {
 
 function noteProxy(value: string | null | undefined, owner: string | null): void {
   if (value === null || value === undefined || !proxyHasUserInfo(value)) return;
-  let own = owner === null ? session : repositories.get(owner);
-  if (own === undefined) repositories.set(owner!, (own = noted()));
+  const own = proxyValues(owner);
   if (own.full || own.seen.has(value)) return;
   if (own.seen.size === PROXY_VALUES) {
     own.full = true;
@@ -69,12 +84,10 @@ export function noteProxyEnvironment(environment: Readonly<Record<string, string
   for (const [name, value] of Object.entries(environment)) if (/^(?:https?|all)_proxy$/i.test(name)) noteProxy(value, null);
 }
 
-// `owner`: the `repositoryId` of the output, or null outside a repository.
 // `cut`: bytes before `text` are gone. Then a value with a line feed can have lost its start, and no whole line shows that.
-export function hideProxies(text: string, owner: string | null, cut = false): string {
-  const own = owner === null ? undefined : repositories.get(owner);
-  if (text !== "" && (session.full || own?.full)) return "<redacted>";
-  const forms = own === undefined ? session.forms : longestFirst(new Map([...session.forms, ...own.forms]));
+export function hideProxies(text: string, own: Noted, cut = false): string {
+  if (text !== "" && (session.full || own.full)) return "<redacted>";
+  const forms = own.forms.length === 0 ? session.forms : longestFirst(new Map([...session.forms, ...own.forms]));
   if (cut && forms.some(([form]) => form.includes("\n"))) return "";
   let out = text;
   for (const [form, shown] of forms) out = out.replaceAll(form, () => shown);

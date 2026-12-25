@@ -325,7 +325,7 @@ const SUBMODULES = "Submodule changes stay in place.";
 const T1 = "The check changed. Check the panel and press Stash again.";
 const STALE = "The repository or the stash list changed after the review. Nothing changed.";
 const EXPIRED_STASH = "The review expired. Arbareto changed nothing. Select Stash changes again.";
-const TRUST = "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.";
+const TRUST = "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.";
 const stale = (action: string): Reply => ({ requestId: "run", state: "failed", code: "STALE_REVIEW", result: { action, reason: "stash-changed" } });
 const expired: Reply = { requestId: "run", state: "rejected", code: "APPROVAL_EXPIRED" };
 const unknownToken: Reply = { requestId: "run", state: "rejected", code: "UNKNOWN_TARGET" };

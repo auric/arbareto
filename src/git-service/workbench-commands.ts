@@ -5,7 +5,7 @@
 
 import { HISTORY_PARENTS_PER_COMMIT, MERGED_BATCH_ROWS, PICK_COMMITS, REFLOG_SCAN_ENTRIES, SYNC_LEASE_COMMITS } from "../contracts/limits";
 import type { CommitOptions } from "../contracts/commit-options";
-import { isObjectId, isOneLevelRefName, isRefName, isTagRef, optionArgs, type ObjectFormat } from "./commands";
+import { isObjectId, isOneLevelRefName, isRefName, isTagRef, optionArgs, TODO_CONFIG, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -509,7 +509,7 @@ export function mergeArgs(sourceRef: string, choice: MergeChoice, guard = false)
 
 // Plan.md D6: the explicit forms, so Git does what the check boxes show (research.md R21 F15).
 export function rebaseOntoArgs(ontoRef: string, autostash: boolean, autosquash: boolean): string[] {
-  return [L, "rebase", autostash ? "--autostash" : "--no-autostash", autosquash ? "--autosquash" : "--no-autosquash", "--end-of-options", localOrRemote(ontoRef)];
+  return [L, ...TODO_CONFIG, "rebase", autostash ? "--autostash" : "--no-autostash", autosquash ? "--autosquash" : "--no-autosquash", "--end-of-options", localOrRemote(ontoRef)];
 }
 
 export function chooseSideArgs(side: "ours" | "theirs", path: string): string[] {

@@ -156,24 +156,6 @@ describe("FR-013 to FR-015 URL classes and remote rules (research R4 and R5)", (
     expect(remoteSkip([], "o", "https://h/r", { ...facts, sshClient: "plink" })).toBeNull();
     expect(remoteSkip([], "o", "ssh://h/r", { ...facts, windows: false, wsl: true })).toBe("ssh-program");
   });
-
-  // Control mutation for each group: remove its line from `changesConnection`.
-  test("a connection key of the repository skips the remote, and the same key of the user does not", () => {
-    for (const key of ["http.proxy", "http.sslverify", "http.curloptresolve", "http.https://h/.proxy", "remote.o.proxy", "remote.o.proxyauthmethod", "fetch.bundleuri", "credential.httpproxy", "credential.https://h.credentialstore", "credential.protectprotocol"]) {
-      const skips = (scope: ConfigEntry["scope"]) => remoteSkip([entry(key, "x", scope)], "o", "https://h/r", facts) as string | null;
-      expect([key, skips("local"), skips("worktree"), skips("global"), skips("system")]).toEqual([key, "connection", "connection", null, null]);
-    }
-    for (const key of ["remote.other.proxy", "remote.o.url", "remote.o.prune", "fetch.prune", "credential.username", "credential.https://h.usehttppath", "credential.helper", "httpx.proxy"]) expect([key, remoteSkip([entry(key, "x", "local")], "o", "https://h/r", facts)]).toEqual([key, null]);
-  });
-
-  // Control mutation: return false from `namesHost`.
-  test("a local path that names a Windows host skips the remote", () => {
-    const skips = (url: string, windows = true) => remoteSkip([], "o", url, { ...facts, windows }) as string | null;
-    for (const url of ["file://h/s/r", "file://localhost/r", "//h/s/r", "\\\\h\\s\\r", "/\\h/s/r", "file:////h/s/r", "file:///\\h/s/r", "file:///%5Ch/s/r", "file://%5C%5Ch/s/r", "//?/UNC/h/s/r"]) expect([url, skips(url)]).toEqual([url, "connection"]);
-    for (const url of ["C:/r", "C:\\r", "file:///C:/r", "file://C:/r", "file:///r", "/r", "../r", "r//s"]) expect([url, skips(url)]).toEqual([url, null]);
-    expect(skips("//h/s/r", false)).toBeNull();
-    expect(skips("file:////h/s/r", false)).toBeNull();
-  });
 });
 
 // A fake monotonic clock. `advance` runs each due timer once.
@@ -513,7 +495,7 @@ describe("Δ1 to Δ4 frames and operations", () => {
       expect({ wrong, valid: ServiceEvent.safeParse(wrong).success }).toEqual({ wrong, valid: false });
     // Each service result reason is a contract reason.
     const reasons: BackgroundResult["reason"][] = [...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS];
-    expect(reasons.length).toBe(14);
+    expect(reasons.length).toBe(13);
   });
 
   test("G7 (user decision 2026-12-14): a failed event lists 1 to SYNC_REMOTES failures; the top-level fields equal the first", () => {

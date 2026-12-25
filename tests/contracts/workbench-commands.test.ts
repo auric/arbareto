@@ -13,6 +13,7 @@ printOrigin("../../src/git-service/sync-commands.ts", import.meta.dir);
 // Contract Δ3, Δ10, and plan.md D2 to D11: the argv vectors of `workbench-commands.ts` (T007).
 
 const L = "--no-lazy-fetch";
+const TODO = ["-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8"];
 const R = [L, "--no-optional-locks", "--literal-pathspecs"];
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -94,10 +95,10 @@ const STEPS: [string, string[], string[]][] = [
   ["merge commit --no-commit", wb.mergeArgs("refs/heads/topic", { result: "merge", noFastForward: true, noCommit: true, message: MESSAGE }), merge(["--no-ff", "--no-commit"])],
   ["merge squash", wb.mergeArgs("refs/heads/topic", { result: "squash" }), [L, "merge", "--no-autostash", "--no-edit", "--squash", "--end-of-options", "refs/heads/topic"]],
   ["merge a remote-tracking branch", wb.mergeArgs("refs/remotes/origin/topic", { result: "squash" }), [L, "merge", "--no-autostash", "--no-edit", "--squash", "--end-of-options", "refs/remotes/origin/topic"]],
-  ["rebase", wb.rebaseOntoArgs("refs/heads/up", false, false), [L, "rebase", "--no-autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
-  ["rebase autostash", wb.rebaseOntoArgs("refs/heads/up", true, false), [L, "rebase", "--autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
-  ["rebase autosquash", wb.rebaseOntoArgs("refs/heads/up", false, true), [L, "rebase", "--no-autostash", "--autosquash", "--end-of-options", "refs/heads/up"]],
-  ["rebase both", wb.rebaseOntoArgs("refs/remotes/origin/up", true, true), [L, "rebase", "--autostash", "--autosquash", "--end-of-options", "refs/remotes/origin/up"]],
+  ["rebase", wb.rebaseOntoArgs("refs/heads/up", false, false), [L, ...TODO, "rebase", "--no-autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
+  ["rebase autostash", wb.rebaseOntoArgs("refs/heads/up", true, false), [L, ...TODO, "rebase", "--autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
+  ["rebase autosquash", wb.rebaseOntoArgs("refs/heads/up", false, true), [L, ...TODO, "rebase", "--no-autostash", "--autosquash", "--end-of-options", "refs/heads/up"]],
+  ["rebase both", wb.rebaseOntoArgs("refs/remotes/origin/up", true, true), [L, ...TODO, "rebase", "--autostash", "--autosquash", "--end-of-options", "refs/remotes/origin/up"]],
   ["choose ours", wb.chooseSideArgs("ours", "uu.txt"), [L, "--literal-pathspecs", "checkout", "--no-recurse-submodules", "--ours", "--", "uu.txt"]],
   ["choose theirs", wb.chooseSideArgs("theirs", "a[b].txt"), [L, "--literal-pathspecs", "checkout", "--no-recurse-submodules", "--theirs", "--", "a[b].txt"]],
   ["mergetool", wb.mergetoolArgs("fixture", "uu.txt"), [L, "--literal-pathspecs", "mergetool", "--tool=fixture", "--no-prompt", "--", "uu.txt"]],

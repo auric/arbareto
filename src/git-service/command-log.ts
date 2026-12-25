@@ -8,7 +8,7 @@ import type { ProcessContext } from "../contracts/channel";
 import { COMMAND_ARGUMENT_UNITS, COMMAND_ARGUMENTS_UNITS, COMMAND_LOG_RECORDS, COMMAND_LOG_RESULT_BYTES, type CommandEnd, type CommandRecord } from "../contracts/command-log";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { checkCall, checkWslProbe, exitKind, type GitCall, type GitExit, type GitRunner, type WslProbeRun } from "./git-runner";
-import { hideProxies } from "./proxy-output";
+import { hideProxies, proxyValues } from "./proxy-output";
 import { encodedBytes } from "./read-steps";
 
 // The registration facts of a call context. Null fields: the context names no registered repository, or no WSL Git.
@@ -36,7 +36,7 @@ function cutArguments({ arguments: args, environmentPolicy: policy, context }: S
   const hidden: number[] = [];
   let total = 0;
   let options = policy === "search";
-  const owner = context !== undefined && "repositoryId" in context ? context.repositoryId : null;
+  const owner = proxyValues(context !== undefined && "repositoryId" in context ? context.repositoryId : null);
   let value = false;
   for (const [i, arg] of args.entries()) {
     const filter = options && !value ? FILTER_OPTIONS.find((o) => arg.startsWith(o)) : undefined;

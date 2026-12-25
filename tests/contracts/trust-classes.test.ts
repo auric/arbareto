@@ -33,3 +33,16 @@ describe("the workbench class implies the sync class", () => {
     expect([...trust.WORKBENCH_EVENTS].filter((event) => !trust.SYNC_EVENTS.has(event))).toEqual([]);
   });
 });
+
+// git-config(1) of Git 2.56. Control mutation: empty `TUNING_KEYS`, or empty `CREDENTIAL_KEYS`.
+test("a documented tuning key is no connection key, and each other http key is one", () => {
+  const is = (key: string) => trust.connectionKey(trust.keyParts(key)!);
+  for (const key of ["http.postbuffer", "http.https://h/.postbuffer", "http.version", "http.lowspeedtime", "http.maxretries", "credential.username", "credential.https://h.usehttppath", "credential.helper", "remote.o.url", "remote.o.prune", "fetch.prune", "httpx.proxy"]) expect([key, is(key)]).toEqual([key, false]);
+  for (const key of ["http.proxy", "http.sslverify", "http.curloptresolve", "http.extraheader", "http.https://h/.proxy", "http.unknownkey", "remotes.o", "remote.o.proxy", "remote.o.proxyauthmethod", "credential.trace", "credential.tracesecrets", "credential.plaintextstorepath", "credential.dpapistorepath", "fetch.bundleuri", "credential.httpproxy", "credential.https://h.credentialstore", "credential.protectprotocol"]) expect([key, is(key)]).toEqual([key, true]);
+});
+
+// Control mutation: give `namesHost` the value false.
+test("a file URL and a path that name a Windows host", () => {
+  for (const url of ["file://h/s/r", "file://localhost/r", "//h/s/r", "\\\\h\\s\\r", "/\\h/s/r", "file:////h/s/r", "file:///\\h/s/r", "file:///%5Ch/s/r", "file://%5C%5Ch/s/r", "//?/UNC/h/s/r"]) expect([url, trust.namesHost(url)]).toEqual([url, true]);
+  for (const url of ["C:/r", "C:\\r", "file:///C:/r", "file://C:/r", "file:///r", "/r", "../r", "r//s"]) expect([url, trust.namesHost(url)]).toEqual([url, false]);
+});

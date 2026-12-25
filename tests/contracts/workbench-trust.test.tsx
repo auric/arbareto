@@ -37,7 +37,7 @@ afterEach(() => unmountAll());
 const REPOSITORY = fixtureId(1);
 const TRUST_ID = fixtureId(0x501);
 const NONE = { names: [], more: 0 };
-const NO_PROGRAMS = { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE };
+const NO_PROGRAMS = { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE, connection: NONE };
 const HOOKS = { ...NO_PROGRAMS, hooks: { names: [{ event: "pre-commit", folder: "C:\\repo\\.git\\hooks" }], more: 0 } };
 const CLASSES = { reads: false, commit: false, sync: false, workbench: false, mergetool: false };
 // Contract §3 `readTrust` and data-model §10. Each fixture passes the result schema.
@@ -412,7 +412,7 @@ describe("the ask at first use (FR-069, plan D12 \"Ask\")", () => {
     await act(async () => reviews()[0]!.resolve(TRUST_REFUSED));
     await settle();
     expect(reviews()).toHaveLength(1);
-    expect(text()).toContain("This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.");
+    expect(text()).toContain("This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.");
   });
 
   test("the shared helper asks only for a trust refusal and an action with a class", async () => {

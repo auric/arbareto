@@ -14,9 +14,10 @@ import { COMMIT_OUTPUT_TAIL_BYTES } from "../../src/contracts/limits";
 import { createTailCollector } from "../../src/git-service/discovery";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
+import { approve } from "./hunk-harness";
 import { gitOut, gitRun, nativeEnv } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
-import { hideProxies, noteProxySetting } from "../../src/git-service/proxy-output";
+import { hideProxies, noteProxySetting, proxyValues, releaseProxies } from "../../src/git-service/proxy-output";
 import { parseConfigListing } from "../../src/git-service/trust";
 import { hostFor, native, register, reviewed, run, strings, TIMEOUT_MS, withSync } from "./sync-harness";
 
@@ -38,14 +39,14 @@ test.each([
   [`u:${LONG}%21%40p.invalid:x`, `in 'u:${LONG}!@p.invalid:x'`, "in '<redacted>@p.invalid:x'"],
 ])("the proxy value %p: the output %p shows as %p", (value, output, shown) => {
   noteProxySetting("http.proxy", value, null);
-  expect(hideProxies(output, null)).toBe(shown);
+  expect(hideProxies(output, proxyValues(null))).toBe(shown);
 });
 
 // Control mutation: drop the test of `EMPTY_USER_INFO`.
 test("a value with an empty user name and an empty password hides nothing", () => {
   for (const value of ["@", ":@", "%40", "http://@", "http://:@", "@@"]) noteProxySetting("http.proxy", value, null);
   const output = "To git@h.invalid:r\nAuthor: me@example.invalid, x:@y, http://@z, a%40b, c@@d\n";
-  expect(hideProxies(output, null)).toBe(output);
+  expect(hideProxies(output, proxyValues(null))).toBe(output);
 });
 
 const tailOf = (owner: string | null, text: string) => {
@@ -86,14 +87,28 @@ test("a listing gives its local values to its repository, and its user values to
   const record = (scope: string, value: string) => `${scope}\0file:x\0http.proxy\n${value}\0`;
   parseConfigListing(new TextEncoder().encode(record("global", "u:SAMPLEo@p.invalid") + record("local", "u:SAMPLEp@p.invalid") + record("worktree", "u:SAMPLEq@p.invalid")), false, "listed");
   const text = "u:SAMPLEo@p.invalid u:SAMPLEp@p.invalid u:SAMPLEq@p.invalid";
-  expect(hideProxies(text, "listed")).toBe("<redacted>@p.invalid <redacted>@p.invalid <redacted>@p.invalid");
-  expect(hideProxies(text, "other")).toBe("<redacted>@p.invalid u:SAMPLEp@p.invalid u:SAMPLEq@p.invalid");
+  expect(hideProxies(text, proxyValues("listed"))).toBe("<redacted>@p.invalid <redacted>@p.invalid <redacted>@p.invalid");
+  expect(hideProxies(text, proxyValues("other"))).toBe("<redacted>@p.invalid u:SAMPLEp@p.invalid u:SAMPLEq@p.invalid");
+});
+
+// Control mutation: read the values in `outputTail` and not at the start of the output.
+test("a release drops the values, keeps an open output redacted, and hides each later output", () => {
+  noteProxySetting("http.proxy", "u:SAMPLEr@p.invalid", "closing");
+  const open = createTailCollector("plain", "closing");
+  open.push(Buffer.from("proxy u:SAMPLEr@p.invalid\n"));
+  const held = proxyValues("closing");
+  releaseProxies("closing");
+  noteProxySetting("http.proxy", "u:SAMPLEs@p.invalid", "closing");
+  expect(open.outputTail()).toBe("proxy <redacted>@p.invalid\n");
+  expect(proxyValues("closing")).not.toBe(held);
+  expect(proxyValues("closing").forms).toEqual([]);
+  expect(hideProxies("u:SAMPLEr@p.invalid u:SAMPLEs@p.invalid", proxyValues("closing"))).toBe("<redacted>");
 });
 
 test("a value without user information and a key of another setting stay", () => {
   noteProxySetting("http.proxy", "plain.invalid:3128", null);
   noteProxySetting("http.proxyauthmethod", "u:SAMPLEz@other.invalid", null);
-  expect(hideProxies("plain.invalid:3128 u:SAMPLEz@other.invalid", null)).toBe("plain.invalid:3128 u:SAMPLEz@other.invalid");
+  expect(hideProxies("plain.invalid:3128 u:SAMPLEz@other.invalid", proxyValues(null))).toBe("plain.invalid:3128 u:SAMPLEz@other.invalid");
 });
 
 type Row = { name: string; fetchUrls: { text: string; hasUserInfo: boolean }[] };
@@ -154,6 +169,7 @@ describeGit("URL user information before an escaped @", () => {
       if (key !== null) gitRun(h, repo, ["config", "set", "--local", key, value]);
       await withSync(`proxy-output-${i}`, async (service) => {
         const r = await register(service, repo);
+        await approve(service, r.repositoryId);
         const failed = await run(service, r, { action: "push", destination: { remote: "web", branch: "main", setUpstream: false } });
         expect(failed.code).toBe("GIT_FAILED");
         expect(failed.result!.push!.outputTail).toContain(PRINTED);
@@ -189,5 +205,24 @@ describeGit("URL user information before an escaped @", () => {
       expect(failed.code).toBe("GIT_FAILED");
       expect(failed.result!.outputTail).toContain("bad config line 3 in file");
     }, { environment: nativeEnv({ GIT_CONFIG_GLOBAL: native(global) }) });
+  }, TIMEOUT_MS);
+
+  // Contract §6: the registration of another worktree releases the first one. Control mutation: remove `releaseProxies` from the session.
+  caseTest("url-user-info", "a released repository keeps no proxy value in memory", ["shell-double"], async () => {
+    const h = hostFor("proxy-release");
+    const repo = `${h.root}/repo`;
+    gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+    gitRun(h, repo, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "base"]);
+    gitRun(h, repo, ["worktree", "add", "-q", `${h.root}/second`]);
+    gitRun(h, repo, ["config", "http.proxy", "http://u:SAMPLEt@p.invalid"]);
+    await withSync("proxy-release", async (service) => {
+      const { repositoryId } = await register(service, repo);
+      await service.readTrust(repositoryId);
+      expect(proxyValues(repositoryId).seen.size).toBe(1);
+      const second = await register(service, `${h.root}/second`);
+      expect(second.repositoryId).not.toBe(repositoryId);
+      expect(proxyValues(repositoryId)).toMatchObject({ full: true, forms: [] });
+      expect(proxyValues(repositoryId).seen.size).toBe(0);
+    }, { environment: nativeEnv() });
   }, TIMEOUT_MS);
 });

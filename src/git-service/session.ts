@@ -47,7 +47,7 @@ import { createHistoryViews } from "./history-view";
 import { createHunkPublisher, hunkApprovals, type HunkPublisherOptions } from "./hunk-publish";
 import { createSessionLog, type DiagnosticCause } from "./log";
 import { createOperationRegistry } from "./operations";
-import { noteProxyEnvironment } from "./proxy-output";
+import { noteProxyEnvironment, releaseProxies } from "./proxy-output";
 import { createReadScheduler, type ReadEnd, type RereadTarget } from "./read-scheduler";
 import { createRefsReader, type RefsOutcome } from "./refs";
 import { createRecovery } from "./recovery";
@@ -411,6 +411,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       releasePlans(workspace.repositoryId);
       for (const owners of [committer.owners, syncs.owners, updater.owners, publisher.owners]) for (const [operationId, id] of owners) if (id === workspace.repositoryId) owners.delete(operationId);
       trust.release(workspace, replaced);
+      releaseProxies(workspace.repositoryId);
       recovery.release(workspace);
     },
   });

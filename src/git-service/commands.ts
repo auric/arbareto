@@ -10,6 +10,9 @@ export { WORD_DIFF_REGEX } from "./diff-view";
 
 // Contract §7 "Missing objects": every app Git command starts with this option. Only the `gitProbe` arrays of `git-installation.ts` omit it.
 const NO_LAZY_FETCH = "--no-lazy-fetch";
+// sequencer.c `sequencer_make_script` writes the commit titles into the todo list in this format and this encoding, and Git runs each `exec` line of that file.
+// A format with a line feed, or an encoding that makes one from another character, adds such a line (001 research R16). An empty format is the default `%s`.
+export const TODO_CONFIG = ["-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8"] as const;
 // Contract §7 "Missing objects" and T067: the global options of every read.
 const READ_OPTIONS = [NO_LAZY_FETCH, "--no-optional-locks", "--literal-pathspecs"] as const;
 
@@ -896,7 +899,7 @@ export function submoduleCloneArgs(parentWorktree: string, path: string, nested 
 
 // The connect step and the checkout step use the same command.
 export function submoduleCheckoutArgs(parentWorktree: string, path: string, nested = false): string[] {
-  return [NO_LAZY_FETCH, ...parentAt(parentWorktree, nested), "submodule", "update", "--init", "--no-fetch", "--progress", "--", literalPathspec(path)];
+  return [NO_LAZY_FETCH, ...TODO_CONFIG, ...parentAt(parentWorktree, nested), "submodule", "update", "--init", "--no-fetch", "--progress", "--", literalPathspec(path)];
 }
 
 export function submoduleRegisterArgs(parentWorktree: string, path: string, nested = false): string[] {

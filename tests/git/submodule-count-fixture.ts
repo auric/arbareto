@@ -4,12 +4,13 @@
 // T156 (feature 004 plan D20 "Count", contract Δ12 "Submodule count"): real repositories for the submodule count cases. Every remote is a local path.
 // The caller holds FIXTURE_ROOT through `useFixtureRoot`.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { FIXTURE_GLOBAL_CONFIG, FIXTURE_ROOT, fixtureDir, ownedGit } from "./fixture-root";
-import { put } from "./fixtures";
+import { reusing } from "./fixture-template";
+import { FIXED_EPOCH, fixFileTimes, put } from "./fixtures";
 import { gitPath } from "./hunk-harness";
-import type { TreeWorld } from "./submodule-harness";
+import { refreshIndex, type TreeWorld } from "./submodule-harness";
 
 /** The path of row `i`: `m/<g>/<i>` in 16 folders, as the packaged twins of `tests/windows/submodule-tree-fixture.ts`. */
 export const countPath = (i: number) => `m/${String(i % 16).padStart(2, "0")}/${String(i).padStart(3, "0")}`;
@@ -65,7 +66,36 @@ export function countWorld(name: string, entries: readonly Entry[], options: Opt
   g(root, ["clone", "-q", url("super.git"), "super"]);
   const sup = join(root, "super");
   options.beforeInit?.(sup);
-  if (options.clone !== false) g(sup, ["submodule", "update", "--init", "--recursive", "--jobs", "8", "-q"]);
+  // Git clones the first leaf row of `list`. Each later row is a copy with the paths and the configuration keys that Git writes, in index order.
+  const copyRows = (top: string, gitDir: string, list: readonly Entry[]) => {
+    const [first, ...rest] = [...list].sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+    const work = (e: Entry) => join(top, ...e.path.split("/"));
+    const dir = (e: Entry) => join(gitDir, "modules", ...e.name.split("/"));
+    const between = (from: string, to: string) => relative(from, to).replaceAll("\\", "/");
+    const worktree = (e: Entry) => `\tworktree = ${between(dir(e), work(e))}\n`;
+    g(top, ["submodule", "update", "--init", "-q", "--", first!.path]);
+    // Git for Windows keeps only the size and the two times of a file in the index, so an equal time keeps each copied index fresh.
+    fixFileTimes(join(work(first!), "file.txt"), FIXED_EPOCH);
+    refreshIndex(work(first!));
+    const [config, link] = [readFileSync(join(dir(first!), "config"), "utf8"), readFileSync(join(work(first!), ".git"), "utf8")];
+    if (!config.includes(worktree(first!)) || link !== `gitdir: ${between(work(first!), dir(first!))}\n`) throw new Error("Git wrote another submodule layout");
+    for (const e of rest) {
+      cpSync(dir(first!), dir(e), { recursive: true });
+      writeFileSync(join(dir(e), "config"), config.replace(worktree(first!), () => worktree(e)));
+      mkdirSync(work(e), { recursive: true });
+      writeFileSync(join(work(e), ".git"), `gitdir: ${between(work(e), dir(e))}\n`);
+      copyFileSync(join(work(first!), "file.txt"), join(work(e), "file.txt"));
+      fixFileTimes(join(work(e), "file.txt"), FIXED_EPOCH);
+      if (process.platform !== "win32") refreshIndex(work(e));
+    }
+    appendFileSync(join(gitDir, "config"), rest.map((e) => `[submodule "${e.name}"]\n\tactive = true\n\turl = ${url("leaf.git")}\n`).join(""));
+  };
+  if (options.clone === false) return { root, sup, env, leaf: { first, second } };
+  if (reusing() && options.nested === undefined && entries.length > 1) copyRows(sup, join(sup, ".git"), entries);
+  else if (reusing() && options.nested !== undefined && entries.length === 1) {
+    g(sup, ["submodule", "update", "--init", "-q"]);
+    copyRows(join(sup, "p"), join(sup, ".git", "modules", "p"), options.nested);
+  } else g(sup, ["submodule", "update", "--init", "--recursive", "--jobs", "8", "-q"]);
   return { root, sup, env, leaf: { first, second } };
 }
 

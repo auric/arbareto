@@ -76,6 +76,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [ ] T010 [P] Probe P5 (research R5): `for-each-ref` fields `push:remotename`, `push:remoteref`, and `push`, and `remote get-url --push --all`, on the 001 minimum Git version and on Git 2.55 in the distro. Cover `remote.pushDefault`, `branch.<name>.pushRemote`, `push.default` values, and `pushInsteadOf`.
   - Open 2026-12-11: the queue does not run probes. The Git 2.55 part needs `Local: WSL`.
   - Status 2026-12-22: the probe ran on Git 2.56.0.windows.2, and `tests/git/pull-request.test.ts` prints the `OBSERVATION T010` lines. `%(push:remoteref)` is empty without a matching `remote.<name>.push` refspec. `%(push)` is empty for a triangular `simple` push. Not ticked: the minimum Git 2.55.0.windows.3 and the distro did not run.
+  - Status 2026-12-25: the probe is green on Git 2.55.0 in the distro, with the same 39 lines as 2.56.0.windows.2 (25562bd7, research.md). Missing: Git for Windows 2.55.0.windows.3. The test PC has no copy.
 
 ## Phase 3: Contracts (contracts/operations.md)
 

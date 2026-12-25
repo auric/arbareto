@@ -128,6 +128,7 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: the queue did not run `bun run test:fast`, `autofetch-dom`, or `cargo test`.
   - Status (2026-12-20): the shell code shipped in 0.1.8. T059 records the trunk run on merge 4220ea08 (2026-12-15): `cargo test --locked` 854 pass, 0 fail, 16 ignored, and `bun run test:all` exit 0. Open: no record names the T022 groups or the control (count `due` from the start of the fetch) on the shipped code. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-25: the named control is red ("the interval counts from the end of a fetch, not from its start"). Open: one run of `test:fast`, the two groups, and `cargo test --locked` on one commit.
+  - Status 2026-12-25: `cargo test --lib` on 7c265d4d: 930 pass, 0 fail. Missing: `test:fast`, the two groups, and the full `cargo test` command.
 
 ## Phase 5: User Story 2 — No prompt in the background (P1)
 
@@ -301,6 +302,7 @@ description: "Task list for the Auto-fetch feature"
 - [ ] T059 Full verification before the ticks: `bun run test:all`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, `bun run typecheck`, and `bun run export:schemas --check`, each with `ORIGIN` lines in the checkout under test. A missed run stays a failure. Depends on T048 to T050, T055 to T058.
   - Evidence 2026-12-15: trunk full run on merge 4220ea08, ORIGIN in the trunk run worktree. `bun run test:all` exit 0, 502 of 502 files: parallel 12979 pass, 0 fail, 51 skip; serial 1230 pass, 0 fail, 28 skip. Pre-flight: `bun run typecheck` exit 0, `bun run export:schemas --check` exit 0, `cargo test --locked` 854 pass, 0 fail, 16 ignored. Open: T048 to T050 and the packaged proof of T055 are open.
   - Status 2026-12-24: one run of `test:all`, `cargo test --locked`, `typecheck`, and `export:schemas --check` on one commit closes this task. It comes after T048 to T050 and the packaged proof of T055.
+  - Status 2026-12-25: `typecheck` and `export:schemas --check` are green on 7c265d4d. Missing: T049, the full `cargo test` command, and `test:all`.
 
 ## Dependencies and parallel work
 

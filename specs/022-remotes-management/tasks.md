@@ -227,6 +227,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T032 [WP7, scout, Local: WSL, Local: package] Packaged WSL run: the page hides the key file, and every Git process runs in the distro. FR-024.
   - Open (2026-12-11): needs a packaged WSL run.
   - Status (2026-12-20): no run. The Remotes page runs on WSL repositories untested in 0.1.8 (see T031). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-25: the case is in `remotes-packaged.test.ts` (25562bd7). Missing: its run on the final app copy with a WSL distro.
 
 ## Phase 10: Review and doc pass (WP8)
 

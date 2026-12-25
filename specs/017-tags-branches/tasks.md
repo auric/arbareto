@@ -294,6 +294,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - [ ] T051 Run /speckit-converge.
   - Open 2026-12-11: needs the other tasks.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T045, T046, and T059.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T045, T046, and T059, only this record closes.
 - [x] T053 Give `delete-tag` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).
   - Done 2026-12-22: a run after another commit gives `STALE_REVIEW` without `tag-changed`, and only a moved tag gives `tag-changed`. Control: `tag-changed` for each stale `delete-tag` review turns the T053 case of `tag-delete.test.ts` red. The unchanged Git files are green on c653c7b0 (six files, 105 pass, 0 fail, 1 skip of T032). Each file came back by SHA-256.
 - [x] T054 Add a text for a second REPOSITORY_CHANGED after the one resend of a review. Today the code form shows, for example in the Upstream panel. 017 has no text for it. Moved to 0.1.9 (release lead 2026-12-15).

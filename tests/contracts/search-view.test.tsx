@@ -230,6 +230,15 @@ describe("026 search view: run, Cancel, and results (plan.md D8 states 2, 3, 5)"
     expect(m.d.searches()).toHaveLength(0);
   });
 
+  test("Escape during a composition cancels no running search", async () => {
+    const m = await mount();
+    await run(m);
+    await key(m.field, "Escape", { isComposing: true });
+    await settle();
+    expect(m.d.canceled).toEqual([]);
+    expect(status(m.host)).toBe("Searching…");
+  });
+
   test("Escape outside the text field and Back return to History", async () => {
     const m = await mount();
     await key(button(m.host, "Match case"), "Escape");

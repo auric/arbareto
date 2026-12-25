@@ -104,6 +104,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). Open: one run of `typecheck`, `export:schemas --check`, `test:fast`, `build`, and `cargo check`.
   - Status 2026-12-25: `test:contracts` on 7c265d4d: 11,558 pass, 0 fail. `typecheck`, `export:schemas --check`, and `build` are green there too. `cargo test --lib` gives 930 pass, 0 fail. Missing: `test:fast`, `cargo check`, and the full `cargo test` command.
   - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: `cargo check` and the full `cargo test` command. No Rust file changed after 7c265d4d.
+  - Status 2026-12-25: `typecheck` and the schema check are green on 0795ae82, the release code.
 
 ---
 
@@ -140,6 +141,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-24: the serial Git group is green on 1564ed8a (47 files, 867 pass, 0 fail, 22 skip). The parallel group is green on d8d823dd. One run of both groups on one commit is still missing.
   - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast` and the full `test:git`.
   - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: the full `test:git` on one commit. The full run with `ARBARETO_WSL_DISTRO` gives it.
+  - Status 2026-12-25: The full run was split (orchestrator decision 2026-12-25). Contracts ran on 0795ae82, the parallel Git group on c5b4483b, and the serial Git group on 389af54b. `background-fetch.ts`, `session.ts`, and `trust.ts` changed after c5b4483b. Open: the parallel Git group on the release code.
 
 ---
 
@@ -162,6 +164,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-24: control 10 is red ("every FR-035 row" in `compare-changes.test.ts`), so all controls are red. `diff-view.test.ts` now tells `-b` from `-w` (262164e5). Open: one run of `typecheck`, `test:fast`, and the full `test:git`.
   - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast` and the full `test:git`.
   - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: the full `test:git` on one commit. The full run with `ARBARETO_WSL_DISTRO` gives it.
+  - Status 2026-12-25: The full run was split (orchestrator decision 2026-12-25). Contracts ran on 0795ae82, the parallel Git group on c5b4483b, and the serial Git group on 389af54b. `background-fetch.ts`, `session.ts`, and `trust.ts` changed after c5b4483b. Open: the parallel Git group on the release code.
 
 ---
 
@@ -183,7 +186,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: the line above is stale. WP4 is built (1ef7657d, e0bb7500) and shipped in 0.1.8. Open: a recorded run with control mutation 7. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck` and `test:fast`.
   - Status 2026-12-25: `typecheck` is green on 7c265d4d. Missing: `test:fast`.
-  - Done 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. `typecheck` is green on 7c265d4d. The control was red (Done notes of 2026-12-22).
+  - Done 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. `typecheck` is green on 7c265d4d. The control was red (Done notes of 2026-12-22). `typecheck` and the schema check are also green on 0795ae82, the release code.
 
 ---
 
@@ -205,7 +208,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: the line above is stale. WP5 is built (ec19b709) and shipped in 0.1.8. Open: a recorded run with the stash-row control. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). Open: one run of `typecheck`, `test:fast`, and `build`.
   - Status 2026-12-25: `typecheck` and `build` are green on 7c265d4d. Missing: `test:fast`.
-  - Done 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. `typecheck` and `build` are green on 7c265d4d. The control was red (Done notes of 2026-12-22).
+  - Done 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. `typecheck` and `build` are green on 7c265d4d. The control was red (Done notes of 2026-12-22). `typecheck` and the schema check are also green on 0795ae82, the release code.
 
 ---
 
@@ -268,9 +271,11 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [ ] T037 Run `/speckit-converge` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T035, T036.
   - Open 2026-12-11: needs T035 and T036.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T035 and T036.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T035 and T036, only this record closes.
 - [ ] T038 Run `/speckit-analyze` for 016 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T037.
   - Open 2026-12-11: needs T037.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T037.
+  - Status 2026-12-25: the same diff check holds. After T037, only this record closes.
 
 ### Post-release review findings (added 2026-12-20, Target: 0.1.9)
 

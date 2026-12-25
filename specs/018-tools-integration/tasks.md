@@ -316,9 +316,11 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 - [ ] T060 Update README "Features" and CHANGELOG with the user-visible changes only. Depends on T058, T059.
   - Open 2026-12-11: needs T058 and T059.
   - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 line 21 and README.md line 55 list the command log. The 0.1.9 part is open.
+  - Status 2026-12-25: CHANGELOG.md 0.1.9 and README.md name the 0.1.9 tools, the text settings, and the update check. Open: T058.
 - [ ] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
   - Open 2026-12-11: needs T060.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T060.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T060, only this record closes.
 - [x] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran on the 018 code (research.md R11; report in local scratch review-0118/018-027.md). It did not check the `update-check.ts` body beyond the early review, the test bodies, or the `DockedPanel` focus return. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).

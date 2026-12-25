@@ -240,12 +240,13 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Status 2026-12-24: `tests/windows/file-search-access-packaged.test.ts` holds the IME records, the menu keys, and each D7a scope (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run and the packaged control.
   - Status 2026-12-25: the search file and the access file are green (4 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the packaged control.
   - Done 2026-12-25: the search file (2 pass) and the access file (2 pass) are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). research.md R7 holds the IME record. The control that swaps F3 and Shift+F3 turned its case red (2026-12-25).
-- [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
+- [x] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
   - Status 2026-12-24: the packaged case for Enter and Escape exists (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef, with test corrections that are not merged. Open: the merge of these corrections, and T035.
   - Status 2026-12-25: the search file and the access file are green (4 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and T035.
   - Status 2026-12-25: the packaged Enter and Escape case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251), and T035 is done. Open: only the record of the two controls that remove each guard.
+  - Done 2026-12-25: both controls are red, one at a time. Without the Enter guard, "Enter during a composition starts no search" fails. No test covered the Escape guard, so `search-view.test.tsx` has the new case "Escape during a composition cancels no running search". Without the guard, it fails. `SearchView.tsx` came back by SHA-256. The file was green before each control (48 pass).
 - [x] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
   - Status (2026-12-20): the T035 IME record moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9.
@@ -287,9 +288,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [ ] T044 Run `/speckit-converge` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T042, T043.
   - Open 2026-12-11: waits for T042 and T043.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T042 and T043.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T042 and T043, only this record closes.
 - [ ] T045 Run `/speckit-analyze` for 026 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T044.
   - Open 2026-12-11: waits for T044.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T044.
+  - Status 2026-12-25: the same diff check holds. After T044, only this record closes.
 
 ---
 

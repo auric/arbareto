@@ -241,6 +241,7 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
 - [ ] T051 Amend the earlier specs of plan.md D14 with a dated note each: the 001 FR-016 and 003 FR-043 lines, 003 plan D7, 004 FR-025, and 010 FR-011. Then run `/speckit-analyze` on this feature. Requirements: FR-003, FR-043, FR-044. Agent: implementer. Depends on T050. Open 2026-12-11: depends on T050. Note (2026-12-20): the 001 FR-016 note must also record that the 0.1.8 service allows staging at an Edit stop (T028), and that the 0.1.8 renderer blocks it.
   - Status 2026-12-24: the notes are written. Open: T050, and the `/speckit-analyze` run.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T050.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes the layout of the rebase editor and the dock. It adds no work for this feature. After T050, only this record closes.
 - [ ] T052 Add one README "Features" line for interactive rebase. Requirements: FR-064. Agent: implementer. Depends on T050. Open 2026-12-11: depends on T050.
   - Status 2026-12-24: the README line is written. Open: T050. Its walk-through confirms the line.
 
@@ -254,7 +255,9 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
 - [ ] T054 Run `bun run typecheck`, `bun run export:schemas --check`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, and `bun run test:all` alone, in the foreground. Requirements: SC-001 to SC-011. Agent: scout. Local: Rust, WSL. Depends on T053. Open 2026-12-11: needs the Rust and WSL runs (Local: Rust, WSL).
   - Status 2026-12-24: `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). One run of `typecheck`, `export:schemas --check`, and `test:all` on one commit closes this task, after T053.
   - Status 2026-12-25: T053 is done. `typecheck` and `export:schemas --check` are green on 7c265d4d. Missing: the full `cargo test` command and `test:all`.
+  - Status 2026-12-25: `typecheck` and the schema check are green on 0795ae82, the release code.
 - [ ] T055 Run `/speckit-converge`. Requirements: all. Agent: orchestrator. Depends on T054. Open 2026-12-11: depends on T054.
+  - Status 2026-12-25: this file has no converge record. Open: T054, then the run.
 
 ---
 

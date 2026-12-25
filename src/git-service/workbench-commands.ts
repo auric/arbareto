@@ -217,9 +217,10 @@ export function headReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "-n", String(REFLOG_SCAN_ENTRIES), "HEAD", "--");
 }
 
+// A range needs a closing `--` in each command: without it, Git looks for a file with the name of the range, and on Windows a long root makes that path too long.
 // git-rev-list(1) `--left-right --count`: "left TAB right", so the HEAD side is ahead.
 export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
+  return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`, "--");
 }
 
 // git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. The ID of the commit comes before its records, and a commit without a change gives nothing.
@@ -249,24 +250,24 @@ export function mergeMessageInput(sourceRef: string, tip: string, objectFormat: 
 
 // Plan.md D6: the walk of sequencer.c `sequencer_make_script`. `rebase.rebaseMerges` keeps the merge commits.
 export function movedCountArgs(onto: string, rebaseMerges: boolean, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", "--right-only", "--cherry-pick", ...(rebaseMerges ? [] : ["--no-merges"]), `${oid(onto, objectFormat)}...HEAD`);
+  return read("rev-list", "--count", "--right-only", "--cherry-pick", ...(rebaseMerges ? [] : ["--no-merges"]), `${oid(onto, objectFormat)}...HEAD`, "--");
 }
 
 export function rewrittenCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`);
+  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--");
 }
 
 export function heldCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", "--remotes");
+  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", "--remotes", "--");
 }
 
 export function forceNoteCountArgs(onto: string, tracking: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", ref(tracking));
+  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", ref(tracking), "--");
 }
 
 // Plan.md D6: the commits that sequencer.c `sequencer_make_script` walks, with each mark and parent. `rebase.rebaseMerges` keeps the merge commits.
 export function rebaseWalkArgs(onto: string, rebaseMerges: boolean, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--right-only", "--cherry-mark", ...(rebaseMerges ? [] : ["--no-merges"]), "--parents", `${oid(onto, objectFormat)}...HEAD`);
+  return read("rev-list", "--right-only", "--cherry-mark", ...(rebaseMerges ? [] : ["--no-merges"]), "--parents", `${oid(onto, objectFormat)}...HEAD`, "--");
 }
 
 // Plan.md D4: the entries of the local configuration file alone. git-config(1) `--no-includes` leaves out the files that it includes.
@@ -612,7 +613,7 @@ export function cherryPickArgs(commits: readonly string[], mainline: number | nu
 
 // Feature 017 research.md R6: the first-parent commits that a pick of several commits adds.
 export function firstParentCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--first-parent", "--count", `${oid(onto, objectFormat)}..HEAD`);
+  return read("rev-list", "--first-parent", "--count", `${oid(onto, objectFormat)}..HEAD`, "--");
 }
 
 // git-revert(1): `--edit` is the default from a terminal, so `--no-edit` keeps Git's own message.
@@ -623,7 +624,7 @@ export function revertCommitArgs(commit: string, mainline: number | null, object
 // ---- Feature 023 plan.md D2: the range reads. Each names the bound HEAD ID, never `HEAD`. ----
 
 export function rangeCountArgs(base: string, head: string, objectFormat: ObjectFormat, merges: boolean): string[] {
-  return read("rev-list", "--count", ...(merges ? ["--min-parents=2"] : []), `${oid(base, objectFormat)}..${oid(head, objectFormat)}`);
+  return read("rev-list", "--count", ...(merges ? ["--min-parents=2"] : []), `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--");
 }
 
 // `%s` is Git's `format_subject`. With `-z`, NUL ends each field and each record. `%B` holds no NUL.
@@ -633,7 +634,7 @@ export function rangeLogArgs(base: string, head: string, objectFormat: ObjectFor
 
 // The range commits that no remote-tracking ref holds, one ID and LF each.
 export function unpublishedArgs(base: string, head: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--not", "--remotes");
+  return read("rev-list", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--not", "--remotes", "--");
 }
 
 // The label facts of sequencer.c `get_message`: the short ID, and the message, whose first line that is not blank is the subject.

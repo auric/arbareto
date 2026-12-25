@@ -42,7 +42,7 @@ const READS: [string, string[], string[]][] = [
   ["lease count", sync.leaseCountArgs(T, HEAD, "sha1"), [...R, "rev-list", "--count", T, `^${HEAD}`]],
   ["lease subjects", sync.leaseCommitsArgs(T, HEAD, "sha1"), [...R, "rev-list", "--max-count=100", T, `^${HEAD}`]],
   ["sync refs listing", sync.syncRefsArgs(), [...R, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)"]],
-  ["ahead and behind count", sync.aheadBehindArgs("4".repeat(64), U, "sha256"), [...R, "rev-list", "--left-right", "--count", `${"4".repeat(64)}...${U}`]],
+  ["ahead and behind count", sync.aheadBehindArgs("4".repeat(64), U, "sha256"), [...R, "rev-list", "--left-right", "--count", `${"4".repeat(64)}...${U}`, "--"]],
   ["skip REBASE_HEAD exists", sync.rebaseHeadExistsArgs(), [...R, "show-ref", "--exists", "REBASE_HEAD"]],
   ["skip REBASE_HEAD object ID", sync.rebaseHeadArgs(), [...R, "show-ref", "--verify", "REBASE_HEAD"]],
   ["skip CHERRY_PICK_HEAD exists", sync.rebaseHeadExistsArgs("CHERRY_PICK_HEAD"), [...R, "show-ref", "--exists", "CHERRY_PICK_HEAD"]],

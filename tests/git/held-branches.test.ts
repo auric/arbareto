@@ -5,7 +5,7 @@
 // The oracle is Git's own refusal of the same command.
 
 import { expect } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { approved, review } from "./bisect-harness";
@@ -173,5 +173,51 @@ caseTest("W74", "The combined remote and local delete refuses the start branch o
     const r = await register(service, c.repo);
     const response = await reviewSync(service, r, payloadOf("refs/remotes/origin/feature", "refs/heads/feature"));
     expect<unknown>(refusalOf(response)).toEqual(held(gitRun(c.h, c.repo, ["rev-parse", "--show-toplevel"]).stdout.toString("utf8").trim(), "bisect"));
+  });
+}, TIMEOUT_MS);
+
+// `git checkout MAIN` with the loose branch `main` on a case-insensitive file system: HEAD names `refs/heads/MAIN`, Git opens the file of `main`, and lists only `main`.
+// Git v2.56.0 compares the names as text, so `branch -D main` and `branch -m main new` run and leave HEAD without a commit.
+caseTest("W89", "A branch that a HEAD or a rebase names in another letter case is the held branch: Delete, the merged list, Rename, Switch, and Add worktree do not take it", SHELL, async () => {
+  const t = twin("held-case", FILES);
+  const app = t.app;
+  git(app, ["checkout", "-q", "main"]);
+  if (!existsSync(join(app, ".git", "refs", "heads", "MAIN"))) return console.log("SKIP: the file system is case-sensitive");
+  for (const branch of ["same", "side", "topic", "all"]) git(app, ["branch", branch]);
+  const add = (branch: string) => {
+    const path = join(app, "..", `wt-${branch}`);
+    git(app, ["worktree", "add", "-q", "--detach", path]);
+    git(path, ["checkout", "-q", branch.toUpperCase()]);
+    return gitText(path, ["rev-parse", "--show-toplevel"]).trim();
+  };
+  const at = { side: add("side"), topic: add("topic") };
+  git(at.topic, ["rebase", "-q", "-i", t.base], { env: { GIT_SEQUENCE_EDITOR: "sed -i '1s/^pick/edit/'" } });
+  git(app, ["checkout", "-q", "MAIN"]);
+  // The fixture proof.
+  expect(gitText(app, ["symbolic-ref", "HEAD"])).toBe("refs/heads/MAIN\n");
+  expect(gitText(app, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n")).toEqual(expect.arrayContaining(["main", "side", "topic"]));
+  const holder = (worktree: string) => ({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "other-worktree", worktree } });
+  const root = gitText(app, ["rev-parse", "--show-toplevel"]).trim();
+  await withService({ name: "held-case" }, async (service) => {
+    const of = (action: string, branch: string, more: object = {}) => answer(service, app, { action, ref: `refs/heads/${branch}`, ...more });
+    expect(await of("delete-branch", "main")).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "current-branch" } });
+    expect(await of("delete-branch", "side")).toEqual(holder(at.side));
+    expect(await of("delete-branch", "topic")).toEqual(held(at.topic, "rebase"));
+    // Another branch at the same commit stays free.
+    expect(await of("delete-branch", "same")).toEqual(PLAN);
+    const { plan } = await ask(service, app, { action: "delete-merged-branches", target: "refs/heads/all" });
+    expect((plan as { rows: { ref: string; checked: boolean }[] }).rows.map(({ ref, checked }) => ({ ref, checked }))).toEqual([
+      { ref: "refs/heads/same", checked: true },
+      { ref: "refs/heads/side", checked: false },
+      { ref: "refs/heads/topic", checked: false },
+    ]);
+    expect(await of("rename-branch", "main", { name: "new" })).toEqual(holder(root));
+    expect(await of("rename-branch", "side", { name: "new" })).toEqual(holder(at.side));
+    expect(await answer(service, app, { action: "switch", target: { ref: "refs/heads/side" }, choice: "keep" })).toEqual(holder(at.side));
+    // Switch to the listed name repairs HEAD.
+    expect(await answer(service, app, { action: "switch", target: { ref: "refs/heads/main" }, choice: "keep" })).toEqual(PLAN);
+    // The oracle: Git deletes the branch of its own HEAD.
+    expect(gitRuns(app, ["branch", "-D", "main"], [1])).toBe(true);
+    expect(gitRuns(app, ["rev-parse", "-q", "--verify", "HEAD"], [1])).toBe(false);
   });
 }, TIMEOUT_MS);

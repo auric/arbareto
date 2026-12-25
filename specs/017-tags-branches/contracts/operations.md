@@ -71,6 +71,7 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 
 - Limits: `MERGED_BATCH_ROWS` 1,000; `PICK_COMMITS` 100.
 - Progress (note 2026-12-11, main session, T029): phase `delete-merged-branches` carries only `branchIndex` and `branchCount` (plan.md D5 G34a). One event follows each branch whose steps all exit 0.
+- Current branch in another letter case (2026-12-25, 0.1.9, spec FR-031): on a case-insensitive file system, `git checkout MAIN` leaves HEAD on `refs/heads/MAIN` while Git lists `refs/heads/main`. The service reads the real path of the ref file, which gives the listed name. The list then leaves out `main`, `delete-branch` refuses with `current-branch`, and a branch that another worktree or a stopped operation names so refuses with `other-worktree`. `rename-branch` also refuses, because Git would leave that HEAD without a commit. A packed ref and a reftable ref have one exact name.
 - `WORKBENCH_UNAVAILABLE` reasons: `merge-in-selection` (widened `cherry-pick`), `no-remote-branch` (spec FR-041), `no-upstream` (spec FR-043).
 - `WORKBENCH_UNAVAILABLE` `already-on-branch` names the first commit that HEAD holds in the field `commit`. Only that reason has the field (research.md D-3).
 - `WORKBENCH_UNAVAILABLE` `config-in-include` (004 reason) also refuses `set-upstream` and `unset-upstream`. It applies when a `branch.<name>.remote` or `branch.<name>.merge` key is outside the local file (research.md P7).

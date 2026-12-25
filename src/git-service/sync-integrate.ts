@@ -51,8 +51,6 @@ export interface SyncSteps {
   changes: typeof changes;
 }
 
-export const INTEGRATIONS: readonly string[] = ["pull", "integrate", "abort", "continue", "skip"];
-
 const HEADS = "refs/heads/";
 const REMOTES = "refs/remotes/";
 const exact = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

@@ -9,7 +9,7 @@ import { deleteSteps } from "./branch-ops";
 import { isObjectId, isRefName } from "./commands";
 import { createCollector } from "./git-runner";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
-import { heldElsewhere, readWorktrees, refTarget, unavailable } from "./ref-facts";
+import { heldElsewhere, isHeadBranch, readWorktrees, refTarget, unavailable } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { changedRefs, changes } from "./sync";
 import { remoteHeadArgs } from "./sync-commands";
@@ -102,8 +102,8 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
     const parsed = parseMerged(listing.value, of);
     if (parsed === null) return { code: "MALFORMED_GIT_OUTPUT" };
     // Spec FR-031: the current branch and the target are not listed.
-    const current = head.state === "detached" ? null : refKey(head.target);
-    const listed = parsed.filter((l) => l.key !== current && l.key !== refKey(p.target));
+    const { records } = worktrees.value;
+    const listed = parsed.filter((l) => !isHeadBranch(records, head, l.key) && l.key !== refKey(p.target));
     // Spec FR-033: `mergedArgs` stops the read one row above the bound.
     if (listed.length > MERGED_BATCH_ROWS) return unavailable("limit");
 
@@ -122,7 +122,7 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
       const ref = refText(l.key);
       const remote = l.remote === "" ? null : refText(l.remote);
       if (!named(l.key) || (l.remote !== "" && !named(l.remote))) return { ref, oid: l.oid, section: false, reason: "invalid-name", worktree: null, defaultOf: null };
-      const held = heldElsewhere(worktrees.value.records, ref, head);
+      const held = heldElsewhere(records, ref, head);
       const count = counts.value.get(ref.slice(HEADS.length))!;
       const reason = (held?.result?.reason as Reason | undefined) ?? (count.own < count.listed ? "config-in-include" : null);
       const worktree = typeof held?.result?.worktree === "string" ? held.result.worktree : null;

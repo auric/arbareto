@@ -7,6 +7,9 @@ import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
+import { submoduleCountArgs } from "../../src/git-service/commands";
+import { aheadBehindArgs } from "../../src/git-service/sync-commands";
+import { firstParentCountArgs, forceNoteCountArgs, heldCountArgs, mergeCountsArgs, movedCountArgs, rangeCountArgs, rebaseWalkArgs, rewrittenCountArgs, unpublishedArgs } from "../../src/git-service/workbench-commands";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitText, outcome, readOk, SUCCEEDED, withService } from "./hunk-harness";
@@ -326,3 +329,47 @@ describe("readRebaseRange refusals (data-model §6)", () => {
     TIMEOUT_MS,
   );
 });
+
+// Without a closing `--`, revision.c `handle_revision_arg` looks for a file with the name of the range. On Windows, a path of 260 characters or more fails unless `core.longpaths` is set.
+caseTest("W89", "Each range count runs in a linked worktree with a root of 214 characters, and the range read of the rebase editor succeeds in a root of 190", SHELL, async () => {
+  const f = build("long-root", ["one\n", "two\n"]);
+  // `git` runs with the repository folder as its working directory, so the folder names stay short of its own limit.
+  const long = (length: number) => {
+    let path = join(f.repo, "..", `n${length}`);
+    while (path.length < length) path = length - path.length > 60 ? join(path, "x".repeat(50)) : join(path, "x".repeat(length - path.length - 1));
+    expect(path.length).toBe(length);
+    git(f.repo, ["worktree", "add", "-q", "-b", `w${length}`, path]);
+    return path;
+  };
+  const deep = long(214);
+  const head = f.ids[1]!;
+  const ranges = [
+    aheadBehindArgs(head, f.base, "sha1"),
+    mergeCountsArgs(f.base, "sha1"),
+    movedCountArgs(f.base, false, "sha1"),
+    rewrittenCountArgs(f.base, "sha1"),
+    heldCountArgs(f.base, "sha1"),
+    forceNoteCountArgs(f.base, "refs/heads/main", "sha1"),
+    rebaseWalkArgs(f.base, false, "sha1"),
+    firstParentCountArgs(f.base, "sha1"),
+    rangeCountArgs(f.base, head, "sha1", false),
+    unpublishedArgs(f.base, head, "sha1"),
+    submoduleCountArgs({ worktree: deep }, f.base, head, "sha1"),
+  ];
+  const runs = ranges.map((args) => {
+    try {
+      git(deep, args);
+      return [args.join(" "), true];
+    } catch {
+      return [args.join(" "), false];
+    }
+  });
+  expect(runs).toEqual(ranges.map((args) => [args.join(" "), true]));
+  if (process.platform === "win32") expect(() => git(deep, ["rev-list", "--count", `${f.base}..${head}`])).toThrow("Filename too long");
+  const root = long(190);
+  await withService({ name: "w89-long-root" }, async (service) => {
+    const { response } = await read(service, root, f.base);
+    expect(outcome(response)).toEqual(SUCCEEDED);
+    expect(response.result?.commits.map((c) => c.oid)).toEqual(f.ids);
+  });
+}, TIMEOUT_MS);

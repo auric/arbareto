@@ -22,7 +22,7 @@
 | `base` | ObjectId | payload |
 | `commits` | RangeCommit[], oldest first | `log -z --reverse --topo-order <base>..<head>` |
 | `merges` | integer | `rev-list --count --min-parents=2` |
-| `published` | {count, ids} | `rev-list <base>..<head> --not --remotes` complement |
+| `published` | {count, ids} | `rev-list <base>..<head> --not --remotes --` complement |
 | `forceNote` | {tracking} or null | 004 D6 rule |
 | `otherBranches` | string[] | the `refs/heads` records of the step 1 ref listing |
 | `clean` | boolean | porcelain v2 without untracked and submodules |

@@ -4,8 +4,8 @@
 // Feature 011 plan.md D15 "Side-effect-free fact module": the ref, worktree, and local branch reads of the workbench and the remote branch delete.
 // This module registers nothing at load time, so `sync-review.ts` can import it without the load order of `branch-ops.ts`.
 
-import { readdir, stat } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ErrorCode, WorkbenchUnavailableReason } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REFLOG_SCAN_ENTRIES, SYNC_REBASE_TODO_BYTES, TRUST_INPUT_BYTES, WORKTREE_LISTING_BYTES, WORKTREE_RECORDS } from "../contracts/limits";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -17,7 +17,7 @@ import { isMissing, latin1 } from "./read-steps";
 import { readBounded } from "./rebase-state";
 import type { Head } from "./snapshot";
 import { parseRevListCount } from "./sync-parsers";
-import { listRefs, readOut, readWave, refKey } from "./sync-review";
+import { listRefs, readOut, readWave, refKey, refText } from "./sync-review";
 import { parseConfigListing, type ConfigEntry, type TrustListing } from "./trust";
 import { headReflogArgs, headReflogExistsArgs, localConfigArgs, unmergedCountArgs, worktreeListArgs } from "./workbench-commands";
 import { oidList, parseWorktrees, type WorktreeRecord } from "./workbench-parsers";
@@ -56,10 +56,26 @@ interface Hold {
   updateRef: boolean;
   current: boolean;
   detached: boolean;
+  // The listed name of another hold. Git compares names as text, so Git itself does not see this one.
+  listed?: true;
 }
 
 // The holds of each listed record, from the read of that list.
 const HOLDS = new WeakMap<WorktreeRecord, readonly Hold[]>();
+// The listed name of the HEAD branch, only when HEAD names it in another way. Null: unreadable, so that HEAD can hold any branch.
+const LISTED = new WeakMap<WorktreeRecord, string | null>();
+
+// On a case-insensitive file system, Git opens the file of `main` for `refs/heads/MAIN`, and its listing gives the name of the file, `main`. The real path gives the same name.
+// Undefined: the listing has this exact name, or the ref has no file. Git finds a packed ref and a reftable ref by its exact name only. Null: unreadable.
+async function listedKey(common: string, key: string): Promise<string | null | undefined> {
+  try {
+    const [root, file] = await Promise.all([realpath(common), realpath(join(common, refText(key)))]);
+    const listed = refKey(relative(root, file).replaceAll(sep, "/"));
+    return listed === key ? undefined : listed;
+  } catch (error) {
+    return isMissing(error) ? undefined : null;
+  }
+}
 
 const present = (path: string): Promise<boolean | null> => stat(path).then(() => true, (error: unknown) => (isMissing(error) ? false : null));
 
@@ -108,9 +124,10 @@ async function readHolds({ workspace: w }: ObserveContext, records: readonly Wor
   const place = (path: string) => (w.wsl === undefined ? path : (wslIdentityPath(w.wsl.distro, path) ?? path));
   const add = async (admin: string, record: WorktreeRecord | undefined, worktree: string) => {
     const facts = { worktree, current: resolve(admin) === resolve(w.gitDirectory), detached: record?.detached ?? true };
-    const holds = (await stateHolds(admin, w.objectFormat)).map((h) => ({ ...h, ...facts }));
+    const holds: Hold[] = (await stateHolds(admin, w.objectFormat)).map((h) => ({ ...h, ...facts }));
+    const listed = await Promise.all(holds.map(async (h) => (h.key === null ? undefined : await listedKey(w.commonDirectory, h.key))));
     const at = record ?? main;
-    HOLDS.set(at, [...(HOLDS.get(at) ?? []), ...holds]);
+    HOLDS.set(at, [...(HOLDS.get(at) ?? []), ...holds, ...holds.flatMap((h, i) => (listed[i] === undefined ? [] : [{ ...h, key: listed[i], listed: true as const }]))]);
   };
   const root = join(w.commonDirectory, "worktrees");
   let ids: string[] = [];
@@ -120,6 +137,10 @@ async function readHolds({ workspace: w }: ObserveContext, records: readonly Wor
     if (!isMissing(error)) HOLDS.set(main, [{ key: null, worktree: main.path, operation: "rebase", updateRef: true, current: false, detached: true }]);
   }
   await Promise.all([
+    ...records.map(async (r) => {
+      const listed = r.branchKey === null ? undefined : await listedKey(w.commonDirectory, r.branchKey);
+      if (listed !== undefined) LISTED.set(r, listed);
+    }),
     // branch.c skips a bare main worktree.
     ...(main.bare ? [] : [add(w.commonDirectory, main, main.path)]),
     ...ids.map(async (id) => {
@@ -149,7 +170,7 @@ export async function readWorktrees(ctx: ObserveContext): Promise<Fact<{ records
 
 // Data-model §8: Git names no branch for a `headUnresolved` record, so that record can hold any branch.
 export function unresolvedRefusal(records: readonly WorktreeRecord[]): Refused | null {
-  const unknown = records.find((r) => r.headUnresolved);
+  const unknown = records.find((r) => r.headUnresolved || LISTED.get(r) === null);
   return unknown === undefined ? null : unavailable("head-unresolved", { worktree: unknown.path });
 }
 
@@ -159,7 +180,7 @@ export type HoldUse = "delete" | "checkout" | "switch";
 const holdsOf = (records: readonly WorktreeRecord[], use: HoldUse) => records.flatMap((r) => HOLDS.get(r) ?? []).filter((h) => use === "delete" || (h.key !== null && h.detached && !h.updateRef && (use === "checkout" || !h.current)));
 
 // The keys of the branches that a rebase or a bisect of any worktree uses, for branch.c `branch_checked_out`.
-export const operationKeys = (records: readonly WorktreeRecord[]): string[] => holdsOf(records, "delete").flatMap((h) => (h.key === null ? [] : [h.key]));
+export const operationKeys = (records: readonly WorktreeRecord[]): string[] => holdsOf(records, "delete").flatMap((h) => (h.key === null || h.listed ? [] : [h.key]));
 
 // The refusal for a `ref` that a rebase or a bisect uses, or null. The app deletes with `update-ref`, which checks no worktree, so an unreadable state refuses a delete.
 export function operationRefusal(records: readonly WorktreeRecord[], ref: string, use: HoldUse): Refused | null {
@@ -170,11 +191,25 @@ export function operationRefusal(records: readonly WorktreeRecord[], ref: string
   return unknown === undefined ? null : unavailable("head-unresolved", { worktree: unknown.worktree });
 }
 
+// Spec 017 FR-031: the branch of HEAD, also when HEAD names it in another letter case.
+export const isHeadBranch = (records: readonly WorktreeRecord[], head: Head, key: string): boolean =>
+  head.state !== "detached" && (refKey(head.target) === key || records.some((r) => r.branchKey === refKey(head.target) && LISTED.get(r) === key));
+
+// builtin/branch.c `replace_each_worktree_head_symref` compares names as text, so a rename leaves such a HEAD without a commit.
+export function listedElsewhere(records: readonly WorktreeRecord[], ref: string): Refused | null {
+  const holder = records.find((r) => LISTED.get(r) === refKey(ref));
+  return holder === undefined ? null : unavailable("other-worktree", { worktree: holder.path });
+}
+
 // The refusal for a `ref` that another worktree holds, or null. A worktree record holds one branch, so the current record holds only the HEAD branch.
 export function heldElsewhere(records: readonly WorktreeRecord[], ref: string, head: Head, use: HoldUse = "delete"): Refused | null {
   if (head.state !== "detached" && head.target === ref) return null;
+  const own = isHeadBranch(records, head, refKey(ref));
+  if (own && use === "delete") return unavailable("current-branch");
   const held = records.find((r) => r.branchKey === refKey(ref));
-  return held !== undefined ? unavailable("other-worktree", { worktree: held.path }) : (unresolvedRefusal(records) ?? operationRefusal(records, ref, use));
+  if (held !== undefined) return unavailable("other-worktree", { worktree: held.path });
+  // A switch to the listed name keeps the branch of this HEAD.
+  return (own && use === "switch" ? null : listedElsewhere(records, ref)) ?? unresolvedRefusal(records) ?? operationRefusal(records, ref, use);
 }
 
 // Data-model §4 `reflogKeeps`: the entries of the HEAD reflog. builtin/reflog.c `cmd_reflog_exists`: exit 0 when the reflog exists, 1 when it does not.

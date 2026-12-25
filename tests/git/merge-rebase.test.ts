@@ -207,7 +207,7 @@ describeGit("merge and rebase (T023)", () => {
         const args = service.runner.calls.slice(from).map((c) => c.arguments);
         expect({ name, counts: args.filter((a) => a.includes("--left-right")), ancestor: args.filter((a) => a.includes("--is-ancestor")) }).toEqual({
           name,
-          counts: [[...READ, "rev-list", "--left-right", "--count", `HEAD...${f.oids.topic}`]],
+          counts: [[...READ, "rev-list", "--left-right", "--count", `HEAD...${f.oids.topic}`, "--"]],
           ancestor: [[...READ, "merge-base", "--is-ancestor", "HEAD", f.oids.topic!]],
         });
       });

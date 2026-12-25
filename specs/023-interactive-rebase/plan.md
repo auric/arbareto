@@ -326,6 +326,7 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 - Message note: "Git removes comment lines from the message, as in its own editor."
 - Group without Squash: "Git uses the message of <short> <title>."
 - Message pane on a Pick or Edit row: "Set Reword or Squash to change a message."
+- Splitter between the list and the message pane, accessible name: "Resize message pane" (recorded 2026-12-25; the code had this text without a record)
 - Message cut: "Arbareto cannot edit this message. It is above 64 KiB or holds a NUL character. Reword is not available, and no group with a Squash can hold this commit."
 - Autosquash: label "Autosquash"; description "Move fixup!, squash!, and amend! commits after their targets."; source "From rebase.autoSquash in <scope> (<file>)." or "rebase.autoSquash is not set, so Autosquash starts off." With Rebase merges: "Autosquash is off with Rebase merges." Without an Autosquash order (D1): "Git cannot sort these commits with autosquash, so Autosquash is not available."
 - Merges: "The range holds <n> merge commits. Select Rebase merges to keep them." / for 1: "The range holds 1 merge commit. Select Rebase merges to keep it." / Rebase merges label "Rebase merges", description "Keep the merge commits. Only Pick, Reword, Edit, and Drop are available. Commits do not move." / fixed merge row: "Merge commit. Its action stays Pick."

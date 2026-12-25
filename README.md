@@ -69,7 +69,7 @@ These features work on the `main` branch today.
 - App settings: the text sizes, the code font, the terminal, and an update check at start. The update check is off by default, and it installs nothing.
 - The Repository menu has "Open terminal", "Open in Explorer", and "Create pull request". "Create pull request" opens the page on github.com in your browser.
 - Repositories inside WSL 2 distros, through the Git of the distro.
-- A repository trust prompt before Arbareto runs programs that the repository configures.
+- A repository trust prompt before Arbareto runs programs or uses connection settings that the repository configures.
 - Keyboard shortcuts and keyboard focus for the main actions.
 - Select static text and copy it with Ctrl+C.
 - System, light, and dark themes, with three dark palettes. The interface supports Windows contrast themes.

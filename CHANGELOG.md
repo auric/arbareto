@@ -16,7 +16,7 @@ A preview release for Windows 11 x64.
 - Interactive rebase also works in WSL repositories.
 - "Find in files…" and the author, committer, and date filters of History now also work in WSL repositories.
 - In History, select up to 100 commits with Ctrl+click, Shift+click, Shift+Up, or Shift+Down. The commit menu then has "Cherry-pick N commits…" and "Copy commit IDs".
-- When a cherry-pick of several commits stops, "Skip commit" leaves out the current commit. Abort removes all commits that this cherry-pick made.
+- When a cherry-pick of several commits stops, "Skip commit" leaves out the current commit. Abort removes all commits since the start.
 - The cherry-pick confirmation has the option "Add a "cherry picked from" line".
 - "End cherry-pick or revert" ends a sequence that stopped between two commits. The commits that Git already made stay.
 - The commit menu has "Create fixup commit" and "Create squash commit". Arbareto opens the Commit view with that commit as the target.
@@ -37,6 +37,7 @@ A preview release for Windows 11 x64.
 
 ### Changed
 
+- Arbareto now asks for trust when a repository has its own connection settings, for example a proxy. Fetch, Pull, and Push use them only after your approval. Background fetch waits for it too.
 - History shows a new commit from Arbareto without Refresh. The open file, the focus, and the scroll position stay.
 - In the Commit view, S and U also stage and unstage the current hunk. You do not have to select lines first.
 - Blame opens at the line that you selected or that is in view.
@@ -56,15 +57,23 @@ A preview release for Windows 11 x64.
 ### Fixed
 
 - In 0.1.8, several actions replaced ignored files without a question, and the old content was lost. Arbareto now tells you first and asks. This applies to Switch, Create branch, Merge, Squash, Pull, Cherry-pick, Revert, Continue, Skip, Abort, Apply, Pop, and "Create branch from stash…". Rebase, Pull with rebase, and Bisect do not ask yet. Git can still replace ignored files there.
-- In 0.1.8, Skip and Abort could discard your changes without naming the files. Now the confirmation lists the files that lose changes. Arbareto also asks when it cannot check all files.
-- In 0.1.8, "Stash and reapply" in a branch switch could use a stash entry that another program just made. Now it uses only its own entry.
 - In 0.1.8, Cancel, Escape, or a change of the form during a check did not always stop the action. Switch with "Discard changes" could then delete your uncommitted work. Now the action does not run. A merge tool also no longer starts for a file that you left.
 - In 0.1.8, "Choose ours" and "Choose theirs" could name one file and replace another. This occurred when you selected another file during the check. Now Arbareto replaces only the file that the question names.
+- In 0.1.8, Skip and Abort could discard your changes without naming the files. Now the confirmation lists the files that lose changes. Arbareto also asks when it cannot check all files.
+- In 0.1.8, "Remove worktree…" could lose commits that were on no branch, and it said that they stay. Now the question names how many commits only that worktree holds, and you must confirm. "Also delete the branch" deletes only the branch that the question names.
+- In 0.1.8, Stash and "Stash and reapply" could lose edits in files that Git marks assume-unchanged. Now they refuse and name the file. A Hard reset and "Discard changes" now count these edits in the question.
+- In 0.1.8, Delete could remove a branch that a rebase or a bisect used. Now Delete, Rename, Switch, and "Add worktree…" refuse a branch that a rebase or a bisect in another worktree uses. The message names that worktree.
+- When you cancel a rebase with Autostash before it starts, "Abort rebase" now puts your changes into the stash list. In 0.1.8, Arbareto did not say where your changes were.
+- Bisect now asks before it leaves a commit that is on no branch. In 0.1.8, it left your commit without a question.
 - In 0.1.8, Push, Pull, Merge, and Rebase could act on another branch than the shown one. This occurred when another program switched the branch. Now they run only on the branch that Arbareto shows. The push panel closes after a branch switch.
+- In 0.1.8, "Stash and reapply" in a branch switch could use a stash entry that another program just made. Now it uses only its own entry.
 - In 0.1.8, a branch or a tag could have a commit ID as its name. An action could then use the wrong commit. This applied to "Check out this commit (detached HEAD)…", Create branch, "Add worktree…", and "Push tag…". Now Arbareto always uses the commit or the tag that you selected.
+- In 0.1.8, a rebase could run a command from the settings of a repository without the trust question. Now a rebase does not use these settings.
+- In 0.1.8, some repository settings could start a program without the trust question. Others could send your sign-in data to another server. Now Arbareto asks first.
 - In 0.1.8, some rebases could run hooks of the repository without the trust question. This applied only when Git used the "apply" rebase backend. Now Arbareto asks first.
-- In 0.1.8, a commit template with a relative path could put the text of a private file into the message box. Now it loads only when you select "Start from template".
+- In 0.1.8, a commit template with a relative path could put text of a private file into the message box. Now it loads only when you select "Start from template".
 - In 0.1.8, the output of Git could show the user name and password of a proxy. A URL with an encoded "@" could also show them. Now Arbareto hides them.
+- "Prune…", Rename, and Remove in Settings ▸ Remotes now open the trust question when they need it. In 0.1.8, they only refused.
 - The Git command log now hides the text of a Find in files search and the History filter values.
 - "Remove submodule…" now keeps repository settings that the confirmation did not name.
 - "Commit and push" with "Amend last commit" now checks the upstream first. When the upstream already has the commit, Arbareto changes nothing and tells you what to do.

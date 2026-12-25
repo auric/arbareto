@@ -82,6 +82,8 @@ export function metrics(density: Density, textScale: number) {
     constrainedListMin: 220,
     reducedPaneMin,
     constrainedDockMin,
+    // The smallest useful docked panel: its heading, its foot (one button, the 16 px padding, and the border), and two rows with the 24 px body padding. The history list gives way to it.
+    dockedPanelMin: bar + (c ? 28 : 36) + g + 17 + 2 * row + 24,
     dockTabRow,
     diffLine,
     // 005 plan.md D3 "Layout" (012 T090): the constrained Changes tab Dock that keeps 5 diff lines below a file list at its 50% cap.

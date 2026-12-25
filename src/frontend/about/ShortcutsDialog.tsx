@@ -21,7 +21,7 @@ export default function ShortcutsDialog({ client, finalFocus, onClose }: { clien
           Keyboard shortcuts
         </DialogTitle>
         {/* The only scrolling region. It is the first tab stop, so it gets the focus, and the arrow and page keys scroll at once. */}
-        <div role="region" aria-labelledby={`${id}-title`} tabIndex={0} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-b-xl px-4 py-3 select-text focus-visible:-outline-offset-2">
+        <div role="region" aria-labelledby={`${id}-title`} tabIndex={0} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-b-xl px-4 py-3 select-text focus-visible:-outline-offset-2">
           <section>
             <h3 id={`${id}-places`} className={HEADING}>
               S and R depend on the place

@@ -23,7 +23,7 @@ import { buildHistory } from "../git/history-diff-fixtures";
 import { processEntries, readIdentity } from "../git/win32";
 import { Marker } from "../../src/contracts/channel";
 import { clampPanes, headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
-import { connectPage, freePort, holdIpc, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
+import { connectPage, freePort, holdIpc, INSIDE_WINDOW, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, selectGit, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
@@ -59,6 +59,9 @@ const SPACE_KEYS = [
   { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 0x20, modifiers: 0, text: " ", unmodifiedText: " " },
   { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 0x20, modifiers: 0 },
 ];
+
+// The `cdp.ts` key table has no Page Down key.
+const PAGE_DOWN_KEYS = ["rawKeyDown", "keyUp"].map((type) => ({ type, key: "PageDown", code: "PageDown", windowsVirtualKeyCode: 0x22, modifiers: 0 }));
 
 // ---- App texts (the source of each value is named) ----
 
@@ -1147,6 +1150,111 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Escape");
         await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
         expect(existsSync(join(f.repo, "u1.txt"))).toBe(true);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
+  );
+
+  // 001 plan.md "Every in-app dialog follows one size rule". The case uses the current Windows text size. Run it also at 150% and 225%.
+  test.skipIf(reason !== null)(
+    "001 dialog height: Delete permanently of 25 files shows both buttons and the file list, and the keyboard reaches the last warning",
+    async () => {
+      const f = buildFiles(GIT!, "dialog-height");
+      const files = Array.from({ length: 25 }, (_, i) => `many/file-${String(i + 1).padStart(2, "0")}.txt`);
+      mkdirSync(join(f.repo, "many"));
+      for (const path of files) writeFileSync(join(f.repo, path), `${path}\n`);
+      const s = await session("dialog-height", f.repo);
+      try {
+        await toCommitView(s.app.pid);
+        await revealRow(s.c, files[0]!);
+        await focusOn(s.c, changesRow("many"), "the folder row many");
+        await press(s.c, "Delete", MOD.Shift);
+        const dialog = dialogWith("Delete 25 files permanently?");
+        await until<boolean>(s.c, "the Delete confirmation", `!!(${dialog}) && (${dialog}).getAnimations().length === 0`, (v) => v, ACTION_WAIT_MS);
+        const state = await s.c.evaluate<{ buttons: { text: string; inside: boolean; hit: boolean }[]; list: number; focus: string }>(`(() => {
+          ${INSIDE_WINDOW}
+          const d = ${dialog};
+          const buttons = [...d.querySelectorAll('button')].map((b) => {
+            const r = b.getBoundingClientRect();
+            return { text: b.textContent.trim(), inside: inside(r), hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+          });
+          return { buttons, list: d.querySelector('ul').clientHeight, focus: document.activeElement.textContent.trim() };
+        })()`);
+        console.log(`DIALOG ${TASK}: ${js(state)}`);
+        expect(state.buttons).toEqual([
+          { text: "Cancel", inside: true, hit: true },
+          { text: "Delete permanently", inside: true, hit: true },
+        ]);
+        expect(state.list).toBeGreaterThan(0);
+        expect(state.focus).toBe("Cancel");
+        for (let i = 0; i < 12; i++) for (const params of PAGE_DOWN_KEYS) await s.c.send("Input.dispatchKeyEvent", params);
+        const warning = `(() => {
+          const d = ${dialog};
+          const r = [...d.querySelectorAll('p')].find((p) => p.textContent.trim() === "You cannot undo this.").getBoundingClientRect();
+          return r.top >= d.getBoundingClientRect().top && r.bottom <= d.lastElementChild.getBoundingClientRect().top + 1;
+        })()`;
+        await until<boolean>(s.c, "the last warning above the button row", warning, (v) => v);
+        await press(s.c, "Escape");
+        await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
+        expect(files.filter((path) => !existsSync(join(f.repo, path)))).toEqual([]);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
+  );
+
+  test.skipIf(reason !== null)(
+    "001 dialog height: Tab in the Remove worktree dialog keeps each check box in the visible part, above the button row",
+    async () => {
+      const f = buildFiles(GIT!, "dialog-tab");
+      const worktree = join(dirname(f.repo), "dialog-tab-wt");
+      faGit(GIT!, f.repo, ["worktree", "add", "-q", "-b", "dialog-tab", worktree]);
+      writeFileSync(join(worktree, "new.txt"), "new\n");
+      const s = await session("dialog-tab", f.repo);
+      try {
+        await showReferences(s.c, MAX_WAIT_MS);
+        const group = `document.querySelector('[data-slot=worktrees-group]')`;
+        const heading = `${group}?.querySelector('button[aria-expanded]')`;
+        await focusOn(s.c, heading, "the Worktrees heading");
+        if ((await s.c.evaluate<string>(`${heading}.getAttribute('aria-expanded')`)) !== "true") await press(s.c, "Enter");
+        const list = `${group}?.querySelector('[role=listbox]')`;
+        await focusOn(s.c, list, "the Worktrees list");
+        const active = `document.getElementById(${list}?.getAttribute('aria-activedescendant') ?? '')?.getAttribute('aria-label') ?? null`;
+        for (let i = 0; i < 3 && !(await s.c.evaluate<string | null>(active))?.startsWith("dialog-tab-wt,"); i++) await press(s.c, "ArrowDown");
+        await until<string | null>(s.c, "the active linked worktree", active, (v) => v?.startsWith("dialog-tab-wt,") === true);
+        await press(s.c, "Delete");
+        const dialog = dialogWith("Remove worktree ");
+        const boxes = `(${dialog})?.querySelectorAll('input[type=checkbox]').length ?? 0`;
+        await until<number>(s.c, "the Remove worktree dialog with both check boxes", boxes, (v) => v === 2, ACTION_WAIT_MS);
+        await settle(s.c);
+        // One full turn in each direction. An enabled control outside the button row must lie above the row.
+        const seen = new Set<string>();
+        for (const modifiers of [0, 0, 0, 0, MOD.Shift, MOD.Shift, MOD.Shift, MOD.Shift]) {
+          await press(s.c, "Tab", modifiers);
+          await settle(s.c);
+          const at = await s.c.evaluate<{ name: string; visible: boolean; hit: boolean }>(`(() => {
+            ${INSIDE_WINDOW}
+            const d = ${dialog};
+            const a = document.activeElement;
+            const row = d.lastElementChild;
+            const r = a.getBoundingClientRect();
+            return {
+              name: a.type === "checkbox" ? a.closest("label").textContent.trim() : a.textContent.trim(),
+              visible: d.contains(a) && inside(r) && r.top >= d.getBoundingClientRect().top && (row.contains(a) || r.bottom <= row.getBoundingClientRect().top),
+              hit: a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+            };
+          })()`);
+          console.log(`TAB ${TASK}: ${js(at)}`);
+          expect(at).toEqual({ name: at.name, visible: true, hit: true });
+          seen.add(at.name);
+        }
+        for (const name of ["Delete my uncommitted changes too", "Also delete the branch"]) expect([...seen].some((s) => s.startsWith(name))).toBe(true);
+        await press(s.c, "Escape");
+        await until<boolean>(s.c, "the closed dialog", `!(${dialog})`, (v) => v);
+        expect(existsSync(join(worktree, "new.txt"))).toBe(true);
       } finally {
         await end(s);
       }

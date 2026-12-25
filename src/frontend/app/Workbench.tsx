@@ -3285,7 +3285,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         {/* Plan D20 "Keyboard": each null holds the slot of a wide splitter. So React keeps the History and Dock sections across the switch. */}
         {null}
         <div className="flex min-h-0 flex-1 flex-col">
-          <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: listFloor, maxHeight: `calc(100% - ${m.changesDockMin}px)`, minHeight: m.paneHeading + m.row } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
+          <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className={`flex min-h-0 flex-col ${docked ? "overflow-hidden" : ""}`} style={changesOpen ? { flex: "0 0 auto", height: listFloor, maxHeight: `calc(100% - ${m.changesDockMin}px)`, minHeight: m.paneHeading + m.row } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : docked ? `min(${m.paneHeading + m.row}px, max(0px, 100% - ${m.dockedPanelMin}px))` : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
             <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.goToOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope} targets={searchTargets}>
               <HistoryBar value={bisectBar}>
                 <HistoryView {...pane} />
@@ -3293,7 +3293,7 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
             </HistoryListSlot>
           </section>
           {null}
-          <section aria-label="Dock" className="flex min-h-0 flex-col border-t border-divider" style={{ flex: changesOpen ? "1 1 0" : detailsInDock ? "0 1 auto" : "0 0 auto", minHeight: m.constrainedDockMin, maxHeight: docked ? dockedMax : undefined }}>
+          <section aria-label="Dock" className={`flex min-h-0 flex-col border-t border-divider ${docked ? "overflow-y-auto" : ""}`} style={{ flex: changesOpen ? "1 1 0" : detailsInDock || docked ? "0 1 auto" : "0 0 auto", minHeight: m.constrainedDockMin, maxHeight: docked ? dockedMax : undefined }}>
             {dock}
           </section>
         </div>

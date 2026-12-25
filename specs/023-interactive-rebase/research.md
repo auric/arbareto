@@ -198,3 +198,7 @@ Run 2026-12-10 in local scratch folders. Windows: Git for Windows 2.56.0.windows
 - Verify-fixed of the early 2026-12-10 review: follow-up review F gives no result. The early review read the uncommitted tree only: contracts, `rebase-todo.ts`, `rebase-editor.json`, `autosquash.ts`, and `readRebaseRange` (local scratch analyze-0118b/023-interactive-rebase.md, H1).
 - Not read: `src/contracts/rebase-editor.json` after line 75, the 06f91ca7 contracts diff as a diff, the generated schemas against `envelope.ts`, and several 06f91ca7 diffs read as +/- lines only (tasks.md T060). T060 stays open, Target 0.1.9.
 - Report in local scratch review-0118/followup-F.md.
+- 2026-12-25, formal review on 9019e8c3 (T053, T060), the unread parts of T060 included. Verdict: pass, nothing blocks the release.
+  - Finding 1: `rev-list A..B` without `--` fails when the repository root has 177 characters or more.
+  - Finding 2: plan.md does not hold the text "Resize message pane".
+  - Both fixes are in work on the branch w89-head-case.

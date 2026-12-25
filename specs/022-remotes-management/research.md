@@ -57,7 +57,7 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 
 ## R4. Prune preview and apply
 
-- 2026-12-25, T031, Git 2.55.0 (`Ubuntu-26.04`): the pruned lines of `--dry-run --porcelain` are as expected. Finding: the dry run wrote the absent `refs/remotes/o2/HEAD`. git-config(1) gives `remote.<name>.followRemoteHEAD` the default `create`. So the check of Prune can add this one reference. No prune candidate changes. No probe on Git 2.56 checks this fact. Open: a decision whether the check passes `followRemoteHEAD=never`.
+- 2026-12-25, T031, Git 2.55.0 (`Ubuntu-26.04`): the pruned lines of `--dry-run --porcelain` are as expected. Finding: the dry run wrote the absent `refs/remotes/o2/HEAD`. git-config(1) gives `remote.<name>.followRemoteHEAD` the default `create`. So the check of Prune can add this one reference. No prune candidate changes. No probe on Git 2.56 checks this fact. Decision 2026-12-25 (coordinator): the check keeps the Git default, because each fetch does the same.
 
 - **Decision**: Check with `git fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- <name>`. Take each line with the flag `-` as "flag SP old-oid SP new-oid SP ref". Apply with `git update-ref --stdin -z`: for each candidate `option no-deref`, then `delete <ref> NUL <old-oid> NUL`.
 - **Signal**: git-fetch(1) "OUTPUT": `--porcelain` prints one line per reference in a fixed form, and the flag `-` marks a pruned reference. Probe on Git 2.56: with `--dry-run`, the line `- <old> 0000… refs/remotes/o2/b2` printed, and no reference changed. git-update-ref(1): "If all <ref>s can be locked with matching <old-oid>s simultaneously, all modifications are performed. Otherwise, no modifications are performed." So a moved candidate deletes nothing.
@@ -108,4 +108,7 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 - Verdict: ship (already shipped). 022 counts: must-fix 0, should-fix 0, nit 1, suspicions 0. No heuristic found.
 - Nit 1 (a remote node announces as "folder") is tasks.md T048. Its new text needs a user approval.
 - Checked with no defect: `trackingMapOf` gives a prefix only when it is exactly `refs/remotes/<name>/` with no overlap, so at most one node owns a ref. `KeyMoves.moved` refuses when the move log lost moves, and both callers keep the same lock order. The close prompt kinds match, and `listRemotes` is forwarded.
+- 2026-12-25, formal review of the 022 code on 9019e8c3 (T033), the unread parts of R9 and R10 included. Verdict: pass, nothing blocks the release.
+  - Fixed in ea32a0f6: a remote that was renamed while the push panel was open gave `INVALID_REQUEST`. It gives `remote-missing` now.
+  - Open: Remove also deletes `branch.<name>.pushRemote`, and the confirmation does not say so (T034).
 - Report in local scratch review-0118/followup-D.md.

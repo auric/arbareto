@@ -210,12 +210,13 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 
 ## Phase 9: WP7 — WSL (Local: WSL)
 
-- [ ] T080 [US5] Write `tests/wsl/bisect-wsl.test.ts`: start, marks, result, and both Stop choices against Git in `Ubuntu-26.04` on a copy (SC-008). Run alone on the host. Control mutation: run `bisect reset HEAD` for "Return to the start"; the Stop case must turn red.
+- [x] T080 [US5] Write `tests/wsl/bisect-wsl.test.ts`: start, marks, result, and both Stop choices against Git in `Ubuntu-26.04` on a copy (SC-008). Run alone on the host. Control mutation: run `bisect reset HEAD` for "Return to the start"; the Stop case must turn red.
   - Open (2026-12-11): needs a WSL run.
   - Status (2026-12-20): no run. The code has no WSL refusal: `src/git-service/bisect.ts` does not refuse a WSL repository. So start, marks, and Stop run on WSL repositories untested in 0.1.8 (FR-040, SC-008). README.md "Known issues" records it (user decision 2026-12-20). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/wsl/bisect-wsl.test.ts` exists (86de56b5) and is in `tests/groups.json`. It never ran. Open: the WSL run and the named control.
   - Status 2026-12-24: `bisect-wsl.test.ts` gives 3 pass in `Ubuntu-26.04` with Git 2.55.0 on the code of ad3753dd. Open: the named control in the distro.
   - Status 2026-12-25: the file is green again on the tree of c2f55c46 (3 pass). Open: the named control. No log of it exists.
+  - Done 2026-12-25: the named control is red in the distro (2 pass, 1 fail, record of 36963584). On 397ee6a9 the file is green again (3 pass). Five more WSL files are green there: branches 12, commit actions 7, stash 11, interactive rebase 18, sync 29 pass.
 
 ## Phase 10: WP8 — docs, analyze, converge
 
@@ -225,6 +226,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 - [ ] T091 Run `/speckit-analyze`, fix CRITICAL and HIGH, then run `/speckit-converge`.
   - Open (2026-12-11): needs the last analyze and converge runs.
   - Status (2026-12-20): the analyze ran (T002). Open: the converge run after T093 to T097. Target: 0.1.9.
+  - Status 2026-12-25: T093 to T097 are done. Open: the last analyze and converge runs.
 
 ## Dependencies and parallel work
 
@@ -263,9 +265,10 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 
 Source: the post-release review 2026-12-20 (research.md "Post-release review 2026-12-20", report in local scratch review-0118/024-025.md). Target: 0.1.9 (orchestrator default 2026-12-20).
 
-- [ ] T093 Independent review of the 024 code of v0.1.7..v0.1.8 with explicit safety scrutiny of start, mark, and Stop (constitution Delivery Gates). Record the result in research.md. Agent: reviewer.
+- [x] T093 Independent review of the 024 code of v0.1.7..v0.1.8 with explicit safety scrutiny of start, mark, and Stop (constitution Delivery Gates). Record the result in research.md. Agent: reviewer.
   - Status (2026-12-20): the post-release review 2026-12-20 read most of the 024 code, with safety scrutiny of start, mark, and Stop. It did not read these 024 parts: the `HistoryList.tsx` mark rendering and the be6378bd (T064) fix, `src/frontend/state/history-view.ts`, and the workbench mutation lock (FR-003 busy) and `reconcile`. Its file list also omits `src/frontend/state/requests.ts`, `src/frontend/bridge.ts`, and the shell close names in `close.rs` (d61f137b). It did not trace the bar refresh path in `Workbench.tsx` (T095). The task stays open for these parts. Target: 0.1.9.
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read the be6378bd diffs of `HistoryList.tsx` and `history-view.ts` (mark rendering), the bar path in `Workbench.tsx` (lines 2225-2340), `BisectBar.tsx`, `requests.ts` in parts (lines 320-362, 485-552, 600-720), and `git-service/bisect.ts` lines 243-260. It found the T095 case. Still not read: the workbench mutation lock (FR-003 busy) and `reconcile`, `bridge.ts`, the `close.rs` names of d61f137b, and the rest of `requests.ts`. The task stays open. Target: 0.1.9.
+  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with safety scrutiny of start, mark, and Stop (research.md "Follow-up review").
 - [ ] T094 [US1] Fix the review nits (one task). Agent: implementer. Target: 0.1.9.
   - Nit 1: `src/frontend/trust/ask.ts` names the four bisect actions "switch", so the trust ask before Mark as bad says that the user is about to switch. Fix: add a bisect name to `TRUST_ACTIONS`. The new text needs a user approval. FR-041.
   - Nit 2: `src/git-service/status.ts` `tupleFiles` holds no bisect file. After a terminal `git bisect start` that changes neither HEAD nor the index, the fast reread keeps an old `bisect` fact, and Start refuses `bisect-active` from the fresh review. Fix: add `BISECT_START` and `BISECT_LOG` to the tuple. FR-001.

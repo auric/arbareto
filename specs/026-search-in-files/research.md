@@ -147,3 +147,8 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
   - No `changed` compare: `working-file.test.ts`, "same, changed, beyond, a shortened line".
 - 026 counts: must-fix 0, should-fix 0, nit 0, suspicions 1 (Git tracing, accepted by the user).
 - Report in local scratch review-0118/followup-D.md.
+- 2026-12-25, formal review of the 026 code on 9019e8c3 (T041), the schemas included. Verdict: pass, nothing blocks the release. ad8b65a8 fixes four faults:
+  - One crash of the regex probe claimed that Git cannot search with regular expressions.
+  - A match did not show during a comparison.
+  - A second click on the same match after D did nothing.
+  - D went to the start of the hunk, not to the line.

@@ -164,3 +164,6 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
   - M1: Commit and push never sends `push: true`, so the FR-031 refusal never runs. This is the open T036 gap, not a regression. plan.md Constitution Check I now says "Not verified (v0.1.8)".
   - Checked with no defect: the fixup check uses the `--is-ancestor` exit status. `optionCheck` runs only with sign-off or author, and a failed read gives unknown. The `STARTED_STATES` comment names a contract gap and a recorded choice.
   - Still not read: `contracts/operations.md`, the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. T045 stays open (Target: 0.1.9).
+- 2026-12-25, formal review of the 020 code on 9019e8c3 (T045), the test bodies and the T010 records included. Verdict: pass, nothing blocks the release.
+  - Fixed in ea32a0f6: an untouched template could be committed after a restart. A template could replace a stored draft. The template note showed during Amend.
+  - Fixed in c4db4593: the Replace question and the Earlier messages list stayed open after a worktree switch.

@@ -191,7 +191,7 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - OBSERVATION C2 a dirty submodule only, and untracked files only: step 1 prints nothing.
 - 2026-12-11, main-session decisions for T022:
   - 1. One file that Git cannot compare (a FIFO, an unreadable or a locked file) does not fail the listing. On a non-zero exit of step 2 or step 3, the read splits the path batch in halves and runs each half again, down to single paths. A single path that still exits non-zero stays listed without a check ("every unknown stays listed"). The read runs at most 2n - 1 steps for n paths. A step 1 failure stays `GIT_FAILED`. Deadline and Cancel stop the read as before. The rule uses exit codes only, so it also works on WSL.
-  - 2. Unmerged entries: the `CONFLICTED` refusal from the status snapshot stays. Git lists an unmerged path as `M` with the zero ID, not as a `U` record (spec.md Clarifications and edge cases corrected).
+  - 2. Unmerged entries: the `CONFLICTED` refusal from the status snapshot stays. Git lists an unmerged path as `M` with the zero ID, not as a `U` record (spec.md Clarifications and edge cases corrected). Corrected 2026-12-25: the listing can also hold `A` (T008 record below).
   - 3. `core.fsmonitor=true`: the read starts the fsmonitor daemon, as the status read does. The read does not refuse.
   - 4. LF in a path: the step 3 header is C-quoted, and the section name parse (`sectionNames`) unquotes it.
   - 5. Gitlink: a mode 160000 record is never a step 2 candidate. In the 005 submodule request, a zero working ID gives `new: "head"`, and another ID gives `new: <id>`.
@@ -222,3 +222,4 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - OBSERVATION T008 unmerged, deleted in `HEAD` and changed on the other side: step 1 gives `A` with mode 000000 and two zero IDs, step 2 gives `1 0`, and step 3 gives one section. So an unmerged path is not always `M`.
   - OBSERVATION T008 unmerged: every step exits 0, and the index SHA-256 stays equal.
   - OBSERVATION T008 `core.fsmonitor` command: the hook runs once for each `diff-index` process of steps 1, 2, and 3, also with 3 paths, and also when the index holds the fsmonitor extension. The hook gets version 2, and the index SHA-256 stays equal.
+- 2026-12-25, formal review of the 016 code on 9019e8c3 (T034). It read the parts that the two reviews of 2026-12-20 did not. Verdict: pass, nothing blocks the release.

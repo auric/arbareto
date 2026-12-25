@@ -37,7 +37,7 @@ A preview release for Windows 11 x64.
 
 ### Changed
 
-- Arbareto now asks for trust when a repository has its own connection settings, for example a proxy. Fetch, Pull, and Push use them only after your approval. Background fetch waits for it too.
+- Arbareto now asks for trust when a repository has its own connection settings, for example a proxy. Fetch, Pull, and Push use them only after your approval. Background fetch waits for it too. Background fetch no longer contacts a remote on a network path, for example `\\server\share`. Select Fetch for such a remote.
 - History shows a new commit from Arbareto without Refresh. The open file, the focus, and the scroll position stay.
 - In the Commit view, S and U also stage and unstage the current hunk. You do not have to select lines first.
 - Blame opens at the line that you selected or that is in view.

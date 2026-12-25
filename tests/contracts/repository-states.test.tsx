@@ -93,6 +93,12 @@ describe("repository states", () => {
     expect(written).toEqual([result.path]);
   });
 
+  test("Error with REPOSITORY_UNAVAILABLE says in words that Arbareto cannot read the repository", async () => {
+    const host = await show(<states.ErrorState code="REPOSITORY_UNAVAILABLE" result={{}} onRefresh={noop} />);
+    for (const part of ["REPOSITORY_UNAVAILABLE", "Arbareto cannot read the repository."]) expect(text(host)).toContain(part);
+    expect(buttons(host)).toEqual(["Refresh (F5)"]);
+  });
+
   test("Limited output names the code and the reached bound", async () => {
     const host = await show(<states.LimitedOutput completeness={{ state: "limited", code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_RECORDS" }} />);
     expect(text(host)).toContain("OUTPUT_LIMIT STATUS_LISTING_RECORDS");

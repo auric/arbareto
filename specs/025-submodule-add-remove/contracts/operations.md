@@ -67,6 +67,11 @@ Note 2026-12-11 (main-session decision). The 004 `reviewSubmodules` plan row (`S
 - The action `skip` does not decide the fact. It also comes from the update mode `none`, and the 004 update acts on a row with `active=false` when `submodule.active` is unset.
 - The review result has no exported JSON schema, so no golden vector covers this field. `tests/contracts/submodules.test.ts` and `tests/git/submodule-manage-rows.test.ts` cover it.
 
+## Δ8. Window of a removed submodule (2026-12-25)
+
+- Remove submodule runs in the window of the parent. It changes no `.git` of the parent, so its steps, Continue, and Remove leftovers keep the binding of 001 §6 "Repository binding".
+- An open window of the removed submodule refuses each operation with `REPOSITORY_UNAVAILABLE`. It never acts on the parent.
+
 ## Refusal reasons (new)
 
 `gitmodules-changed`, `tracked`, `inside-submodule`, `ignored`, `folder-not-empty`, `kept-git-folder`, `name-taken`, `staged`, `moved`, `local-changes`, `unpushed`, `no-entry`, `nested`, `git-directory`. Reused: `gitdir-config`, `update-mode`, `limit`, `inactive`.

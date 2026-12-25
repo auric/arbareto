@@ -192,13 +192,21 @@ export function createRegistrations({ runner, unfinishedMutation, yieldBackgroun
   };
 
   // Contract §6 "Registration reuse and release". The caller holds `exclusive`.
-  // A registered workspace matches only with the same worktree identity and the same `gitInstallationId`.
+  // A registered workspace matches only with the same worktree identity, the same three paths, and the same `gitInstallationId`.
+  // A move of the worktree or of the Git directory on one volume keeps the identities.
   async function commit(target: RegistrationTarget, repository: DiscoveredRepository, identities: PhysicalIdentity[], wsl?: WslGit): Promise<RegistrationOutcome> {
     if (target.signal.aborted) return canceled;
     const [rootIdentity, gitIdentity, commonIdentity] = identities as [PhysicalIdentity, PhysicalIdentity, PhysicalIdentity];
+    const { worktreeRoot, gitDirectory, commonDirectory } = repository;
     const all = [...workspaces.values()];
     const same = all.find(
-      (w) => w.gitInstallationId === target.installation.gitInstallationId && sameIdentity(w.worktreeIdentity[0], rootIdentity) && sameIdentity(w.worktreeIdentity[1], gitIdentity),
+      (w) =>
+        w.gitInstallationId === target.installation.gitInstallationId &&
+        sameIdentity(w.worktreeIdentity[0], rootIdentity) &&
+        sameIdentity(w.worktreeIdentity[1], gitIdentity) &&
+        w.worktreeRoot === worktreeRoot &&
+        w.gitDirectory === gitDirectory &&
+        w.commonDirectory === commonDirectory,
     );
     if (same) {
       replace(same);
@@ -212,7 +220,6 @@ export function createRegistrations({ runner, unfinishedMutation, yieldBackgroun
 
     const repositoryId = crypto.randomUUID();
     const { gitInstallationId } = target.installation;
-    const { worktreeRoot, gitDirectory, commonDirectory } = repository;
     let reply;
     try {
       reply = await runner.register({ operationId: target.operationId, bootstrapId: target.bootstrapId, gitInstallationId, repositoryId, worktreeRoot, gitDirectory, commonDirectory });

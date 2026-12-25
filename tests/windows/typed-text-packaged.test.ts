@@ -16,10 +16,10 @@ import { fixtureDir, fixtureGit, FIXTURE_ROOT, useFixtureRoot } from "../git/fix
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { ACTION_WAIT_MS, appGate, END_MS, js, START_MS, STEP_MS, uia, until, useApps, type Session } from "./autofetch-app";
-import { descendants, findInstalledApp, processRecords, readAppFolder, waitExit } from "./installed-app";
-import { focusOn, openSettings, press, typeInto } from "./packaged-access";
+import { findInstalledApp, readAppFolder } from "./installed-app";
+import { closeApp, focusOn, openSettings, press, readEnded, STORE_MS, typeInto } from "./packaged-access";
 import { appCopy } from "./stash-app";
-import { closeWindow, ControlType, expand, findWindow, invoke, MAX_WAIT_MS } from "./uia";
+import { ControlType, expand, invoke } from "./uia";
 
 for (const helper of ["./autofetch-app.ts", "./packaged-access.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -34,8 +34,6 @@ const old = () => {
 const oldReason = gate.reason ?? (OLD_DIR === "" ? "missing capability old app: set ARBARETO_TEST_OLD_APP_DIR to a copied app folder of 0.1.8" : null);
 if (gate.reason === null && oldReason !== null) console.log("SKIP " + TASK + " old profile: " + oldReason + " (unverified)");
 
-// WebView2 writes the stored text after the submit, so a run waits before it reads the files.
-const STORE_MS = 10_000;
 const POLL_MS = 200;
 const CLONE = "document.querySelector('[data-slot=clone-panel]')";
 const REMOTES = "document.querySelector('[data-slot=remotes-page]')";
@@ -46,16 +44,6 @@ const FILTER = "document.querySelector('input[aria-label=\"Filter commit message
 const NEEDLES = { filter: "needle-filter", clone: "needle-clone", remote: "needle-remote", proxy: "needle-proxy" };
 const NONE = { filter: [], clone: [], remote: [], proxy: [] };
 
-// Windows can hold a file for a short time after the exit of its last process.
-async function readEnded(path: string): Promise<Buffer> {
-  for (const end = performance.now() + ACTION_WAIT_MS; ; await Bun.sleep(POLL_MS)) {
-    try {
-      return readFileSync(path);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EBUSY" || performance.now() >= end) throw error;
-    }
-  }
-}
 // For each field, the profile files that hold its needle in UTF-8 or UTF-16. Read them after the end of the app.
 async function allHolders(root: string): Promise<Record<keyof typeof NEEDLES, string[]>> {
   const found: Record<keyof typeof NEEDLES, string[]> = { filter: [], clone: [], remote: [], proxy: [] };
@@ -127,26 +115,6 @@ async function typeNeedles(s: Session, label: string, proxy: boolean): Promise<v
 
 const apps = useApps(TASK);
 
-// Closes the window as a user does, and waits until no process of the app runs. Then no process holds or writes a profile file.
-async function closeApp(s: Session): Promise<void> {
-  const own = descendants(s.app.pid);
-  const window = await findWindow(s.app.pid, await s.c.evaluate<string>("document.title"), MAX_WAIT_MS);
-  try {
-    closeWindow(window);
-  } finally {
-    window.release();
-  }
-  expect(await waitExit(s.app, ACTION_WAIT_MS)).toBe(0);
-  const live = () => {
-    const now = processRecords();
-    return own.filter((o) => now.some((n) => n.pid === o.pid && n.created === o.created)).map((o) => o.pid + " " + o.name);
-  };
-  for (const end = performance.now() + ACTION_WAIT_MS; live().length > 0; await Bun.sleep(POLL_MS)) {
-    if (performance.now() >= end) throw new Error("processes of the closed app still run: " + live().join(", "));
-  }
-  await apps.end(s);
-}
-
 describe("feature 001 typed text and the WebView2 profile", () => {
   useFixtureRoot();
 
@@ -155,7 +123,7 @@ describe("feature 001 typed text and the WebView2 profile", () => {
     async () => {
       const s = await apps.start(gate.installed!, "typed", repository("typed"));
       await typeNeedles(s, "typed", true);
-      await closeApp(s);
+      await closeApp(apps, s);
       console.log("OBSERVATION " + TASK + " autofill rows: " + js(autofillRows(profileOf(s))));
       expect(await allHolders(profileOf(s))).toEqual(NONE);
     },
@@ -169,7 +137,7 @@ describe("feature 001 typed text and the WebView2 profile", () => {
       const before = await apps.start(old(), "old", repo);
       await before.c.evaluate("localStorage.setItem('typed-text-probe', 'kept'); true");
       await typeNeedles(before, "old", false);
-      await closeApp(before);
+      await closeApp(apps, before);
       const stored = await allHolders(profileOf(before));
       console.log("OBSERVATION " + TASK + " old profile: " + js(stored) + " rows " + js(autofillRows(profileOf(before))));
       expect(Object.values(stored).flat().map((f) => basename(f))).toContain("Web Data");
@@ -180,7 +148,7 @@ describe("feature 001 typed text and the WebView2 profile", () => {
       while (readFileSync(webData).includes("needle-") && performance.now() - from < ACTION_WAIT_MS) await Bun.sleep(POLL_MS);
       console.log("OBSERVATION " + TASK + " Web Data without the text: " + Math.round(performance.now() - from) + " ms after the open repository");
       expect(await s.c.evaluate<string | null>("localStorage.getItem('typed-text-probe')")).toBe("kept");
-      await closeApp(s);
+      await closeApp(apps, s);
       console.log("OBSERVATION " + TASK + " autofill rows after the clear: " + js(autofillRows(profileOf(s))));
       // WebView2 locks some profile files, so the search of all files comes after the end of the app.
       expect(await allHolders(profileOf(s))).toEqual(NONE);

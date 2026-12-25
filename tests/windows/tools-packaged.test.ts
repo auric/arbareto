@@ -3,6 +3,7 @@
 
 // Feature 018 on the packaged app: T052 terminal starts (SC-004), T053 Open in Explorer, T054 fonts and the font name IME record (SC-005), T057 access (SC-009).
 // `Local: package`. CDP input and UI Automation patterns only, no OS input. T052 opens console windows and T053 an Explorer window. Each case closes its own windows.
+// T058 budgets (plan.md "Budgets"): the T052 to T054 cases also measure the starts and the font change. Windows Sandbox gives no valid times, so a run there prints RECORD lines and checks no budget (`ARBARETO_TEST_SANDBOX=1`).
 // Control on a changed app build: AppearancePage.tsx drops `isComposing` from the Enter handler. The T054 case turns red.
 
 import { describe, expect, test } from "bun:test";
@@ -12,10 +13,11 @@ import type { Terminal } from "../../src/contracts/tools";
 import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { ACTION_WAIT_MS, appGate, END_MS, js, START_MS, STEP_MS, uia, until, useApps, type Session } from "./autofetch-app";
+import { ACTION_WAIT_MS, appGate, END_MS, js, longTasks, START_MS, STEP_MS, uia, until, useApps, type Session } from "./autofetch-app";
 import type { Cdp } from "./cdp";
 import { COMMIT_VIEW, descendants, explorerReveal, explorerWindows, PROBE_TIMEOUT_MS, shellOwnerSkip } from "./installed-app";
 import { contrast, DENSITIES, density, duringComposition, emulate, focusOn, keyboardWalk, openSettings, press, SCHEMES, selectCommit, settle, typeInto, unnamed } from "./packaged-access";
+import { PAGE, r1, RUNS, STEP_LIMIT_MS, timed } from "./path-tree-perf";
 import { ControlType, expand, invoke } from "./uia";
 
 for (const helper of ["./autofetch-app.ts", "./packaged-access.ts", "./installed-app.ts", "../../src/frontend/tools/open-tools.ts"]) printOrigin(helper, import.meta.dir);
@@ -52,6 +54,20 @@ async function openMenu(s: Session): Promise<void> {
   await until<boolean>(s.c, "the Repository menu", "!!(" + item("Open terminal") + ")", (v) => v, ACTION_WAIT_MS);
 }
 
+// ---- T058 ----
+
+const IN_SANDBOX = process.env.ARBARETO_TEST_SANDBOX === "1";
+const OPEN_MS = 1_000;
+const FONT_MS = 100;
+const WARM = 3;
+// The budgets name a limit and no statistic. The accepted reading of 022 T029: each warm run meets the limit, and the cold run takes at most 2 times the limit.
+const COLD = 2;
+function budget(what: string, runs: number[], limit: number): void {
+  const [cold, ...warm] = runs as [number, ...number[]];
+  console.log(`RECORD 018-T058 ${what}: cold ${r1(cold)} ms, warm ${js(warm.map(r1))} ms; budget ${limit} ms${IN_SANDBOX ? "; Windows Sandbox: not checked" : ""}`);
+  if (!IN_SANDBOX) expect({ what, cold: cold <= COLD * limit, warm: Math.max(...warm) <= limit }).toEqual({ what, cold: true, warm: true });
+}
+
 // ---- T052 ----
 
 const SYSTEM32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
@@ -68,16 +84,18 @@ const PROGRAMS: [Terminal, string, string | null][] = [
   ["pwsh", "pwsh.exe", Bun.which("pwsh.exe")],
 ];
 
-type Started = { pid: number; path: string | null; line: string | null };
+type Started = { pid: number; created: number; path: string | null; line: string | null };
 // Watches CIM from before the click, so a program that ends early still shows. The script ends at the first match or after ACTION_WAIT_MS.
 async function watchChild(parent: number, name: string): Promise<{ started: Promise<Started>; stop(): void }> {
   const script = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 [void](Get-CimInstance Win32_Process -Filter "ProcessId=${parent}")
+# A program of an earlier run can still be in the list.
+$old = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent} AND Name='${name}'" | ForEach-Object { $_.ProcessId })
 [Console]::Out.WriteLine('ready')
 $end = [DateTime]::UtcNow.AddMilliseconds(${ACTION_WAIT_MS})
 while ([DateTime]::UtcNow -lt $end) {
-  $p = Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent} AND Name='${name}'" | Select-Object -First 1
-  if ($null -ne $p) { ConvertTo-Json -Compress -InputObject @{ pid = $p.ProcessId; path = $p.ExecutablePath; line = $p.CommandLine }; exit 0 }
+  $p = Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent} AND Name='${name}'" | Where-Object { $old -notcontains $_.ProcessId } | Select-Object -First 1
+  if ($null -ne $p) { ConvertTo-Json -Compress -InputObject @{ pid = $p.ProcessId; created = [DateTimeOffset]::new($p.CreationDate).ToUnixTimeMilliseconds(); path = $p.ExecutablePath; line = $p.CommandLine }; exit 0 }
 }
 exit 3`;
   const proc = Bun.spawn([join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", script], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: ACTION_WAIT_MS + PROBE_TIMEOUT_MS });
@@ -130,32 +148,37 @@ describe("018 tools in the packaged app", () => {
       async () => {
         const w = build(choice);
         const s = await apps.start(gate.installed!, choice, w.repo, { settings: { terminal: choice } });
-        await openMenu(s);
-        const watch = await watchChild(s.app.pid, program);
-        try {
-          await s.c.evaluate("(" + item("Open terminal") + ").click(); true");
-          const started = await watch.started;
-          console.log(`OBSERVATION ${TASK} ${choice}: ${js(started)}`);
-          const tree = [started.pid, ...descendants(started.pid).map((r) => r.pid)];
-          for (const pid of tree) {
-            try {
-              process.kill(pid);
-            } catch (error) {
-              // The program can end between the read and this call.
-              if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        const starts: number[] = [];
+        for (let run = 0; run <= WARM; run++) {
+          await openMenu(s);
+          const watch = await watchChild(s.app.pid, program);
+          try {
+            const clicked = await s.c.evaluate<number>("(() => { const t = Date.now(); (" + item("Open terminal") + ").click(); return t; })()");
+            const started = await watch.started;
+            starts.push(started.created - clicked);
+            console.log(`OBSERVATION ${TASK} ${choice}: ${js(started)}`);
+            const tree = [started.pid, ...descendants(started.pid).map((r) => r.pid)];
+            for (const pid of tree) {
+              try {
+                process.kill(pid);
+              } catch (error) {
+                // The program can end between the read and this call.
+                if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+              }
             }
+            // An App Execution Alias starts a packaged file, so its image path is not the path of the alias.
+            if (choice === "windowsPowerShell" || choice === "gitBash") expect(fold(started.path)).toBe(fold(found));
+            else expect(started.path).not.toBeNull();
+            if (choice === "gitBash") expect(started.line).toContain("--cd=" + realpathSync.native(w.repo));
+            if (choice === "windowsTerminal") expect(started.line).toMatch(/ -d \.$/);
+          } finally {
+            watch.stop();
           }
-          // An App Execution Alias starts a packaged file, so its image path is not the path of the alias.
-          if (choice === "windowsPowerShell" || choice === "gitBash") expect(fold(started.path)).toBe(fold(found));
-          else expect(started.path).not.toBeNull();
-          if (choice === "gitBash") expect(started.line).toContain("--cd=" + realpathSync.native(w.repo));
-          if (choice === "windowsTerminal") expect(started.line).toMatch(/ -d \.$/);
-        } finally {
-          watch.stop();
         }
+        budget("Open terminal, " + choice + ", click to process start", starts, OPEN_MS);
         await apps.end(s);
       },
-      START_MS + 10 * STEP_MS + PROBE_TIMEOUT_MS + END_MS,
+      START_MS + (WARM + 1) * (10 * STEP_MS + 2 * PROBE_TIMEOUT_MS + ACTION_WAIT_MS) + END_MS,
     );
   }
 
@@ -190,15 +213,21 @@ describe("018 tools in the packaged app", () => {
     async () => {
       const w = build("explorer");
       const s = await apps.start(gate.installed!, "explorer", w.repo);
-      await openMenu(s);
-      const before = explorerWindows();
-      await s.c.evaluate("(" + item("Open in Explorer") + ").click(); true");
-      // The probe closes only the window that is not in `before`.
-      const { found, preexisting } = explorerReveal(realpathSync.native(w.repo), before);
-      expect({ found, preexisting }).toEqual({ found: true, preexisting: false });
+      for (let run = 0; run <= WARM; run++) {
+        await openMenu(s);
+        const before = explorerWindows();
+        await s.c.evaluate("(" + item("Open in Explorer") + ").click(); true");
+        // The probe closes only the window that is not in `before`.
+        const { found, preexisting } = explorerReveal(realpathSync.native(w.repo), before);
+        expect({ run, found, preexisting }).toEqual({ run, found: true, preexisting: false });
+      }
+      // Explorer can serve the start in a process that runs already, so no process record marks it. The shell answers after `ShellExecuteExW` with SEE_MASK_NOASYNC returns, so the end of the call bounds the start.
+      await s.ipc.wait("open_repository_folder", WARM + 1, ACTION_WAIT_MS);
+      const calls = s.ipc.calls().filter((call) => call.command === "open_repository_folder");
+      budget("Open in Explorer, request to the end of ShellExecuteExW", calls.map((call) => (call.end! - call.sent) * 1000), OPEN_MS);
       await apps.end(s);
     },
-    START_MS + 10 * STEP_MS + 3 * PROBE_TIMEOUT_MS + END_MS,
+    START_MS + (WARM + 1) * (10 * STEP_MS + 3 * PROBE_TIMEOUT_MS) + END_MS,
   );
 
   kase(
@@ -234,9 +263,35 @@ describe("018 tools in the packaged app", () => {
       const { git: _, lastRepository: __, ...settings } = JSON.parse(readFileSync(stored, "utf8")) as Record<string, unknown>;
       const again = await apps.start(gate.installed!, "fonts-again", w.repo, { settings });
       check("after a restart", await fonts(again, w.c1));
+
+      // T058: Enter in the font name to the first frame after the new font reaches the message box, the History list, and the diff. The views stay mounted behind the settings, so the time holds no paint of them.
+      expect(await again.c.evaluate<boolean>(PAGE)).toBe(true);
+      await openSettings(again, "Appearance", FONT_FIELD);
+      const roots = [["document.querySelector('[data-view=commit] textarea[aria-label=\"Commit message\"]')", "--font-mono"], ["document.querySelector('[data-history-list]')", "--font-mono"], ["document.querySelector('[data-slot=\"history-diff\"]')", "--diffs-font-family"]] as const;
+      for (const [root] of roots) await until<boolean>(again.c, root, "!!(" + root + ")", (v) => v, ACTION_WAIT_MS);
+      const times: number[] = [];
+      const long: number[] = [];
+      for (let run = 0; run <= RUNS; run++) {
+        const name = run % 2 === 0 ? "Courier New" : "Consolas";
+        await focusOn(again.c, FONT_FIELD, "the font name");
+        await typeInto(again.c, FONT_FIELD, name);
+        await settle(again.c);
+        const from = await again.c.evaluate<number>("performance.now()");
+        const applied = roots.map(([root, property]) => "getComputedStyle(" + root + ").getPropertyValue('" + property + "').trim().startsWith(" + js(js(name)) + ")").join(" && ");
+        // The first frame runs its callbacks before its paint, so the check holds one frame longer. `arm` calls it once with the old font, which resets the mark.
+        const [ms] = await timed(again.c, `font change run ${run}`, ["((ok) => { const seen = window.__fontSeen === true; window.__fontSeen = ok; return ok && seen; })(" + applied + ")"], () => press(again.c, "Enter"), STEP_LIMIT_MS);
+        times.push(ms!);
+        await settle(again.c);
+        // The Long Tasks observer reports in a later task.
+        await Bun.sleep(100);
+        long.push(...(await longTasks(again.c)).filter((t) => t.start >= from).map((t) => t.duration));
+      }
+      console.log(`RECORD 018-T058 font change: main-thread tasks above 50 ms: ${js(long.map(r1))}; budget none`);
+      budget("font change", times, FONT_MS);
+      if (!IN_SANDBOX) expect(long).toEqual([]);
       await apps.end(again);
     },
-    2 * START_MS + 40 * STEP_MS + 2 * END_MS,
+    2 * START_MS + 40 * STEP_MS + (RUNS + 1) * 3 * ACTION_WAIT_MS + 2 * END_MS,
   );
 
   kase(

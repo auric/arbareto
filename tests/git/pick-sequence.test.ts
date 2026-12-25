@@ -299,19 +299,19 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "constitution I: Skip and Abort of a sequence, a single pick, a revert, a merge, and a rebase name each local change that Git discards and no work of Git; a change after the review gives STALE_REVIEW", SHELL, async () => {
-    const h = hostFor("t035-discards");
-    const pick = (...commits: string[]) => ["cherry-pick", ...commits];
-    const stops: [string, (f: Fixture) => string[], ("skip" | "abort")[], string[]][] = [
-      ["sequence", (f) => pick(...f.side), ["skip", "abort"], []],
-      ["single pick", (f) => pick(f.side[1]!), ["abort"], []],
-      ["revert", (f) => ["revert", "--no-edit", f.m[0]!], ["abort"], []],
-      ["merge", (f) => ["merge", "--no-edit", f.side[1]!], ["abort"], []],
-      // A rebase resets hard, so it also discards the unstaged u.txt.
-      ["rebase", () => ["rebase", "main", "side"], ["skip", "abort"], ["u.txt"]],
-    ];
-    for (const [name, stop, actions, unstaged] of stops) {
-      for (const action of actions) {
+  const pick = (...commits: string[]) => ["cherry-pick", ...commits];
+  const stops: [string, (f: Fixture) => string[], ("skip" | "abort")[], string[]][] = [
+    ["sequence", (f) => pick(...f.side), ["skip", "abort"], []],
+    ["single pick", (f) => pick(f.side[1]!), ["abort"], []],
+    ["revert", (f) => ["revert", "--no-edit", f.m[0]!], ["abort"], []],
+    ["merge", (f) => ["merge", "--no-edit", f.side[1]!], ["abort"], []],
+    // A rebase resets hard, so it also discards the unstaged u.txt.
+    ["rebase", () => ["rebase", "main", "side"], ["skip", "abort"], ["u.txt"]],
+  ];
+  for (const [name, stop, actions, unstaged] of stops) {
+    for (const action of actions) {
+      caseTest(TASK, `constitution I: ${action} of a ${name} names each local change that Git discards and no work of Git; a change after the review gives STALE_REVIEW`, SHELL, async () => {
+        const h = hostFor("t035-discards");
         const at = `${name}-${action}`.replaceAll(" ", "-");
         const f = build(h, at);
         gitRun(h, f.repo, stop(f), { allowExit: [1], env: INTEGRATE_ENV });
@@ -366,9 +366,9 @@ describeGit("cherry-pick sequence finish (T035)", () => {
         });
         // The list is exact: Git discarded each named file and kept the other change.
         expect({ at, keep: h.read(`${f.repo}/keep.txt`)?.toString(), fresh: h.read(`${f.repo}/new.txt`), u: h.read(`${f.repo}/u.txt`)?.toString() }).toEqual({ at, keep: "keep\n", fresh: null, u: unstaged.length > 0 ? "u\n" : "later\n" });
-      }
+      }, TIMEOUT_MS);
     }
-  }, TIMEOUT_MS);
+  }
 
   caseTest(TASK, "constitution I: the Abort of a picked merge commit names no work of Git, and at an edit stop of a rebase it names a change of a file that the stopped commit adds", SHELL, async () => {
     const h = hostFor("t035-discards-git");

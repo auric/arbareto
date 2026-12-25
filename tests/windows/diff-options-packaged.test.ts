@@ -543,6 +543,8 @@ describe.skipIf(process.platform !== "win32")("T031 packaged diff view options a
   }
   async function branchCompare(s: Session, branch: string): Promise<void> {
     const row = `[...document.querySelectorAll('[role=treeitem]')].find((e) => (e.getAttribute('aria-label') ?? '').startsWith(${js(`${branch}, local branch`)}))`;
+    // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a branch row that is not current only when the `readBranches` entries hold it. Before that, Shift+F10 opens no menu.
+    await until<string | null>(s.c, `the row ${branch} with its menu`, `(${row})?.getAttribute('aria-haspopup') ?? null`, (v) => v === "menu", ACTION_WAIT_MS);
     await focusOn(s.c, row, `the row ${branch}`);
     await press(s.c, "F10", MOD.Shift);
     await until<string | null>(s.c, `the menu of ${branch}`, menuName, (v) => v === `Actions for ${branch}`);

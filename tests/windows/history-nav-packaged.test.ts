@@ -419,6 +419,8 @@ describe.skipIf(process.platform !== "win32")("T038 packaged History navigation 
           ["topic", "local branch", "Actions for topic", SHOW_BRANCH, "refs/heads/topic", [w.s1, w.a1]],
           ["v1.0", "tag", "Actions for tag v1.0", SHOW_TAG, "refs/tags/v1.0", [w.a2, w.a1]],
         ] as const) {
+          // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a branch row that is not current only when the `readBranches` entries hold it. Before that, Shift+F10 opens no menu.
+          await until<string | null>(s.c, `the row ${name} with its menu`, `(${refRow(name, noun)})?.getAttribute('aria-haspopup') ?? null`, (v) => v === "menu", ACTION_WAIT_MS);
           await focusOn(s.c, refRow(name, noun), `the row ${name}`);
           await press(s.c, "F10", MOD.Shift);
           await until<string | null>(s.c, menu, `(${MENU})?.getAttribute('aria-label') ?? null`, (v) => v === menu);

@@ -264,10 +264,10 @@ describe("018 tools in the packaged app", () => {
       const again = await apps.start(gate.installed!, "fonts-again", w.repo, { settings });
       check("after a restart", await fonts(again, w.c1));
 
-      // T058: Enter in the font name to the first frame after the new font reaches the message box, the History list, and the diff. The views stay mounted behind the settings, so the time holds no paint of them.
+      // T058: Enter in the font name to the first frame after the new font reaches the History list and the diff. They stay mounted behind the settings, so the time holds no paint of them. The Commit view is not mounted there.
       expect(await again.c.evaluate<boolean>(PAGE)).toBe(true);
       await openSettings(again, "Appearance", FONT_FIELD);
-      const roots = [["document.querySelector('[data-view=commit] textarea[aria-label=\"Commit message\"]')", "--font-mono"], ["document.querySelector('[data-history-list]')", "--font-mono"], ["document.querySelector('[data-slot=\"history-diff\"]')", "--diffs-font-family"]] as const;
+      const roots = [["document.querySelector('[data-history-list]')", "--font-mono"], ["document.querySelector('[data-slot=\"history-diff\"]')", "--diffs-font-family"]] as const;
       for (const [root] of roots) await until<boolean>(again.c, root, "!!(" + root + ")", (v) => v, ACTION_WAIT_MS);
       const times: number[] = [];
       const long: number[] = [];

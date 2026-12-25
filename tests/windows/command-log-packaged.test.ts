@@ -346,7 +346,9 @@ describe.skipIf(process.platform !== "win32")("018 T055 packaged Git command log
       const c = s.c;
       const resultOf = async (command: string) => (await s.ipc.body<{ result: Record<string, string> }>(s.ipc.finished(command).at(-1)!)).result;
       const { repositoryId } = await resultOf("choose_repository");
+      // The service refuses a search with BUSY while the first history load runs.
       await s.ipc.wait("open_history", 1, ACTION_WAIT_MS);
+      await s.ipc.wait("load_history", 1, ACTION_WAIT_MS);
       const { viewId } = await resultOf("open_history");
 
       // Real records with long arguments: each path search of the History view runs `git rev-list … -- <paths>`. No such path exists, so Git finds nothing.

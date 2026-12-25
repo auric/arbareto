@@ -4073,7 +4073,7 @@ These keys start no program, so `programKey` does not list them. `connectionKey`
 | `remotes.<name>` | Asks. A group with the name of a remote replaces it, so `git fetch origin` contacts each member (builtin/fetch.c). A group that names itself makes Git start itself without an end (probe). |
 | `fetch.bundleURI` | Asks. |
 | Each `credential` key except `helper`, `username`, `useHttpPath`, `sanitizePrompt`, and `interactive` | Asks. The other keys are `protectProtocol`, which weakens the helper protocol, and the keys of Git Credential Manager. `credential.trace`, `credential.traceSecrets`, and the store paths can write secrets into a file. |
-| `remote.<name>.url`, `.pushurl`, `.lfsurl`, `.lfspushurl`, `lfs.url`, and `lfs.pushurl`, only with a `file://<host>` URL or a UNC path of a Windows Git | Asks. Windows can send sign-in data to that host. |
+| `remote.<name>.url`, `.pushurl`, `.lfsurl`, `.lfspushurl`, `lfs.url`, and `lfs.pushurl`, only with a value that names a network path for a Windows Git ("Network path" below) | Asks. Windows can send sign-in data to that host. |
 | Each `remote.<name>` key, when no `remote.<name>.url` and no `remote.<name>.vcs` has a value | Asks (`remotesWithoutUrl`). An empty `url` value resets the list. Git then takes the URL from the file `remotes/<name>` or `branches/<name>` of the common folder. Without a file, the name is the URL. Git ignores a name that starts with `/` (remote.c `remotes_remote_get`, probes with Git 2.56). When only the user's settings name the remote, it asks only if one of the two files exists. |
 | `url.<base>.insteadOf`, `.pushInsteadOf` | A `sync` item already. |
 
@@ -4099,6 +4099,7 @@ Without a `remote.<name>` key, `git remote` does not list a legacy file, so each
 Known limits (2026-12-25), with no question and no code:
 
 - A `core.excludesFile`, `core.attributesFile`, or `include.path` value of the repository can be a UNC path. Git reads it when the repository opens, so Windows contacts that host before any question.
+- Network path (2026-12-25): a `file://<host>` URL, and each path that is no plain local path. A plain local path is a drive path, a relative path, or one leading slash and then ordinary Windows names. So a UNC path, a device path (`\\?\`, `\\.\`), and an NT path (`\??\UNC\<host>`) name a host, with each mix of slashes and with percent codes in a file URL. A leading `/proc` or `/dev`, and a `..` name after a leading slash, count as a host too, because the MSYS2 shell of Git for Windows changes such a path.
 - A mapped drive letter also names a host, and no Git output shows that.
 - A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
 - Update of a submodule without a `remote.<name>` key can read a legacy remote file in the Git folder of the submodule. The review then says that the submodule has no remote. A clone does not bring such a file.

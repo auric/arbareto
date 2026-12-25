@@ -36,14 +36,14 @@ Order: a fetch end counts only when the fetch entered the exclusion. The fetch e
 | Reason | Kind | Source |
 |---|---|---|
 | `trust` | skip | review refused with `TRUST_REQUIRED` or `TRUST_CHANGED` (R2). A connection setting of the repository gives it too, for example a proxy, a remote group, or a URL with a network path (001 research R16, 2026-12-25) |
-| `review` | skip | review refused with another code, or a gate read failed (R2) |
+| `review` | skip | review refused with another code, or a gate read failed (R2). Also a remote group with the name of the remote, `remotes.<name>`, in any configuration file. Git then fetches from its members, and no option prevents that (builtin/fetch.c, probe 2026-12-25 with Git 2.56.0.windows.2) |
 | `helper` | skip | helper outside the list (R3); `value` is the redacted helper |
 | `remote-helper` | skip | `<transport>::` URL or `remote.<name>.vcs` (R4) |
 | `scheme` | skip | other URL scheme (R4) |
 | `ssh-program` | skip | user SSH program (R5) |
 | `putty` | skip | SSH remote with PuTTY (plink) (R5) |
 | `git-proxy` | skip | `git` URL with `GIT_PROXY_COMMAND`, `core.gitProxy`, or a WSL Git (FR-015) |
-| `connection` | skip | The resolved URL is a `file://<host>` URL or a UNC path of a Windows Git, and no approval of this repository covers it, for example through an `insteadOf` entry of the user (001 research R16, 2026-12-25) |
+| `connection` | skip | The resolved URL names a network path for a Windows Git (001 research R16, 2026-12-25). An approval of the repository does not change that, because the trust question does not name each host, for example the host of an `insteadOf` entry of the user. Without an approval, a URL entry of the repository gives `trust` first. `ls-remote --get-url` prints the first URL of the remote, and `git fetch` uses only that one |
 | `offline` | pause | no internet connection profile (R8) |
 | `cost-unknown` | pause | cost type Unknown, or a failed cost call (R8) |
 | `metered` | pause | any other cost fact than Unrestricted without flags (R8) |
@@ -53,6 +53,10 @@ Order: a fetch end counts only when the fetch entered the exclusion. The fetch e
 A `skip` with `remote` skips that remote only. Without `remote` it skips the repository. A line repeats at each attempt with the same text; it replaces the earlier line.
 
 Orchestrator default 2026-12-14 (Q6 of 2026-12-14): the service does not reach the reason `unsupported` in a shipped build, so it needs no status text. The shell sends `enabled` as `enabled && NETWORK_FACTS`, so the service gets `enabled: false` on a build without network facts.
+
+Known limits (2026-12-25):
+- A remote group with the name of the remote gives the skip `review`. The text "Select Fetch to see the reason." is not exact there, because Fetch shows no reason. An own text comes after 0.1.9.
+- For a Windows Git, a remote on a network path always gets the skip `connection`, also a remote on a NAS or on `\\wsl.localhost`. The user selects Fetch for such a remote.
 
 ## 4 Background result (service → renderer event, FR-024 to FR-026)
 

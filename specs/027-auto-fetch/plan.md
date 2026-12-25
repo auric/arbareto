@@ -87,7 +87,7 @@ Orchestrator default 2026-12-14: the shell sends `windowShown` only when the ope
 ### D3 Gate rules (FR-008, FR-012 to FR-015)
 
 1. One `config list -z --show-scope --show-origin --includes` read. Helper rule R3. The remote list of R7 (Default remote, or the 003 fetch-all list).
-2. Per remote: `ls-remote --get-url -- <remote>`, URL class R4, SSH rule R5, `core.gitProxy` rule. Amended 2026-12-25: also the network path rule (`connection`, FR-013).
+2. Per remote: `ls-remote --get-url -- <remote>`, URL class R4, SSH rule R5, `core.gitProxy` rule. Amended 2026-12-25: also the network path rule (`connection`, FR-013) and the remote group rule (`review`, FR-013). No approval changes them.
 3. Per remote, just before its run: `reviewSync` action `fetch` with that remote. `TRUST_REQUIRED` or `TRUST_CHANGED` gives `trust`. Another code gives `review`.
 All reads use the read policy and the 30 s read deadline of 001. A failed read gives `review`.
 

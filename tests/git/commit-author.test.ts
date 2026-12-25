@@ -87,6 +87,18 @@ describe("author override (FR-008 to FR-012)", () => {
       expect(commitFacts(repo).author).toBe(VALUE);
     }), TIMEOUT_MS);
 
+  // Control mutation: compare only the name.
+  caseTest(TASK, "D4: an author whose email alone differs gives AUTHOR_DIFFERS (the same test seam)", SHELL, () =>
+    withService({ name: "t026-email" }, async (service) => {
+      const repo = buildRepo("t026-email");
+      const other = "other@example.invalid";
+      service.runner.inject.stdout = (call) => (call.arguments.some((a) => a.includes("%(trailers:key=Signed-off-by")) ? Buffer.from(`${AUTHOR.name}\0${other}\0${FIXED_IDENTITY.name}\0${FIXED_IDENTITY.email}\0\n`) : undefined);
+      const { repositoryId } = await service.register(repo);
+      const response = await commit(service, repositoryId, await reviewOk(service, repositoryId, WITH_AUTHOR), "Subject\n", WITH_AUTHOR);
+      expect(outcome(response)).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" });
+      expect(response.result?.changed).toEqual([{ reason: "AUTHOR_DIFFERS", expected: VALUE, actual: `${AUTHOR.name} <${other}>` }]);
+    }), TIMEOUT_MS);
+
   // `git commit --amend` in the hook runs `post-commit` again, so the variable stops the second run.
   const AMEND = `[ -n "$T026_HOOK" ] && exit 0\nT026_HOOK=1 git commit -q --amend --no-edit '--author=Hook Bot <hook@example.invalid>' || exit 1\n`;
   const HOOK_BOT = "Hook Bot <hook@example.invalid>";

@@ -415,6 +415,51 @@ describeGit("remote-change: external changes (T010)", () => {
     });
   }, TIMEOUT_MS);
 
+  // Control mutation: drop the `branch.<b>.remote` entries from `configToken`.
+  caseTest("T010", "data-model §3: a new branch.<b>.remote that names the remote between the review and the run gives stale-remote; bytes stay", SHELL, async () => {
+    const f = fixture("t010-branch");
+    git(f, ["remote", "add", "--", "origin", "https://example.invalid/o.git"]);
+    await withSync("t010-branch", async (service) => {
+      const r = await register(service, f.repo);
+      const token = rowOf(await list(service, r), "origin").token;
+      const reviewed = await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "set-url", url: "https://example.invalid/n.git" } });
+      expect(reviewed.state).toBe("succeeded");
+      git(f, ["config", "branch.side.remote", "origin"]);
+      const outside = state(f);
+      expect(refusal(await run(service, r, reviewed.result!.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", reason: "stale-remote" });
+      expect(state(f)).toEqual(outside);
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: drop the "Stop using" check of `observeChange`. The fresh token then passes the token compare.
+  caseTest("T010", "Stop using on a default that now names another remote gives stale-remote, with the old and with a fresh token; bytes stay", SHELL, async () => {
+    const f = fixture("t010-stop");
+    for (const name of ["origin", "fork"]) git(f, ["remote", "add", "--", name, `https://example.invalid/${name}.git`]);
+    git(f, ["config", "remote.pushDefault", "origin"]);
+    await withSync("t010-stop", async (service) => {
+      const r = await register(service, f.repo);
+      const old = rowOf(await list(service, r), "origin").token;
+      git(f, ["config", "remote.pushDefault", "fork"]);
+      const outside = state(f);
+      for (const token of [old, rowOf(await list(service, r), "origin").token])
+        expect({ old: token === old, ...refusal(await review(service, r, { action: "remote-change", remote: "origin", token, change: { kind: "push-default", value: false } })) }).toEqual({ old: token === old, state: "failed", code: "STALE_REVIEW", reason: "stale-remote" });
+      expect(state(f)).toEqual(outside);
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: drop the `limit` check of `observeChange`.
+  caseTest("T009", "plan.md D6: a review with 256 remotes passes, and one with 257 refuses with limit", SHELL, async () => {
+    const f = fixture("t009-limit");
+    f.h.write(`${f.repo}/.git/config`, config(f) + Array.from({ length: 256 }, (_, i) => `[remote "r${i}"]\n\turl = https://example.invalid/${i}.git\n`).join(""));
+    await withSync("t009-limit", async (service) => {
+      const r = await register(service, f.repo);
+      const add = () => review(service, r, { action: "remote-change", change: { kind: "add", name: "n", url: "https://example.invalid/n.git" } });
+      expect(refusal(await add())).toEqual({ state: "succeeded", code: undefined, reason: undefined });
+      git(f, ["config", "remote.r256.url", "https://example.invalid/256.git"]);
+      expect(refusal(await add())).toEqual(unavailable("limit"));
+    });
+  }, TIMEOUT_MS);
+
   caseTest("T010", "spec FR-010: a remote removed between the run check and Git gives STALE_REVIEW remote-missing with the fresh view", SHELL, async () => {
     const f = fixture("t010-race");
     git(f, ["remote", "add", "--", "origin", "https://example.invalid/o.git"]);

@@ -148,6 +148,11 @@ export function containsArgs(commit: string, objectFormat: ObjectFormat): string
   return read("for-each-ref", `--contains=${oid(commit, objectFormat)}`, "--count=1", "--format=%(refname)");
 }
 
+// `git bisect reset` deletes the refs below `refs/bisect/`, so they keep no commit.
+export function containsOutsideBisectArgs(commit: string, objectFormat: ObjectFormat): string[] {
+  return read("for-each-ref", `--contains=${oid(commit, objectFormat)}`, "--exclude=refs/bisect/", "--count=1", "--format=%(refname)");
+}
+
 export function stashValueArgs(): string[] {
   return read("rev-parse", "--verify", "-q", "refs/stash");
 }

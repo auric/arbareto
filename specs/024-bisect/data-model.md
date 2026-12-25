@@ -55,7 +55,9 @@ Evaluated in this order. The first match wins (research R3, R4).
 | `bisect-next` | `{}` | `bisect next` | yes |
 | `bisect-stop` | `{ stay: boolean, expect?: { head, bad } }` | `bisect reset`, or `bisect reset HEAD` with `stay` | only without `stay` |
 
-Bound of each review (spec FR-004): HEAD, operation state, bisect fact, the sorted bisect refs, the tracked-change count, and the trust listing.
+Bound of each review (spec FR-004): HEAD, operation state, bisect fact, the sorted bisect refs, the tracked-change count, `unreachable`, and the trust listing.
+
+`unreachable` (0.1.9): the plans of `bisect-mark`, `bisect-next`, and `bisect-stop` name the detached HEAD commit when no ref outside `refs/bisect/` holds it and Git can check out another commit. It is absent otherwise. `git bisect reset` deletes `refs/bisect/`. The app shows the 004 Switch text and asks before the run.
 
 ## §5 History labels
 

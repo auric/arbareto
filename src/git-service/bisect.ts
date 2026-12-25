@@ -21,6 +21,7 @@ import { detachCommit, trackedStatus } from "./switch";
 import { changedRefs } from "./sync";
 import { observe } from "./sync-integrate";
 import { parseRefListing, readOut } from "./sync-review";
+import { containsOutsideBisectArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchRun } from "./workbench-review";
 
 export type BisectContext = ObserveContext & { reader: Pick<WorkspaceReader, "operationState" | "bisectFiles"> };
@@ -199,10 +200,11 @@ export async function readBisect(ctx: BisectContext): Promise<Fact<BisectState> 
 
 // ---- Workbench actions (contract Δ3, data-model §4) ----
 
-// Data-model §4 "Bound of each review": the fresh bisect state (with HEAD and the sorted marks) and the tracked-change count.
+// Data-model §4 "Bound of each review": the fresh bisect state (with HEAD and the sorted marks), the tracked-change count, and the commit of `unheld`.
 interface BisectBound {
   bisect: BisectState;
   tracked: number;
+  unreachable: string | null;
 }
 
 type Reads = { bisect: BisectState; tracked: number; unmerged: Refused | null };
@@ -222,7 +224,19 @@ async function reviewReads(ctx: BisectContext): Promise<Fact<Reads> | Failure | 
 const marked = (s: BisectState, commit: string): boolean => s.bad === commit || s.good.includes(commit) || s.skip.includes(commit);
 const NOT_MARKABLE: readonly BisectState["state"][] = ["none", "unknown", "unsupported", "inconsistent", "result", "only-skipped"];
 
-const bound = (r: Reads, plan: Record<string, unknown>): Observation<BisectBound> => ({ bound: { bisect: r.bisect, tracked: r.tracked }, plan });
+// The detached HEAD commit when no ref outside `refs/bisect/` holds it: the user made it during the bisect. `moves`: the action can check out another commit.
+async function unheld(ctx: ObserveContext, head: Head, moves: boolean): Promise<Fact<string | null>> {
+  if (!moves || head.state !== "detached") return { value: null };
+  const holders = await readOut(ctx, containsOutsideBisectArgs(head.oid, ctx.workspace.objectFormat), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+  if ("limited" in holders) return { code: "OUTPUT_LIMIT", reason: "DIAGNOSTIC_RETAINED_BYTES_PER_STREAM" };
+  return "value" in holders ? { value: holders.value.length === 0 ? head.oid : null } : holders;
+}
+
+async function bound(ctx: ObserveContext, r: Reads, head: Head, moves: boolean, plan: Record<string, unknown>): Promise<Observation<BisectBound>> {
+  const lost = await unheld(ctx, head, moves);
+  if (!("value" in lost)) return lost;
+  return { bound: { bisect: r.bisect, tracked: r.tracked, unreachable: lost.value }, plan: { ...plan, ...(lost.value === null ? {} : { unreachable: lost.value }) } };
+}
 
 registerWorkbenchAction<"bisect-start", BisectBound>("bisect-start", {
   async observe(ctx, p, { head }) {
@@ -234,7 +248,8 @@ registerWorkbenchAction<"bisect-start", BisectBound>("bisect-start", {
     if (r.unmerged !== null) return r.unmerged;
     if (r.tracked > 0) return unavailable("dirty-tree");
     if (!("value" in target)) return target;
-    return bound(r, { commit: target.value, mark: p.mark });
+    // Git checks out no commit before both marks exist.
+    return bound(ctx, r, head, false, { commit: target.value, mark: p.mark });
   },
   started: () => "bisect-start",
   run: (r, p, b) => runBisect(r, b.bisect, "bisect-start", [{ kind: "start" }, { kind: "mark", mark: p.mark, commit: p.commit }], (s) => markWritten(s, p.mark, p.commit)),
@@ -255,21 +270,22 @@ registerWorkbenchAction<"bisect-mark", BisectBound>("bisect-mark", {
     if (p.mark === "skip" && (s.bad === null || s.good.length === 0)) return unavailable("needs-both-marks");
     if (r.unmerged !== null) return r.unmerged;
     if (r.tracked > 0) return unavailable("dirty-tree");
-    return bound(r, { commit: target.value, mark: p.mark });
+    const both = (p.mark === "bad" || s.bad !== null) && (p.mark === "good" || s.good.length > 0);
+    return bound(ctx, r, head, both, { commit: target.value, mark: p.mark });
   },
   started: () => "bisect-mark",
   run: (r, p, b) => runBisect(r, b.bisect, "bisect-mark", [{ kind: "mark", mark: p.mark, commit: p.commit }], (s) => markWritten(s, p.mark, p.commit)),
 });
 
 registerWorkbenchAction<"bisect-next", BisectBound>("bisect-next", {
-  async observe(ctx) {
+  async observe(ctx, _p, { head }) {
     const reads = await reviewReads(ctx);
     if (!("value" in reads)) return reads;
     const r = reads.value;
     if (r.bisect.state !== "testing") return unavailable("not-testing");
     if (r.unmerged !== null) return r.unmerged;
     if (r.tracked > 0) return unavailable("dirty-tree");
-    return bound(r, {});
+    return bound(ctx, r, head, true, {});
   },
   started: () => "bisect-next",
   // Research.md G6: Git writes no documented fact that names the next commit. A HEAD change is an effect that Arbareto cannot confirm.
@@ -277,7 +293,7 @@ registerWorkbenchAction<"bisect-next", BisectBound>("bisect-next", {
 });
 
 registerWorkbenchAction<"bisect-stop", BisectBound>("bisect-stop", {
-  async observe(ctx, p) {
+  async observe(ctx, p, { head }) {
     const reads = await reviewReads(ctx);
     if (!("value" in reads)) return reads;
     const r = reads.value;
@@ -285,7 +301,7 @@ registerWorkbenchAction<"bisect-stop", BisectBound>("bisect-stop", {
     if (p.expect !== undefined && (r.bisect.head !== p.expect.head || r.bisect.bad !== p.expect.bad)) return { refused: "STALE_REVIEW", result: { reason: "bisect-changed" } };
     if (r.unmerged !== null) return r.unmerged;
     if (!p.stay && r.tracked > 0) return unavailable("dirty-tree");
-    return bound(r, { stay: p.stay });
+    return bound(ctx, r, head, !p.stay, { stay: p.stay });
   },
   started: () => "bisect-stop",
   // Spec FR-031: the fact is `none` and no bisect ref stays. "Stay at the current commit" also keeps HEAD.

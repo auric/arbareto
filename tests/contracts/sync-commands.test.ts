@@ -114,7 +114,8 @@ const WRITES: [string, string[], string[]][] = [
   ["paths that a hard reset restores or gives another type", sync.restoredPathsArgs(null, true, true, "sha1"), [...R, "diff-index", "-R", "-z", "--raw", "--no-renames", "--diff-filter=AT", "--ignore-submodules=dirty", "HEAD", "--"]],
   ["hashes of working files", sync.fileHashesArgs(), [...R, "hash-object", "--stdin-paths"]],
   ["skip", sync.skipArgs("rebasing"), [L, "rebase", "--skip"]],
-  ["quit a sequence", sync.quitArgs(), [L, "cherry-pick", "--quit"]],
+  ["quit a sequence", sync.quitArgs(false), [L, "cherry-pick", "--quit"]],
+  ["quit a rebase", sync.quitArgs(true), [L, "rebase", "--quit"]],
   ["skip a cherry-pick sequence", sync.skipArgs("cherry-picking"), [L, "-c", "submodule.recurse=false", "cherry-pick", "--skip"]],
   ["clone", sync.cloneArgs("https://example.test/team/tool.git", "D:\\src\\tool"), [L, "clone", "--progress", "--no-recurse-submodules", "--", "https://example.test/team/tool.git", "D:\\src\\tool"]],
 ];

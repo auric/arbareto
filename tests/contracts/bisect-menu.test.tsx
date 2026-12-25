@@ -297,6 +297,46 @@ describe("marks (spec FR-011)", () => {
     });
   }
 
+  // Control: run at once with `unreachable` in the plan; both tests must fail.
+  const LEAVES = `Commit ${B.slice(0, 12)} is on no branch. After the switch, only the reflog keeps it.`;
+  const leaving = () => {
+    const world = bisectWorld("active", state());
+    world.answers.reviewWorkbench = (args) => {
+      const response = reviewOf(args) as { result: { plan: object } };
+      return { ...response, result: { ...response.result, plan: { ...response.result.plan, unreachable: B } } };
+    };
+    return world;
+  };
+  test("a mark that leaves a commit of the user on no branch asks first with the Switch text; Cancel runs nothing", async () => {
+    const double = await mountWorkbench(workbench, leaving());
+    await rightClick(option(B));
+    await click(menuItem(MARK_GOOD));
+    expect(text(popover()!)).toContain("Mark commit?");
+    expect(text(popover()!)).toContain(LEAVES);
+    await click(button("Cancel", popover()!));
+    expect(popover()).toBeNull();
+    expect(runs(double)).toBe(0);
+    await click(button("Good", document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
+    await click(button("Mark commit", popover()!));
+    expect(runs(double)).toBe(1);
+    expect(popover()).toBeNull();
+  });
+
+  test("Check out next commit and Stop bisect ask with the same text", async () => {
+    const double = await mountWorkbench(workbench, leaving());
+    await click(button("Check out next commit", document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
+    expect(text(popover()!)).toContain(LEAVES);
+    await click(button("Cancel", popover()!));
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    await click(button("Stop bisect", dialog()!));
+    expect(runs(double)).toBe(0);
+    expect(dialog()).toBeNull();
+    expect(text(popover()!)).toContain(LEAVES);
+    await click(button("Stop bisect", popover()!));
+    expect(runs(double)).toBe(1);
+  });
+
   test("before the first readBisect state, the mark items are unavailable with refreshing (plan.md D11, approved 2026-12-12)", async () => {
     await mountWorkbench(workbench, bisectWorld("active", null));
     await rightClick(option(B));

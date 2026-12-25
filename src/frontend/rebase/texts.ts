@@ -5,7 +5,7 @@ import type { RANGE_REFUSALS, RebaseRange, RebaseRowAction, WorkspaceSnapshot } 
 import { BLANK } from "../../contracts/rebase-todo";
 import { blockingText } from "../app/NoticeBand";
 import type { BridgeResponse } from "../bridge";
-import { staleText, TEXTS as INTEGRATE } from "../integrate/texts";
+import { NOT_STARTED, staleText, TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { shortId } from "../status/OperationStatus";
 import { needsTrust } from "../trust/ask";
@@ -99,7 +99,7 @@ export const TEXTS = {
   changed: (oid: string, action: RebaseRowAction) => `${shortId(oid)}: ${ACTION_TEXTS[action].label}.`,
   // Results for the status bar.
   done: (branch: string, oldTip: string, newTip: string) => `Rebased ${branch}. It moved from ${shortId(oldTip)} to ${shortId(newTip)}. The reflog keeps the old commits.`,
-  notStarted: "Git stopped before the rebase started. The branch did not move.",
+  notStarted: NOT_STARTED,
   unchanged: (branch: string, tip: string) => `The rebase ended. ${branch} still points at ${shortId(tip)}.`,
   output: "Git output",
 };

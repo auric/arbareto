@@ -354,6 +354,7 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 
 - Done: "Rebased <branch>. It moved from <old short> to <new short>. The reflog keeps the old commits."
 - Not started: "Git stopped before the rebase started. The branch did not move." and the output tail.
+- Stop before the start with a stored autostash (0.1.9, proposal for the user): the row adds "Abort rebase puts your changes into the stash list." Its only button is "Abort rebase". The outcome is "Git stopped before the rebase started. The branch did not move. Your changes are in the stash list."
 - Unchanged: "The rebase ended. <branch> still points at <short>."
 - Stale: the editor stale text.
 - Stopped: the band text.

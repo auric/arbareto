@@ -193,7 +193,7 @@ registerWorkbenchAction<"worktree-add", AddBound>("worktree-add", {
       if (!("value" in list)) return list;
       // FR-052: Git checks out a branch in one worktree only, also for a prunable record (builtin/worktree.c `die_if_checked_out`).
       if (common.head.state !== "detached" && common.head.target === b.existing) return unavailable("current-branch");
-      const held = heldElsewhere(list.value.records, b.existing, common.head);
+      const held = heldElsewhere(list.value.records, b.existing, common.head, "checkout");
       if (held !== null) return held;
       oid = tip.value;
     } else if ("track" in b) {

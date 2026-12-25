@@ -3,7 +3,9 @@
 
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
+import { pathText } from "../changes/file-actions";
 import { inTheWayText, staleText, TEXTS } from "../integrate/texts";
+import { visiblePath } from "../lib/path";
 import { isObject, isPlainName } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId } from "../status/OperationStatus";
@@ -76,6 +78,7 @@ export const T = {
   pushOther: "Push sends the current branch only.",
   deleteCurrent: "You cannot delete the current branch. Switch to another branch first.",
   otherWorktree: (worktree: string) => `The worktree ${worktree} holds this branch. Open that worktree, or remove it first.`,
+  operationHolds: (worktree: string, operation: string) => `A ${operation} in the worktree ${worktree} uses this branch. End the ${operation} first.`,
   createTitle: (oid: string) => `Create branch at ${shortId(oid)}`,
   switchNew: "Switch to the new branch",
   create: "Create",
@@ -145,10 +148,15 @@ export const REASONS: Record<string, (r: Record<string, unknown>, branch: string
   "name-exists": (r) => `The branch ${shortRef(String(r.ref))} exists. Use another name.`,
   "config-in-include": (_, branch) => `An included configuration file sets branch.${branch}. Git cannot remove that setting here, so delete the branch in a terminal.`,
   "current-branch": () => T.deleteCurrent,
-  "other-worktree": (r) => T.otherWorktree(String(r.worktree)),
+  "other-worktree": (r) => (typeof r.operation === "string" ? T.operationHolds(String(r.worktree), r.operation) : T.otherWorktree(String(r.worktree))),
   "head-unresolved": (r) => `Git cannot read the HEAD of the worktree ${String(r.worktree)}, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.`,
   detached: () => T.detachedReason,
   unreadable: (_, __, [step, action] = SWITCH) => `Arbareto cannot read a path that the ${step} writes, so ${action} is unavailable.`,
+  "index-flag": (r) => {
+    const [first] = r.files as { path: string }[];
+    const others = (r.files as unknown[]).length - 1 + (r.more as number);
+    return `The stash would not keep your changes in ${visiblePath(pathText(first!.path))}${others === 0 ? "" : ` and ${others.toLocaleString("en-US")} more ${others === 1 ? "file" : "files"}`}, because Git marks ${others === 0 ? "this file" : "these files"} assume-unchanged. Clear that mark first.`;
+  },
   // `limit` of `inTheWayCheck`: DISCARD_CHECK_PATHS counts files and their folders.
   limit: (_, __, [step, action] = SWITCH) => `The ${step} has too many paths for the check of untracked files, so ${action} is unavailable.`,
   path: (_, __, [step, action] = SWITCH) => `A path that the ${step} writes starts with a colon, so ${action} is unavailable.`,

@@ -22,7 +22,7 @@ import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { ignoredPlan, inTheWayCheck, mergeCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-the-way";
 import { isMissing, latin1 } from "./read-steps";
-import { markerPlan, planFor, readBounded, stopKind, type PlanMeta, type StopKind } from "./rebase-state";
+import { markerPlan, pendingAutostash, planFor, readBounded, stopKind, type PlanMeta, type StopKind } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
 import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
@@ -85,8 +85,10 @@ export interface SyncBinding {
   skippedCommit?: { objectId: string; subject: string | null };
   // Feature 017 T041: `cherry-picking` with the `sequencer` marker. Absent otherwise.
   sequence?: true;
-  // Feature 017 contract Δ4: `abort` with `quit` in state `sequencer-active`.
+  // Feature 017 contract Δ4: `abort` with `quit` in state `sequencer-active`, or in a rebase that `pendingAutostash` names.
   quit?: true;
+  // `quit` of a rebase: the autostash that `git rebase --quit` puts into the stash list.
+  autostash?: string;
   // Feature 017 contract Δ4, `skip` and `abort`: the byte paths of `discardedPaths`.
   discards?: string[];
   // Feature 010 FR-044 and feature 017 contract Δ4, `skip`, `abort`, and `continue`, and FR-027, `integrate`: the ignored files that the action replaces.
@@ -131,11 +133,11 @@ export type Observation =
   | { choice: { tag: TagFacts; remotes: string[]; preselected: string | null } }
   // Feature 011 data-model §6: a combined delete refuses with a local branch reason, and `worktree` names the worktree of `other-worktree` and `head-unresolved`.
   // `remote` names the resolved remote of `default-branch` and `default-unknown`.
-  | { refused: ErrorCode; reason?: SyncUnavailableReason | WorkbenchUnavailableReason | "SYNC_REMOTES"; unmerged?: number; remedy?: { text: string; command: string | null }; worktree?: string; remote?: string; way?: { paths: string[]; more: number } }
+  | { refused: ErrorCode; reason?: SyncUnavailableReason | WorkbenchUnavailableReason | "SYNC_REMOTES"; unmerged?: number; remedy?: { text: string; command: string | null }; worktree?: string; operation?: "rebase" | "bisect"; remote?: string; way?: { paths: string[]; more: number } }
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "ignoredDigest" | "laterUnchecked" | "quit" | "files" | "todo" | "plan" | "stop" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "discards" | "ignoredReplaced" | "ignoredDigest" | "laterUnchecked" | "quit" | "autostash" | "files" | "todo" | "plan" | "stop" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -480,9 +482,9 @@ async function pathList(ctx: ObserveContext, args: string[]): Promise<Fact<Set<s
   return { value: new Set(text === "" ? [] : text.slice(0, -1).split("\0")) };
 }
 
-// The assume-unchanged entries whose working file differs from the index. `status` and `diff-files` hide them, and a rebase rewrites them. It keeps a skip-worktree entry.
+// The assume-unchanged entries whose working file differs from the index. `status` and `diff-files` hide them, and a hard reset, a rebase, and `git stash push` rewrite them. It keeps a skip-worktree entry.
 // Only a regular file has a content that `hash-object` can compare, so each other entry counts as changed.
-async function hiddenChanges(ctx: ObserveContext): Promise<Fact<string[]>> {
+export async function hiddenChanges(ctx: ObserveContext): Promise<Fact<string[]>> {
   const out = await readOut(ctx, indexEntryArgs(), STATUS_LISTING_BYTES);
   if ("limited" in out) return { code: "OUTPUT_LIMIT" };
   if (!("value" in out)) return out;
@@ -772,7 +774,7 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
   let none: { remotes: never[]; destination: null; lease: null; sequence?: true } = { remotes: [], destination: null, lease: null };
   if (state === "unknown") return unavailable("unknown-operation");
   // Feature 017 research.md G3: without CHERRY_PICK_HEAD and REVERT_HEAD, no documented fact names the kind of the sequence. Only `--quit` serves both kinds.
-  if (quit) return state === "sequencer-active" ? bound({ ...none, quit: true }) : unavailable("no-operation");
+  if (quit && state !== "rebasing") return state === "sequencer-active" ? bound({ ...none, quit: true }) : unavailable("no-operation");
   if (!STOPPED.includes(state)) return unavailable("no-operation");
   if (action === "skip" && state !== "rebasing" && state !== "cherry-picking") return unavailable("not-rebasing");
   // Feature 010 plan.md D6: another tool started a sequence. Its Abort moves HEAD back, which the confirmation does not state.
@@ -791,6 +793,10 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
   if (state === "rebasing") {
     const marker = await gitPathOf(ctx, "rebase-merge/arbareto-plan");
     if (!("value" in marker)) return marker;
+    const pending = await pendingAutostash(dirname(marker.value), ctx.workspace.objectFormat);
+    if (quit && !("value" in pending)) return pending;
+    if ("value" in pending && pending.value !== null) return quit ? bound({ ...none, quit: true, autostash: pending.value }) : unavailable("no-operation");
+    if (quit) return unavailable("no-operation");
     if (action !== "abort") rebaseDir = dirname(marker.value);
     const own = markerPlan(await readBounded(marker.value, REBASE_STATE_LINE_BYTES));
     // An unreadable marker gives no ownership fact, so Continue and Skip refuse. Abort needs no plan.
@@ -1108,6 +1114,7 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
           ...(observed.unmerged === undefined ? {} : { unmerged: observed.unmerged }),
           ...(observed.remedy === undefined ? {} : { remedy: observed.remedy }),
           ...(observed.worktree === undefined ? {} : { worktree: observed.worktree }),
+          ...(observed.operation === undefined ? {} : { operation: observed.operation }),
           ...(observed.remote === undefined ? {} : { remote: observed.remote }),
           ...(observed.way === undefined ? {} : { reason: "untracked-in-way", paths: observed.way.paths, more: observed.way.more }),
         };

@@ -5,7 +5,7 @@
 // The double request is the `FileFacts` frame without `type` and `callId`, as for the other `GitRunner` calls. The reply is the `facts` list.
 
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { accessSync, chmodSync, constants, lstatSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, lstatSync, readFileSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { FileFact, ProcessRequest } from "../../src/contracts/channel";
@@ -188,8 +188,12 @@ describe("file facts (contract §6 \"File facts\")", () => {
       ]);
       // Contract §6 "File facts": Windows opens each component with a case-insensitive lookup. The Linux fixture file systems compare names exactly.
       expect(await facts(true, [gitDir("HOOKS", "PRE-COMMIT")])).toEqual([isWindows ? file(preCommit, { digest: ABC }) : ABSENT]);
-      const gone = fixturePath("gone");
-      expect(await facts(true, [gitDir("hooks")], await registerRoots(main, gone, gone, gone))).toEqual([ABSENT]);
+      // A `register` needs a readable Git directory, so the root goes away after it.
+      const gone = fixtureDir("gone");
+      const lost = await registerRoots(main, gone, gone, gone);
+      rmdirSync(gone);
+      expect(await facts(true, [gitDir("hooks")], lost)).toEqual([ABSENT]);
+      expect(await registerRoots(main, gone, gone, gone).catch((error) => error.code)).toBe("REPOSITORY_UNAVAILABLE");
     },
     CASE_TIMEOUT_MS,
   );

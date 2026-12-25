@@ -82,6 +82,7 @@ A preview release for Windows 11 x64.
 - Fetch, Pull, and Push of the default branch no longer end as "completed with effects" when everything succeeded.
 - In a rebase stop, Continue stays visible when files have unstaged changes. It tells you to stage or revert them first.
 - A question or a result of an action no longer shows in another repository or worktree that you opened meanwhile. In 0.1.8, a text from "Earlier messages" or a confirmed Replace question could change the commit message there.
+- When you switched to another repository during a Refresh, a late answer could remove the notice about an interrupted action there. The notice now stays.
 - After you cancel a branch or worktree action, the next one now runs. In 0.1.8, it could do nothing.
 - Fetch, Pull, Push, and submodule updates no longer reach their limit for no activity because the PC was asleep.
 - The bisect bar marks a commit only when it is still the current commit.

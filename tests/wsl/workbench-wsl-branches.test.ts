@@ -252,7 +252,7 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
         if (fixture === "rebase-update-refs") expect(rv.plan.movedBranches).toEqual({ refs: movedRefs, more: 0 });
         const from = s.runner.calls.length;
         expect({ fixture, flags, ...outcome(await runToken(s, r, rv.workbenchToken)) }).toEqual({ fixture, flags, ...SUCCEEDED });
-        expect(steps(s, from).filter((a) => a[1] === "rebase")).toEqual([[L, "rebase", ...flags, "--end-of-options", "refs/heads/up"]]);
+        expect(steps(s, from).filter((a) => a.includes("rebase"))).toEqual([[L, "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", "rebase", ...flags, "--end-of-options", "refs/heads/up"]]);
       });
       expect({ fixture, flags, state: shapeState(at(f)) }).toEqual({ fixture, flags, state: shapeState(at(o)) });
     }

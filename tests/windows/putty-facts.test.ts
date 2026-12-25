@@ -153,7 +153,7 @@ describe("PuTTY facts (T012)", () => {
     let dst = "";
     let key: ClientKey | null = null;
     let hostPublic = "";
-    const agents: number[] = [];
+    const agents: Bun.Subprocess[] = [];
     const sandboxed = HAS_PUTTY && IN_SANDBOX && GIT !== null && TOOLS !== null;
 
     beforeAll(async () => {
@@ -173,12 +173,13 @@ describe("PuTTY facts (T012)", () => {
     }, CASE_MS);
 
     afterAll(async () => {
-      for (const pid of agents) {
-        try {
-          process.kill(pid);
-        } catch {}
+      // `kill` does nothing for an agent that already ended. The exit proves that no agent stays for the next case.
+      try {
+        for (const agent of agents) agent.kill();
+        await Promise.all(agents.map((agent) => within(agent.exited, PAGEANT_MS, `pageant ${agent.pid}`)));
+      } finally {
+        await server?.stop();
       }
-      await server?.stop();
     }, CASE_MS);
 
     const fetchEnv = (command: string) => nativeEnv({ GIT_SSH_COMMAND: command, GIT_SSH_VARIANT: "plink" });
@@ -212,7 +213,7 @@ describe("PuTTY facts (T012)", () => {
     // Contract Δ6 `pageant`: the PPK header `Encryption: none` gives `pageant <ppk>` without `--encrypted`.
     factTest("FR-035: pageant <cleartext ppk> with no running Pageant reaches input idle within 30 s and keeps running", ALL, () => {
       const proc = Bun.spawn([pageant(), key!.ppk], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      agents.push(proc.pid);
+      agents.push(proc);
       const { idle, running } = inputIdle(proc.pid, PAGEANT_MS);
       observe("first pageant", `WaitForInputIdle=${idle} running=${running}`);
       expect(idle).toBe(0);
@@ -222,7 +223,7 @@ describe("PuTTY facts (T012)", () => {
     // PuTTY 0.85 pageant.c `pageant_add_keyfile`: a key that the agent holds in the requested form gives PAGEANT_ACTION_OK.
     factTest("FR-035: the same command with a running Pageant exits with status 0 within 30 s", ALL, async () => {
       const proc = Bun.spawn([pageant(), key!.ppk], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      agents.push(proc.pid);
+      agents.push(proc);
       const exitCode = await within(proc.exited, PAGEANT_MS, "second pageant").catch(() => "timeout");
       observe("second pageant with a running agent", `exit=${exitCode}`);
       expect(exitCode).toBe(0);

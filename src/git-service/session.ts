@@ -1114,7 +1114,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
               return gate({ skip: "review" });
             }
             if (!url.endsWith("\n")) return gate({ skip: "review" });
-            const facts = { environment, sshClient: s.sshClient, windows: isWindows && w.wsl === undefined, wsl: w.wsl !== undefined, approved: listed.listing.approvalRequired.sync };
+            const facts = { environment, sshClient: s.sshClient, windows: isWindows && w.wsl === undefined, wsl: w.wsl !== undefined };
             remotes.push({ remote, skip: remoteSkip(entries, remote, url.slice(0, -1), facts) });
           }
           return gate({ remotes, ...(value.syncReviewToken === undefined ? {} : { token: value.syncReviewToken }) });

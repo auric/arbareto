@@ -626,8 +626,21 @@ caseTest(TASK, "`trust`: a connection setting of the repository sends no stored 
     // The `insteadOf` entry of the user names the host, so no repository setting asks. Control mutation: remove `namesHost` from `remoteSkip`.
     const mirror = { global: '[url "//127.0.0.1/none/"]\n\tinsteadOf = https://mirror.invalid/\n', setup: (h: GitHost, clone: string) => gitRun(h, clone, ["remote", "set-url", "origin", "https://mirror.invalid/r.git"]) };
     await gateCase("t027-connection-user-path", mirror, noFetch("connection"));
-    await gateCase("t027-connection-path-approved", { setup: legacy, approve: true }, ({ fetches }) => expect(fetches).toHaveLength(1));
+    // An approval, for the URL or for another reason, changes nothing. The control mutation above covers these cases too.
+    const to = (url: string) => (h: GitHost, clone: string) => gitRun(h, clone, ["remote", "set-url", "origin", url]);
+    const hooked = (h: GitHost, clone: string) => (mirror.setup(h, clone), h.write(`${clone}/.git/hooks/reference-transaction`, "#!/bin/sh\nexit 0\n"));
+    await gateCase("t027-connection-path-approved", { setup: legacy, approve: true }, noFetch("connection"));
+    await gateCase("t027-connection-url-approved", { setup: to("//127.0.0.1/none/r.git"), approve: true }, noFetch("connection"));
+    await gateCase("t027-connection-hook-approved", { ...mirror, setup: hooked, approve: true }, noFetch("connection"));
+    // An NT path. Control mutation: `namesHost` accepts each path with one leading slash.
+    await gateCase("t027-connection-nt", { setup: to("\\??\\UNC\\127.0.0.1\\none\\r.git") }, noFetch("trust"));
+    await gateCase("t027-connection-nt-approved", { setup: to("/??/UNC/127.0.0.1/none/r.git"), approve: true }, noFetch("connection"));
   }
+  // builtin/fetch.c: the group with the name of the remote replaces it, so its members are the servers. Control mutation: remove the group rule from `remoteSkip`.
+  const group = { setup: (h: GitHost, clone: string) => gitRun(h, clone, ["config", "remotes.origin", "//127.0.0.1/none/a //127.0.0.1/none/b"]) };
+  await gateCase("t027-group", group, noFetch("trust"));
+  await gateCase("t027-group-approved", { ...group, approve: true }, noFetch("review"));
+  await gateCase("t027-group-user", { global: "[remotes]\n\torigin = other more\n" }, noFetch("review"));
 }, 600_000);
 
 // ---- T035: pauses ----

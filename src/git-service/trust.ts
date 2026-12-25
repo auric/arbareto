@@ -21,6 +21,7 @@ import {
   TRUST_REPORT_HOOKS,
 } from "../contracts/limits";
 import { NATIVE, PATH_RULES } from "../contracts/native-path";
+import { isWindowsComponent } from "../contracts/windows-name";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { ConfigSource } from "./merge-rebase";
 import { gitPathText } from "./wsl";
@@ -439,13 +440,19 @@ const remoteOf = (e: ConfigEntry): string | null => {
 // The URLs of Git and of git-lfs-config(5).
 const urlKey = ({ section, subsection, variable }: KeyParts): boolean =>
   section === "remote" ? subsection !== null && /^(?:lfs)?(?:push)?url$/.test(variable) : section === "lfs" && subsection === null && (variable === "url" || variable === "pushurl");
-// connect.c `parse_connect_url` for a Windows Git: `file://<host>/<share>` and a path that starts with two slashes name a host.
-// Windows then connects to that host and can send sign-in data. The path is percent-decoded, as in url.c `url_decode`.
+// For a Windows Git: each path names a host, except a plain local path. Windows can connect to that host and send sign-in data.
+// A plain local path is a drive path, a relative path, or one leading slash and then ordinary Windows names.
+// So a UNC path, a device path, and an NT path such as `\??\UNC\<host>` name a host (Microsoft Learn "File path formats on Windows systems", "NT Namespaces").
+// connect.c `parse_connect_url`: `file://<host>/<share>` names a host. The path is percent-decoded, as in url.c `url_decode`.
+// Git starts `git-upload-pack` through its MSYS2 shell, which gives `/proc` and `/dev` another meaning.
 // Contract gap: a mapped drive letter also names a host, and the URL does not show it.
 export function namesHost(url: string): boolean {
-  if (!url.startsWith("file://")) return /^[\\/]{2}/.test(url);
-  const path = url.slice("file://".length).replace(/%[0-9a-f]{2}/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16)));
-  return !hasDosDrivePrefix(path) && !/^\/(?![\\/])/.test(path);
+  const file = url.startsWith("file://");
+  const path = file ? url.slice("file://".length).replace(/%[0-9a-f]{2}/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16))) : url;
+  if (hasDosDrivePrefix(path) || (file && path.startsWith("/") && hasDosDrivePrefix(path.slice(1)))) return false;
+  if (!/^[\\/]/.test(path)) return file;
+  const names = path.slice(1).split(/[\\/]/);
+  return names[0] === "" || /^(?:proc|dev)$/i.test(names[0]!) || !names.every((name) => name === "" || isWindowsComponent(name));
 }
 
 // Contract §12 "Trust" and feature 003 plan.md D11: the transport programs that a fetch or a push can run (probe S6).

@@ -47,6 +47,18 @@ test("a file URL and a path that name a Windows host", () => {
   for (const url of ["C:/r", "C:\\r", "file:///C:/r", "file://C:/r", "file:///r", "/r", "../r", "r//s"]) expect([url, trust.namesHost(url)]).toEqual([url, false]);
 });
 
+// Control mutation: `namesHost` accepts each path with one leading slash.
+test("each path that is no plain local path names a host", () => {
+  const separators = ["\\??\\", "/??/", "\\??/", "/??\\"];
+  const devices = [...separators.flatMap((s) => [`${s}UNC\\h\\s\\r`, `${s}unc/h/s/r`, `${s}GLOBAL\\UNC\\h\\s\\r`, `${s}GLOBALROOT\\Device\\Mup\\h\\s\\r`, `${s}C:\\r`]), "\\\\?\\UNC\\h\\s\\r", "\\\\?\\GLOBALROOT\\Device\\Mup\\h\\s\\r", "\\\\.\\UNC\\h\\s\\r", "//./UNC/h/s/r"];
+  const files = ["file:///??/UNC/h/s/r", "file:///%3F%3f/UNC/h/s/r", "file:///%5C%3F%3F%5CUNC%5Ch/s/r", "file://%5C??%5CUNC%5Ch/s/r", "file:///%2Fh/s/r", "file:///", "file://"];
+  // The shell of Git for Windows changes a path with a leading slash. Its `/proc/sys` shows the NT names.
+  const shell = ["/proc/sys/Device/Mup/h/s/r", "/PROC/sys/??/UNC/h/s/r", "\\proc\\sys\\Device\\Mup\\h\\s\\r", "/dev/fd/3", "/c/../proc/sys/Device/Mup/h/s/r", "/./proc/sys/Device/Mup/h/s/r", "/GLOBAL??/UNC/h/s/r", "file:///proc/sys/Device/Mup/h/s/r"];
+  for (const url of [...devices, ...files, ...shell, "/", "/.//h/s/r", "/a/..//h/s/r", "/a/../??/UNC/h/s/r"]) expect([url, trust.namesHost(url)]).toEqual([url, true]);
+  const local = ["c:r", "C:/a b/r.git/", "C://h/s/r", "C:/../r", "/c/Users/u/r.git", "/c/Users/u/r.git/", "\\srv\\r", "/processes/r", "file:///c/r", "file:///C:/a%20b/r", "r", ".//h/s", "??/UNC/h/s", "https://h/r", "ssh://h/r", "git@h:r"];
+  for (const url of local) expect([url, trust.namesHost(url)]).toEqual([url, false]);
+});
+
 // remote.c `valid_remote`: an empty `url` value resets the list of URLs. Control mutation: ignore the empty value.
 test("a remote without a URL: the last `url` value decides, and `vcs` counts as one", () => {
   const without = (...entries: [string, string][]) => [...trust.remotesWithoutUrl(entries.map(([key, value]) => ({ key, value }) as trust.ConfigEntry))];

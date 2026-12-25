@@ -131,7 +131,7 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
 - OBSERVATION T010: R8. `commit --file=t.txt` with the unchanged template text exited 0 and kept the `# c` line.
 - OBSERVATION T010: R12. `--fixup` with `-F -` exited 128. `--no-edit --fixup=<oid> --signoff --author=…` exited 0 with `GIT_EDITOR=false`; the message was `fixup! <subject>`, a blank line, and the sign-off. `--squash=<oid> --file=-` with empty input exited 0 with `squash! <subject>`. An unknown object ID exited 128. `merge-base --is-ancestor` gave 0 for an ancestor and 128 for a blob ID.
 - OBSERVATION T010: R4. A commit with `--no-verify` exited 0; no product argument array holds it (T013).
-- Open: the probes of R2 to R12 on Git 2.55 in `Ubuntu-26.04` (T011).
+- 2026-12-25, T011: the probes ran on Git 2.55.0 in `Ubuntu-26.04` (`commit-options-facts.test.ts`). They cover R2, R3, R5, R6, R8, R11, and R12. Every observation equals the expected value.
 
 ### Contract gaps found during implementation
 

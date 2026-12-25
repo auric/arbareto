@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Scope note 2026-12-15 (user decision)**: User Story 5 (search in a WSL repository) moves to 0.1.9. 0.1.8 refuses a WSL search and a WSL `probeOnly` request with `WSL_UNSUPPORTED` and the text "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Moved tasks: T014, T024 (`grepProbe` only), the WSL route of T022, T040, and the T040 part of T043 (tasks.md moved list).
+**Scope note 2026-12-15 (user decision)**: User Story 5 (search in a WSL repository) moves to 0.1.9. 0.1.8 refuses a WSL search and a WSL `probeOnly` request with `WSL_UNSUPPORTED` and the text "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Moved tasks: T014, T024 (`grepProbe` only), the WSL route of T022, T040, and the T040 part of T043 (tasks.md moved list). Update 2026-12-25: User Story 5 is built, and `file-search-wsl.test.ts` is green (merge 6412e838).
 
 **Mockup**: approved by the user 2026-12-11 (late batch): local scratch mockup, boards S1 to S8 (task T004). The texts of D7 and the answers in D7a and D8 are approved. The user approved the defaults of spec.md on 2026-12-11.
 
@@ -53,8 +53,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | Two new read operations with zod schemas (contract Δ1, Δ2). The service validates the scope, the text, and the flags before any Git process. Each read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own `git grep -z -n --column -I` in real disposable repositories (D8). | Pass |
 | V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Not verified (v0.1.8). Note (2026-12-20): 0.1.8 breaks FR-028. The 018 command log keeps the grep argv with the search text, and Save as writes it to a file (T047). README.md "Known issues" records it (added 2026-12-20). Amended 2026-12-24: T047 fixed this on the trunk for 0.1.9. |
-| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. Note (2026-12-20): 0.1.8 refuses WSL repositories with `WSL_UNSUPPORTED` (user decision 2026-12-16), so the WP7 WSL tests (T040, T043) move to 0.1.9. The IME evidence of T035 and T036 is waived for 0.1.8 (user decision 2026-12-16). | Not verified (v0.1.8): open T035 to T037, T040, T043. Target: 0.1.9 |
-| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. Note (2026-12-20): no B1 to B7 measurement ran, and fixture T100K is not built (T017, T038, T039 open). | Not verified (v0.1.8): open T038, T039. Target: 0.1.9 (user decision 2026-12-20) |
+| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. Note (2026-12-20): 0.1.8 refuses WSL repositories with `WSL_UNSUPPORTED` (user decision 2026-12-16), so the WP7 WSL tests (T040, T043) move to 0.1.9. The IME evidence of T035 and T036 is waived for 0.1.8 (user decision 2026-12-16). | Not verified (v0.1.8): open T035 to T037, T040, T043. Target: 0.1.9. Update 2026-12-25: T040 is done |
+| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. Note (2026-12-20): no B1 to B7 measurement ran, and fixture T100K is not built (T017, T038, T039 open). Update 2026-12-25: the fixture is built, and T039 is open. | Not verified (v0.1.8): open T038, T039. Target: 0.1.9 (user decision 2026-12-20) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/026-search-in-files`. The contract lists only deltas. Earlier specs get "Superseded in part by 026" notes (T002). | Pass |
 
@@ -127,7 +127,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 
 - `src/contracts/grep-probe.ts` holds the fast-import stream (one commit, one file) and the expected records, as `matching-probe.ts` does. The service runs the probe in a session folder, then removes it (002 R4 `fs.rm`).
 - Fixed fail: every search refuses with `SEARCH_UNSUPPORTED` reason `matching`. Regex fail: the regex toggle is unavailable. A regex request refuses with `SEARCH_UNSUPPORTED` reason `regex`.
-- WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `WSL_UNSUPPORTED` (decision 2026-12-16).
+- WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `WSL_UNSUPPORTED` (decision 2026-12-16). Update 2026-12-25: the script exists, and no WSL search refuses for this reason.
 - The view asks for the probe result when it opens, through `searchFiles` with `probeOnly: true` (contract Δ3). The answer is data-model §5.
 
 ### D5 Targets (spec FR-020 to FR-025)
@@ -182,7 +182,7 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 | Git failed | Git cannot run this search. (GIT_FAILED) (approved 2026-12-11) |
 | Regex unavailable | This Git cannot search with regular expressions. (approved 2026-12-11) |
 | Matching unavailable | This Git cannot search text with the required case rules. Search is not available. (approved 2026-12-11) |
-| WSL unavailable (`WSL_UNSUPPORTED`) | Find in files is not available for WSL repositories yet. (approved by the user 2026-12-16) |
+| WSL unavailable (`WSL_UNSUPPORTED`) | Find in files is not available for WSL repositories yet. (approved by the user 2026-12-16) Update 2026-12-25: removed, because T024 is built. |
 | Text refusals | the 002 FR-026 and FR-028 texts (approved 2026-12-11) |
 | Command log search text (018 command log, tasks.md T047) | (search text); a search line reads `git grep … -e (search text)` (approved by the user 2026-12-20) |
 | Shortened line | Line shortened to 1,024 bytes. (approved 2026-12-11) |
@@ -260,7 +260,7 @@ Proposed values. The user approves or changes them in T005, before any measureme
 | B6 | Memory of a limited result (10,000 matches) | the view adds at most 64 MiB to the Arbareto processes |
 | B7 | Responsiveness | the 001 SC-005 targets during every search (spec FR-027, 002 FR-052) |
 
-Release 0.1.8 (2026-12-20): 0.1.8 shipped 026 with no packaged measurement of B1 to B7, and fixture T100K is not built (T017, T039 open). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
+Release 0.1.8 (2026-12-20): 0.1.8 shipped 026 with no packaged measurement of B1 to B7, and fixture T100K is not built (T017, T039 open). Update 2026-12-25: the fixture is built (T017). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
 
 ## Open items and orchestrator defaults
 

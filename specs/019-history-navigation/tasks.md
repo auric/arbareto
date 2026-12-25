@@ -80,6 +80,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Open 2026-12-11: needs the `Local: WSL` run. The Windows part passed in run r1 (T010).
   - Status 2026-12-20: the WSL part did not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/wsl/history-nav-facts.test.ts` exists (262164e5). The Windows facts are green again (5 pass). Open: the WSL run and the research.md records.
+  - Status 2026-12-25: the probe ran on `Ubuntu-26.04` with Git 2.55.0. Of 57 observations, 40 match and 17 do not. The probe does not set a UTF-8 locale, so Git does not fold Cyrillic letters. A check of one name gave 0 commits by default, and 4 with `LC_ALL=C.UTF-8`. The app sets this locale. Open: one run of the probe with `LC_ALL=C.UTF-8`.
 
 ---
 
@@ -136,9 +137,10 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Run 2026-12-11, tree 72395639: r1 2427 pass, 2 fail (knownRed T013). Controls c2 and c7 turned red.
   - Status 2026-12-20: shipped in 0.1.8 (merge 40b949f8). Open: the T016 gap. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the T016 cases are green, and the T016 controls are red.
-- [ ] T022 [US3] Extend the matching probe with the header cases (plan.md D6) and add the date probe (plan.md D7, contract Δ4), with the WSL `dateProbe` script and the header runs of the WSL `matchingProbe` script in `src-tauri/src/wsl.rs` (`Local: Rust`). Until the shell has both scripts, the WSL route refuses a header or date search with `WSL_UNSUPPORTED` (decision 2026-12-16) and runs no probe. Depends on T016 and T021.
+- [x] T022 [US3] Extend the matching probe with the header cases (plan.md D6) and add the date probe (plan.md D7, contract Δ4), with the WSL `dateProbe` script and the header runs of the WSL `matchingProbe` script in `src-tauri/src/wsl.rs` (`Local: Rust`). Until the shell has both scripts, the WSL route refuses a header or date search with `WSL_UNSUPPORTED` (decision 2026-12-16) and runs no probe. Depends on T016 and T021.
   - Open 2026-12-11: needs the Rust shell (`src-tauri/src/wsl.rs`, `Local: Rust`).
   - Status 2026-12-20: the WSL scripts are still not built. 0.1.8 ships the `WSL_UNSUPPORTED` refusal: commit 0834f05e (Filter options refusal and its text) and commit b63a9ae5 (every Filter options field points to the WSL note), merged in 1c128b06. The post-release review found no finding in them (local scratch review-0118/026-late.md). Target: 0.1.9 (user decision 2026-12-15).
+  - Done 2026-12-25: the WSL runs are built (c05adb04, aaf0066a, merge 6412e838). `history-nav-wsl.test.ts` gives 8 pass in `Ubuntu-26.04`. Three controls are red: probe fields that always pass, a broken one-run check, and the shell checks. `cargo test` gives 924 pass, 0 fail.
 - [x] T023 [US4] Implement `firstParent` in `openHistory`, `historyLoadArgs`, `history-layout.ts`, and `history-reduced.ts` (plan.md D8). Depends on T017.
   - Evidence 2026-12-11: the T017 tests passed in run r1 (exit 1, 2427 pass, 2 fail; the knownRed `bridge.test.ts` build.rs checks of T013). Run r3 (`history.test.ts`): exit 0, 37 pass. Run r4 (`external-changes.test.ts`): exit 0, 58 pass. Batch test queue (local scratch), tree 72395639. ORIGIN lines name files in the worktree under test. Control c3 turned red (reused log).
 - [x] T024 [US5] Implement the `selected` scope capture (plan.md D9, contract Δ1). Depends on T018.
@@ -221,18 +223,22 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 3 pass, 0 fail, 0 skip. The other open parts stay open.
   - Status 2026-12-20: the date filters, the sidebar scope, and the SC-012 byte-identical check did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: `history-nav-packaged.test.ts` now has 6 cases, with the date filters, the sidebar scope, and the SC-012 check (262164e5). The new cases never ran against an app. This task waits for that run.
+  - Status 2026-12-25: `history-nav-packaged.test.ts` is green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
 - [ ] T039 Run T038 on a packaged build (`bun run build:service`, `bun run package`, app-folder copy). Record the results in research.md "Observations". Depends on T038.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: only the T038 smoke part ran (G1). Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Status 2026-12-25: `history-nav-packaged.test.ts` is green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
 - [ ] T040 Probe on the 014 T049 pattern, before WP4; it needs no 019 code: on a packaged build of this branch (app-folder copy), attach a `keydown` and `mousedown` listener through CDP. Record whether WebView2 delivers Ctrl+Shift+G, Alt+Left, Alt+Right, Alt+Up, Alt+Down, and mouse buttons 3 and 4 to the page, and whether a default navigation happens after `preventDefault`. Print `OBSERVATION T040:` with the app, WebView2, and Windows versions. When a key does not arrive, stop and report; spec FR-023 then needs a user decision. End the app by PID with a timeout. Depends on T002. Blocks T035.
   - Open 2026-12-11: needs a packaged build.
   - Status 2026-12-20: the T038 smoke part sent Ctrl+Shift+G, Alt+Left, and Alt+Right by keys on the packaged app and passed (T038 evidence 2026-12-15 and the G1 gate records). So WebView2 delivers these three keys. Alt+Up, Alt+Down, and mouse buttons 3 and 4 have no packaged record. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the packaged case of T040, T058, T059, and T061 exists (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run, and real key and mouse input in an attended run.
+  - Status 2026-12-25: the shared case is red 1 time, green 4 times in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the open parts above.
 - [ ] T041 IME record (constitution VI): through CDP, `Input.imeSetComposition` with focus in the History list starts no composition, and the find keys arrive with `isComposing` false. Cite the engine source that disables the IME on a non-editable focus. Depends on T037.
   - Open 2026-12-11: needs a packaged build.
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
   - Status 2026-12-20: the user decision 2026-12-16 (commit 8a773c2d) moves the IME, forced-colors, theme, density, text-size, and contrast checks of 016 to 027 to 0.1.9. Target: 0.1.9.
   - Status 2026-12-24: `history-nav-packaged.test.ts` has the IME case (262164e5). It never ran against an app.
+  - Status 2026-12-25: `history-nav-packaged.test.ts` is green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
 - [ ] T042 Measure B1 to B5 in the packaged app (cold and warm, 001 rules): B1 to B4 on the 200,000-commit fixture, the B5 memory bounds on the 1,000,000-commit fixture, with CPU time and complete process-tree memory in every record, and the 001 SC-005 targets of SC-010. Record every value in research.md. A miss is a failure. Depends on T005 and T039.
   - Open 2026-12-11: needs a packaged run and the T005 budgets.
   - Status 2026-12-20: B1 to B5 were never measured. 019 shipped in 0.1.8 with SC-008 not verified (research.md "Observations"). Target: 0.1.9 (user decision 2026-12-20).
@@ -251,9 +257,11 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
 - [ ] T044 [US7] Write `tests/wsl/history-nav-wsl.test.ts`: the T015 to T019 oracle cases through the 006 route in `Ubuntu-26.04`, the WSL `dateProbe` script, and Cancel of each new operation ends the distro process. Add the file to `tests/groups.json` `wsl`. Depends on T026.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: the file does not exist. All of T044 moves to 0.1.9. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-25: the file exists, and it gives 8 pass, 0 fail on `Ubuntu-26.04` with Git 2.55.0 (code of aaf0066a to a375f11a). This task waits only for T026.
 - [ ] T045 [US7] Run T044 alone on the host. Record the results in research.md "Observations". Depends on T044.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: not run. All of T045 moves to 0.1.9. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-25: the T044 file ran alone and is green. research.md "Observations" holds the result. This task waits only for T044.
 
 ---
 
@@ -296,9 +304,11 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
 - [ ] T058 [US2] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-A.md)): Back and Forward in `src/frontend/history/HistoryList.tsx` are `IconButton`s with native `disabled`. A keyboard user who presses Enter on Back until position 0 can lose focus to the body when the button disables. `bindLeaving` acts only on unmount. Check it in the packaged app (WebView2). The report gives no fix. Target: 0.1.9.
   - Status 2026-12-24: Back and Forward keep the focus while they are unavailable (`focusableWhenDisabled`, 16fb295e). Case: `history-nav-keys.test.tsx`. Open: the packaged check and the control record.
   - Status 2026-12-24: the packaged case of T040, T058, T059, and T061 exists (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run and the control record.
+  - Status 2026-12-25: the shared case is red 1 time, green 4 times in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the open parts above.
 - [ ] T059 [US2] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-A.md), third suspicion; orchestrator default 2026-12-20): `src/frontend/views/HistoryView.tsx:52-57` handles mouse Back and Forward on `mousedown` with `preventDefault`, but Chromium navigates on `mouseup`. React portal events from menus also reach this handler. Prove or refute it with a packaged mouse-button case (buttons 3 and 4 in WebView2), which also closes the T040 gap for buttons 3 and 4. If it holds, write a failing test first, then the fix. Target: 0.1.9.
   - Status 2026-12-24: `HistoryView.tsx` also cancels `mouseup` of buttons 3 and 4, and one event acts once (16fb295e). Cases: `history-nav-keys.test.tsx`. Open: the packaged mouse case and the control record.
   - Status 2026-12-24: the packaged case of T040, T058, T059, and T061 exists (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run and the control record.
+  - Status 2026-12-25: the shared case is red 1 time, green 4 times in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the open parts above.
 
 ## Dependencies
 
@@ -320,4 +330,5 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
 - [ ] T061 [US3] UX20f: the tooltip in Filter options does not cover the label Author. File: `src/frontend/history/FilterOptions.tsx`. The tooltip text does not change. Red test first in `tests/contracts/history-filter-options.test.tsx`: the tooltip opens on a side that has no label. Check the real position in the packaged app, because a DOM test has no layout. Spec: FR-030. Plan: "Texts", tooltip of Author and Committer. Agent: frontend-implementer. Target: 0.1.9.
   - Status 2026-12-24: the tooltip opens on the left side (8dd28725). Case: `history-filter-options.test.tsx`. Open: the position check in the packaged app and the control record.
   - Status 2026-12-24: the packaged case of T040, T058, T059, and T061 exists (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run and the control record.
+  - Status 2026-12-25: the shared case is red 1 time, green 4 times in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the open parts above.
 - [ ] T062 Ask the user to approve the icon `ListFilterIcon` of "Show only this tag's history" (spec.md FR-051, plan.md). Record the answer and the date. Waits for the user. Target: 0.1.9.

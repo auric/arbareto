@@ -83,10 +83,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Open 2026-12-11: queue run r1 prints `OBSERVATION T011: blobless clone commit search exit 128, records 0, stderr non-empty`. Exit 128 is a fatal end, not the "stderr and continue" case of research.md R4 and the spec.md edge case. research.md R4 keeps its **unverified** mark until a spec decision.
   - Decided 2026-12-11: the main session accepted the observed result. Exit 128, 0 records, and non-empty stderr give `GIT_FAILED` under research.md R4. spec.md "Edge Cases" and research.md R4 record the fact. The **unverified** mark of R4 is closed with a dated note. No tick: a green run must verify this task.
   - Done 2026-12-22: the T011 case of `file-search-facts.test.ts` is green on Git 2.56.0.windows.2. It prints exit 128, 0 records, and a non-empty stderr, as research.md R4 states. The unmutated Git files are green on 43911f83 with the new cases (15 files, 194 pass, 2 skip, 0 fail).
-- [ ] T014 [P] [US5] Probe on `Ubuntu-26.04` with Git 2.55: the T010 facts inside the distro, `-P` availability, and the folding cases under `LC_ALL=C.UTF-8`. Record the results in research.md R3. `Local: WSL`.
+- [x] T014 [P] [US5] Probe on `Ubuntu-26.04` with Git 2.55: the T010 facts inside the distro, `-P` availability, and the folding cases under `LC_ALL=C.UTF-8`. Record the results in research.md R3. `Local: WSL`.
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
   - Status (2026-12-20): moved to 0.1.9 with User Story 5 (moved list, note 2026-12-20).
   - Status 2026-12-24: `tests/wsl/file-search-facts.test.ts` holds the probes. Open: the WSL run and the records in research.md R3.
+  - Done 2026-12-25: `file-search-facts.test.ts` (code of 196615d6) and the T040 file ran on `Ubuntu-26.04` with Git 2.55.0. research.md holds the record of the facts, `-P`, and the folding (2f0580d7).
 
 ### Tests (write first)
 
@@ -123,9 +124,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 ### Tests (write first)
 
-- [ ] T017 [P] [US1] [US2] [US4] Write failing oracle tests in `tests/git/file-search.test.ts` (spec SC-001, SC-002), and build fixture T100K for plan.md B2 and B3: commit search; working tree with changed, staged, deleted, untracked, and ignored files, with and without `--untracked`; a submodule; special paths; binary files; CRLF; long lines; the case fixture; regex mode; no match.
+- [x] T017 [P] [US1] [US2] [US4] Write failing oracle tests in `tests/git/file-search.test.ts` (spec SC-001, SC-002), and build fixture T100K for plan.md B2 and B3: commit search; working tree with changed, staged, deleted, untracked, and ignored files, with and without `--untracked`; a submodule; special paths; binary files; CRLF; long lines; the case fixture; regex mode; no match.
   - Open 2026-12-11: queue run r1 on committed tree 4538571e: the oracle tests of both scopes pass; ORIGIN in the feature worktree. Gap: fixture T100K is not built (`tests/git/file-search.test.ts` header).
   - Status (2026-12-20): fixture T100K is still not built. 0.1.8 shipped without it. Target: 0.1.9 (user decision 2026-12-20).
+  - Done 2026-12-25: fixture T100K is built (c05adb04). `file-search.test.ts` gives 4 pass, 0 fail, the T100K case included. Control: no `--no-recurse-submodules` turns the submodule case red.
 - [x] T018 [P] Write failing tests in `tests/git/file-search-bounds.test.ts` (spec FR-014, FR-019, SC-004): 10,001 matches, 65 MiB of output, a result over 8 MiB with long paths, Cancel, and the deadline. Each checks the kept count, the reason, and no Git process 5 s later.
   - Evidence 2026-12-11: queue run r2 on committed tree 4538571e: 4 pass, 0 fail; ORIGIN in the feature worktree. Controls c8 (10,001 matches) and c9 (65 MiB) red.
 - [x] T019 [P] Write failing tests in `tests/git/file-search-outcome.test.ts` (spec FR-015, FR-016, research R4): each outcome row, stderr with exit 0, stderr with exit 1 and no record (`GIT_FAILED`), stderr above 4 KiB, an invalid regex with exit 128, the probe refusals, `REPOSITORY_CHANGED`, `UNKNOWN_TARGET`, the working-tree search in an untrusted repository with `core.fsmonitor` set (refused before Git starts), and service logs that hold no search text, line text, or file content (spec FR-028).
@@ -135,25 +137,29 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 ### Implementation
 
-- [ ] T020 Implement `searchFiles` in `src/git-service/file-search.ts` and register it in `src/git-service/operations.ts`. Depends on T017, T018, T019.
+- [x] T020 Implement `searchFiles` in `src/git-service/file-search.ts` and register it in `src/git-service/operations.ts`. Depends on T017, T018, T019.
   - Open 2026-12-11: its dependency T017 is open. Fixture T100K is not built (`tests/git/file-search.test.ts` header).
   - Run 2026-12-11, tree 4538571e: r1 1072 pass, 2 fail (known-red bridge tests of T024); r2 4 pass, 0 fail. Controls c6, c8, and c9 turned red; they cover T015 and T018 cases, not T017.
   - Status (2026-12-20): 0.1.8 ships `searchFiles`. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T017 (fixture T100K). Target: 0.1.9.
-- [ ] T022 Implement `readWorkingFile` in `src/git-service/working-file.ts`, with the WSL route of `wsl-files.ts`. Depends on T021.
+  - Done 2026-12-25: T017 is done, so no dependency is open. `file-search.test.ts` gives 4 pass, 0 fail.
+- [x] T022 Implement `readWorkingFile` in `src/git-service/working-file.ts`, with the WSL route of `wsl-files.ts`. Depends on T021.
   - Open 2026-12-11: queue run r1 on committed tree 4538571e: the T021 tests pass; controls c7, c10, and c11 red. Gap: the WSL route needs a WSL run (T040).
   - Status (2026-12-20): 0.1.8 ships `readWorkingFile` for Windows repositories. The WSL route moves to 0.1.9 with User Story 5 (moved list, note 2026-12-20).
-- [ ] T023 Control mutations (plan.md D9 item 8), one at a time, each with a red run and a restore: drop `-I`, drop `--no-color`, drop `--no-recurse-submodules`, split the name at `:`, remove the `\E` refusal, skip the trust gate, and skip the `changed` compare. Record each red test name in research.md. Depends on T020, T022.
+  - Done 2026-12-25: the WSL route is built (c05adb04, c1710aa3, a375f11a, merge 6412e838). The T040 file gives 5 pass on `Ubuntu-26.04` with Git 2.55.0. `working-file.test.ts` gives 5 pass, 0 fail. Controls: no `.git` rule and a wrong reply bound each turn a case red.
+- [x] T023 Control mutations (plan.md D9 item 8), one at a time, each with a red run and a restore: drop `-I`, drop `--no-color`, drop `--no-recurse-submodules`, split the name at `:`, remove the `\E` refusal, skip the trust gate, and skip the `changed` compare. Record each red test name in research.md. Depends on T020, T022.
   - Open 2026-12-11: controls c1 to c7 red in queue run r1 on committed tree 4538571e. research.md does not yet hold the red test names.
   - Status (2026-12-20): research.md still does not hold the red test names of controls c1 to c7. The record batch of 2026-12-20 did not copy them. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: research.md R10 holds the seven red test names (runs of 2026-12-22). This task waits only for T022.
+  - Done 2026-12-25: T020 and T022 are done. research.md R10 holds the seven red test names.
 
 ---
 
 ## Phase 4: WP3 — Rust shell
 
-- [ ] T024 Add command wrappers for `searchFiles` and `readWorkingFile` in `src-tauri/src/` on the 014 `readTree` pattern, and regenerate the schema export. Add the `grepProbe` WSL script to the shell script allow-list (plan.md D4). `Local: Rust`. Depends on T007.
+- [x] T024 Add command wrappers for `searchFiles` and `readWorkingFile` in `src-tauri/src/` on the 014 `readTree` pattern, and regenerate the schema export. Add the `grepProbe` WSL script to the shell script allow-list (plan.md D4). `Local: Rust`. Depends on T007.
   - Open 2026-12-11: needs the Rust shell. Queue run r1 has 2 known-red bridge tests until this task: "the command list in build.rs covers each operation" and "each operation function sends a valid envelope to its snake_case command".
   - Status (2026-12-20): the `searchFiles` and `readWorkingFile` wrappers exist (`src-tauri/build.rs`, `src-tauri/src/ipc.rs`). The "needs the Rust shell" note is stale. Open part: the `grepProbe` WSL script only, moved to 0.1.9.
+  - Done 2026-12-25: the `grepProbe` script is in the shell and in the schemas (c05adb04, aaf0066a, merge 6412e838). `cargo test` gives 924 pass, 0 fail. The controls for the script check, the route, and the exit codes are red.
 
 ---
 
@@ -230,10 +236,12 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 2 pass, 0 fail, 0 skip. The other open parts stay open.
   - Status (2026-12-20): open parts: the menu keys, each D7a scope, and the packaged control run. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: `tests/windows/file-search-access-packaged.test.ts` holds the IME records, the menu keys, and each D7a scope (527f46ee). It has one green run and later one red run (Windows Sandbox, app copy of 1d5cdbef). Both used test corrections that are not merged. Open: a stable green run and the packaged control.
+  - Status 2026-12-25: the search file and the access file are green (4 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the packaged control.
 - [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
   - Status 2026-12-24: the packaged case for Enter and Escape exists (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef, with test corrections that are not merged. Open: the merge of these corrections, and T035.
+  - Status 2026-12-25: the search file and the access file are green (4 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and T035.
 - [ ] T037 Check the T035 record against constitution VI. Record "OBSERVATION T037: IME record meets VI" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
   - Status (2026-12-20): the T035 IME record moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9.
@@ -253,8 +261,9 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 **Agent**: implementer. `Local: WSL`, alone on the host. Depends on T020, T022, T014.
 
-- [ ] T040 [US5] Write `tests/wsl/file-search-wsl.test.ts` in `Ubuntu-26.04` (spec SC-008): the T017 and T021 fixtures with the oracle inside the distro, a path with LF and `:`, an executable file, and a link.
+- [x] T040 [US5] Write `tests/wsl/file-search-wsl.test.ts` in `Ubuntu-26.04` (spec SC-008): the T017 and T021 fixtures with the oracle inside the distro, a path with LF and `:`, an executable file, and a link.
   - Open 2026-12-11: needs a WSL run.
+  - Done 2026-12-25: `file-search-wsl.test.ts` gives 5 pass, 0 fail on `Ubuntu-26.04` with Git 2.55.0 (2f0580d7, merge 6412e838).
 
 ---
 

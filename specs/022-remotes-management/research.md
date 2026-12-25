@@ -25,6 +25,8 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 
 ## R2. Change commands and exit codes
 
+- 2026-12-25, T031, Git 2.55.0 (`Ubuntu-26.04`), `remotes-wsl.test.ts`: each R2 and R3 observation equals the result of Git 2.56.0.windows.2.
+
 | Action | Command | Exit codes (Git documentation) |
 |---|---|---|
 | Add | `git remote add -- <name> <url>` | git-remote(1) "EXIT STATUS": 0 success, 2 no such remote, 3 remote exists, other non-zero any other error. Probe: duplicate name 3; invalid name 128. |
@@ -54,6 +56,8 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 - **References**: Rename moves `refs/remotes/<old>/*` and their reflogs. Remove deletes them and their reflogs. No object ID lease exists for these commands. So the snapshot token (spec FR-009) checks the state immediately before the start. A change between that check and Git's own lock stays possible. The application cannot serialize external Git processes (constitution III).
 
 ## R4. Prune preview and apply
+
+- 2026-12-25, T031, Git 2.55.0 (`Ubuntu-26.04`): the pruned lines of `--dry-run --porcelain` are as expected. Finding: the dry run wrote the absent `refs/remotes/o2/HEAD`. git-config(1) gives `remote.<name>.followRemoteHEAD` the default `create`. So the check of Prune can add this one reference. No prune candidate changes. No probe on Git 2.56 checks this fact. Open: a decision whether the check passes `followRemoteHEAD=never`.
 
 - **Decision**: Check with `git fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- <name>`. Take each line with the flag `-` as "flag SP old-oid SP new-oid SP ref". Apply with `git update-ref --stdin -z`: for each candidate `option no-deref`, then `delete <ref> NUL <old-oid> NUL`.
 - **Signal**: git-fetch(1) "OUTPUT": `--porcelain` prints one line per reference in a fixed form, and the flag `-` marks a pruned reference. Probe on Git 2.56: with `--dry-run`, the line `- <old> 0000… refs/remotes/o2/b2` printed, and no reference changed. git-update-ref(1): "If all <ref>s can be locked with matching <old-oid>s simultaneously, all modifications are performed. Otherwise, no modifications are performed." So a moved candidate deletes nothing.

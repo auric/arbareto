@@ -231,6 +231,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Status 2026-12-25: T093 to T097 are done. Open: the last analyze and converge runs.
   - Status 2026-12-25: both runs are done on the code of 27632ea7, and its document findings are corrected. Correction: T094 is open. It waits for a text approval, so this task waits too.
   - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T094, only this record closes.
+  - Status 2026-12-25: ten `src` files changed between 27632ea7 and 0795ae82. They were checked against the documents of 001, 004, 023, and 027, and the documents are corrected. No code contradicts them. So the analyze holds for the release code. Open: T094.
 
 ## Dependencies and parallel work
 

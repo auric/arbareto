@@ -303,6 +303,9 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Open 2026-12-11: needs a packaged run.
   - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.
   - Status 2026-12-20: the US1 budget rows are not verified in 0.1.8 (research.md R11). Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-25: the rows of "Budgets" against the existing files. Measured by a file: record append and heap growth (`command-log-time.test.ts`). The first paint of 1,000 records and the status refresh are in the SC-002 and SC-003 case of `command-log-packaged.test.ts`. The 10 s end of the update check is in `update-check.test.ts` (deadline cases).
+  - Not measured by any file: (1) the poll read with 50 new records. (2) The terminal or Explorer start within 1 s. The T052 cases of `tools-packaged.test.ts` only wait for the process. (3) The font change within 100 ms. The T054 case reads the fonts but no time. (4) The long tasks of an update check. A local build starts no check, so only a preview build can show them.
+  - Smallest addition: (1) one case in `command-log-time.test.ts`: `read(950)` on a log of 1,000 records takes at most 5 ms. (2) In T052, the creation time of the process against the click time. In T053, the time to the new window. (3) The time to the first frame with the new font, and the long tasks, in T054. (4) A long-task record in the T051 case of `no-network.test.ts`, on a preview build.
 
 ## Phase 11: WSL (`Local: WSL`)
 
@@ -321,6 +324,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Open 2026-12-11: needs T060.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T060.
   - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T060, only this record closes.
+  - Status 2026-12-25: ten `src` files changed between 27632ea7 and 0795ae82. They were checked against the documents of 001, 004, 023, and 027, and the documents are corrected. No code contradicts them. So the analyze holds for the release code. Open: T060.
 - [x] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran on the 018 code (research.md R11; report in local scratch review-0118/018-027.md). It did not check the `update-check.ts` body beyond the early review, the test bodies, or the `DockedPanel` focus return. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).

@@ -276,6 +276,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: needs T037.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T037.
   - Status 2026-12-25: the same diff check holds. After T037, only this record closes.
+  - Status 2026-12-25: ten `src` files changed between 27632ea7 and 0795ae82. They were checked against the documents of 001, 004, 023, and 027, and the documents are corrected. No code contradicts them. So the analyze holds for the release code. Open: T037.
 
 ### Post-release review findings (added 2026-12-20, Target: 0.1.9)
 

@@ -56,6 +56,7 @@ A preview release for Windows 11 x64.
 
 ### Fixed
 
+- In 0.1.8, Arbareto kept text that you typed in some fields on this PC. These were the Clone URL, the remote URL in Settings ▸ Remotes, and the History filter. A password in a URL was kept with it. Now Arbareto does not keep this text, and it removes the old text at its first start. If you typed a password or a token in a URL, change that password or token.
 - In 0.1.8, several actions replaced ignored files without a question, and the old content was lost. Arbareto now tells you first and asks. This applies to Switch, Create branch, Merge, Squash, Pull, Cherry-pick, Revert, Continue, Skip, Abort, Apply, Pop, and "Create branch from stash…". Rebase, Pull with rebase, and Bisect do not ask yet. Git can still replace ignored files there.
 - In 0.1.8, Cancel, Escape, or a change of the form during a check did not always stop the action. Switch with "Discard changes" could then delete your uncommitted work. Now the action does not run. A merge tool also no longer starts for a file that you left.
 - In 0.1.8, "Choose ours" and "Choose theirs" could name one file and replace another. This occurred when you selected another file during the check. Now Arbareto replaces only the file that the question names.
@@ -63,6 +64,7 @@ A preview release for Windows 11 x64.
 - In 0.1.8, "Remove worktree…" could lose commits that were on no branch, and it said that they stay. Now the question names how many commits only that worktree holds, and you must confirm. "Also delete the branch" deletes only the branch that the question names.
 - In 0.1.8, Stash and "Stash and reapply" could lose edits in files that Git marks assume-unchanged. Now they refuse and name the file. A Hard reset and "Discard changes" now count these edits in the question.
 - In 0.1.8, Delete could remove a branch that a rebase or a bisect used. Now Delete, Rename, Switch, and "Add worktree…" refuse a branch that a rebase or a bisect in another worktree uses. The message names that worktree.
+- In 0.1.8, Delete and "Delete branches merged into main…" could delete the current branch. This occurred after a switch in a terminal with other letter case, for example `git checkout MAIN` for the branch `main`. Now Arbareto keeps the current branch.
 - When you cancel a rebase with Autostash before it starts, "Abort rebase" now puts your changes into the stash list. In 0.1.8, Arbareto did not say where your changes were.
 - Bisect now asks before it leaves a commit that is on no branch. In 0.1.8, it left your commit without a question.
 - In 0.1.8, Push, Pull, Merge, and Rebase could act on another branch than the shown one. This occurred when another program switched the branch. Now they run only on the branch that Arbareto shows. The push panel closes after a branch switch.
@@ -90,6 +92,11 @@ A preview release for Windows 11 x64.
 - A double click on Stage or Unstage no longer acts on the next file too.
 - "Next hunk" and "Previous hunk" now scroll to each hunk, also in long diffs. In History and in a comparison of commits, they now also work in the word diff.
 - After "Show diff" in "Find in files…", the diff of another file no longer jumps to the line of the match. Back from Blame also keeps your selected file.
+- "Show diff" (D) in "Find in files…" now goes to the line of the match. In 0.1.8, it went only to the start of the changed block.
+- In 0.1.8, a match in the selected commit did not show while a comparison was open, for example "Compare with working tree". Now the comparison closes and the match shows.
+- In 0.1.8, you could commit an unchanged commit template after a restart. Now Commit stays unavailable until you change the text.
+- The note about the commit template no longer shows during "Amend last commit".
+- In 0.1.8, Merge, Rebase, and Pull could fail in a repository with a very long folder path. Now the commit count before these actions works there.
 - Escape and Enter of an input method, for example for Japanese, no longer close or submit a form.
 - Escape now closes a panel also when the focus is on a button that is not available.
 - In small windows and with large text, the Commit view keeps its file lists and the message field in view.

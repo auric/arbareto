@@ -8,7 +8,7 @@ import { basename, isAbsolute, join, sep } from "node:path";
 import tauri from "../../src-tauri/tauri.conf.json";
 import { FIXED_IDENTITY, ownedPath, removedByT043 } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { createSuspended, ownTree, processCreationTime, type JobAccounting, type ProcessTree } from "../git/win32";
+import { createSuspended, ownTree, processCreationTime, processEntries, type JobAccounting, type ProcessEntry, type ProcessTree } from "../git/win32";
 import { ControlType, findWithin, invoke } from "./uia";
 
 export type RefusalCode = "ENTRY_INVALID" | "OUTSIDE_LOCALAPPDATA" | "BAD_ROOT" | "ANOTHER_INSTANCE" | "APP_ABSENT";
@@ -252,15 +252,12 @@ export function printSystemConfig(git: string, env: Record<string, string>): voi
   for (const file of files) console.log(`SYSTEM_CONFIG_SHA256 ${file} ${existsSync(file) ? sha256(file) : "missing"}`);
 }
 
-export interface ProcessRecord {
-  pid: number;
-  parent: number;
-  name: string;
+// `created` is `CreationDate`. CIM keeps microseconds only.
+export interface ProcessRecord extends ProcessEntry {
   commandLine: string | null;
-  // `CreationDate` as a FILETIME in decimal. CIM keeps microseconds only.
-  created: string | null;
 }
 
+// Each call starts PowerShell, which can take more than its limit on a loaded PC. Use `processEntries` when no command line is necessary.
 export function processRecords(): ProcessRecord[] {
   return powershellJson(
     `$r = @(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; parent = $_.ParentProcessId; name = $_.Name; commandLine = $_.CommandLine; created = if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc().ToString() } else { $null } } })
@@ -269,10 +266,12 @@ ConvertTo-Json -Compress -InputObject $r`,
 }
 
 // A parent PID can belong to a newer process after the parent exits. A child is never older than its parent.
-export function descendants(rootPid: number, records: ProcessRecord[] = processRecords()): ProcessRecord[] {
+export function descendants(rootPid: number): ProcessRecord[];
+export function descendants<R extends ProcessEntry>(rootPid: number, records: R[]): R[];
+export function descendants(rootPid: number, records: ProcessEntry[] = processRecords()): ProcessEntry[] {
   const root = records.find((r) => r.pid === rootPid);
   if (!root) return [];
-  const found: ProcessRecord[] = [];
+  const found: ProcessEntry[] = [];
   const queue = [root];
   for (let parent = queue.shift(); parent; parent = queue.shift()) {
     for (const r of records) {
@@ -346,8 +345,12 @@ export function spawnOwned(argv: string[], cwd: string, env: Record<string, stri
       if (left.length > 0) throw new Error(`processes of the owned Job still run ${WAIT_MS} ms after the end: ${left.join(", ")}`);
       // Audit for a child that escaped the Job (see `ownTree`). The root is gone, so its record comes from the start. CIM keeps microseconds only.
       if (created === null) return;
-      const root: ProcessRecord = { pid: proc.pid, parent: 0, name: "", commandLine: null, created: ((created / 10n) * 10n).toString() };
-      const escaped = descendants(proc.pid, [root, ...processRecords().filter((r) => r.pid !== proc.pid)]);
+      const root: ProcessEntry = { pid: proc.pid, parent: 0, name: "", created: ((created / 10n) * 10n).toString() };
+      const childrenIn = (records: ProcessEntry[]) => descendants(proc.pid, [root, ...records.filter((r) => r.pid !== proc.pid)]);
+      const entries = processEntries();
+      let escaped = childrenIn(entries);
+      // `descendants` drops a child without a creation time. CIM can read the time of a process that refuses the query.
+      if (entries.some((r) => r.created === null && (r.parent === proc.pid || escaped.some((e) => e.pid === r.parent)))) escaped = childrenIn(processRecords());
       if (escaped.length > 0) throw new Error(`processes outside the owned Job still run: ${escaped.map((r) => `${r.pid} ${r.name}`).join(", ")}`);
     },
   };
@@ -359,7 +362,7 @@ export function waitExit(owned: OwnedProcess, ms = WAIT_MS): Promise<number | nu
 }
 
 // An instance without the override uses the default WebView2 user-data folder (identifier `io.github.auric.arbareto`), so any other instance refuses the start.
-export function startInstalledApp(app: InstalledApp, env: AppEnv, records: ProcessRecord[] = processRecords()): OwnedProcess {
+export function startInstalledApp(app: InstalledApp, env: AppEnv, records: ProcessEntry[] = processEntries()): OwnedProcess {
   const others = records.filter((r) => fold(r.name) === fold(app.mainBinaryName));
   if (others.length > 0) throw new InstalledAppRefusal("ANOTHER_INSTANCE", `${app.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}`);
   return spawnOwned([app.exe], env.set.ARBARETO_PROFILE_ROOT, env.env);

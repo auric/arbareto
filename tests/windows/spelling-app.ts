@@ -12,9 +12,10 @@ import { SPELLING_TEXTS } from "../../src/frontend/spelling/texts";
 import { fixtureDir, fixtureEnv, FIXTURE_ROOT } from "../git/fixture-root";
 import { faGit, write } from "../git/file-actions-fixtures";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, MOD, showReferences, watchIpc, type Cdp, type KeyEvent } from "./cdp";
-import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, selectGit, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess } from "./installed-app";
 import { ControlType, find, findWithin, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, windowFacts, type Element } from "./uia";
 
 for (const helper of ["../../src/contracts/dictionaries.json", "../../src/frontend/spelling/texts.ts", "./cdp.ts", "./uia.ts", "./installed-app.ts"]) printOrigin(helper, import.meta.dir);
@@ -112,7 +113,7 @@ export async function packaged(): Promise<Packaged> {
   if ("skip" in discovery) return { installed: null, build: null, reason: discovery.skip };
   const installed = discovery.app;
   if (GIT === null) return { installed, build: null, reason: "Git executable absent" };
-  const others = processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   if (others.length > 0) return { installed, build: null, reason: `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` };
   const text = await readBuild(installed);
   console.log(`BUILD ${text}`);

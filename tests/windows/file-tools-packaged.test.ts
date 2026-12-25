@@ -14,7 +14,7 @@ import { release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { processCreationTime, terminateRecorded } from "../git/win32";
+import { processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
 import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
@@ -85,7 +85,7 @@ describe.skipIf(process.platform !== "win32")("T066 packaged file-tool keys thro
 
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -326,7 +326,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${T068}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip

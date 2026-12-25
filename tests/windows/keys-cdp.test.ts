@@ -14,8 +14,9 @@ import { printOrigin } from "../origin";
 import { fixtureDir, fixturePath, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { buildF02 } from "../git/fixtures";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { connectPage, freePort, MOD, showReferences, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, HOOK_LIMIT_MS, processRecords, selectGit, startInstalledApp, type OwnedProcess } from "./installed-app";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, selectGit, startInstalledApp, type OwnedProcess } from "./installed-app";
 import { close, ControlType, expand, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "../git/fixtures.ts", "../git/fixture-root.ts", "../../src/frontend/keyboard/shortcuts.ts", "../../src/frontend/keyboard/shortcut-list.ts"]) printOrigin(helper, import.meta.dir);
@@ -68,7 +69,7 @@ describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", 
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);

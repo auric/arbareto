@@ -13,8 +13,9 @@ import { basename, join, resolve, normalize } from "node:path";
 import { BACKGROUND_MINUTES_MIN } from "../../src/contracts/limits";
 import { fixtureDir } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { connectPage, freePort, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
 import type { Poller } from "./process-poller";
 import { withProbe } from "./probe-window";
 import { appCopy } from "./stash-app";
@@ -55,7 +56,7 @@ export function appGate(task: string): Gate {
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${task}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${task} app: ${reason}`);

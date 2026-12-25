@@ -11,6 +11,7 @@ import * as LIMITS from "../../src/contracts/limits";
 import { ATTRIBUTION_EVIDENCE_RECORDS, COMPARED_RAW_VERSION_BYTES, WHOLE_FILE_STAGE_INPUT_BYTES } from "../../src/contracts/limits";
 import { NATIVE } from "../../src/contracts/native-path";
 import { FIXTURE_GLOBAL_CONFIG, FIXTURE_ROOT, fixtureDir, fixturePath, ownedGit, type OwnedGitOptions } from "./fixture-root";
+import { reused } from "./fixture-template";
 import { GIT } from "./git-binary";
 import { indexEntries, sha256 } from "./git-oracle";
 
@@ -83,7 +84,7 @@ export function put(dir: string, rel: string, content: string | Uint8Array): str
   return path;
 }
 
-const FIXED_EPOCH = Date.UTC(2026, 0, 1) / 1000;
+export const FIXED_EPOCH = Date.UTC(2026, 0, 1) / 1000;
 const sorted = (paths: Iterable<string>) => [...new Set(paths)].sort();
 const lines = (count: number, f: (n: number) => string) => Array.from({ length: count }, (_, i) => f(i + 1)).join("");
 const rev = (r: Repo, what: string) => run(r, ["rev-parse", "--verify", "-q", what]).trim();
@@ -233,7 +234,7 @@ export type F02Variant = "base" | "staged-hunks" | "racy";
 export const F02_RACY_PATH = "racy.txt";
 
 // Sets the last-write time, and on Windows also the creation time that Git for Windows stores as `ctime`.
-function fixFileTimes(path: string, unixSeconds: number): void {
+export function fixFileTimes(path: string, unixSeconds: number): void {
   utimesSync(path, unixSeconds, unixSeconds);
   if (process.platform === "win32") (require("./win32") as typeof import("./win32")).setFileTimes(path, unixSeconds);
 }
@@ -1577,27 +1578,40 @@ interface SubWorld {
   superRemote: Remote;
 }
 
+type SubRemotes = Pick<SubWorld, "root" | "leaf" | "mid" | "solo">;
+
 // The standard remotes: `leaf`, `mid` with `leaf` nested at `leaf`, and `solo`. `soloCommits` is 1 or 2.
 // The superproject records `specs`, or `solo` at its last commit and `mid`.
-function subWorld(git: string, root: string, facts: Facts, soloCommits = 2, specs?: (w: Omit<SubWorld, "specs" | "sup" | "superRemote">) => SubSpec[]): SubWorld {
+function subWorld(git: string, root: string, facts: Facts, soloCommits = 2, specs?: (w: SubRemotes) => SubSpec[]): SubWorld {
   ownedGlobal(root, facts, "globalConfig", PROTOCOL_FILE_ALLOW);
-  const leaf = bareRemote(git, root, "leaf");
-  publish(leaf, "leaf 1", { "leaf.txt": "leaf 1\n" });
-  const solo = bareRemote(git, root, "solo");
-  for (let i = 1; i <= soloCommits; i++) publish(solo, `solo ${i}`, { "solo.txt": `solo ${i}\n` });
-  const mid = bareRemote(git, root, "mid");
-  publish(mid, "mid 1", { "mid.txt": "mid 1\n", ".gitmodules": gitmodules([{ name: "leaf", path: "leaf", url: "../leaf.git" }]) }, { leaf: leaf.tips.main! });
-  const base = { git, root, facts, leaf, mid, solo };
-  const recorded = specs?.(base) ?? [
-    { name: "mid", path: "mid", url: "../mid.git", oid: mid.tips.main! },
-    { name: "solo", path: "solo", url: "../solo.git", oid: solo.tips.main! },
+  // `finishSubWorld` rebuilds the index of the superproject, and each later commit refreshes its own index.
+  if (specs === undefined) return { git, facts, ...reused(`subWorld ${soloCommits}`, root, (at) => superWorld(git, at, soloCommits)) };
+  return { git, facts, ...superWorld(git, root, soloCommits, specs) };
+}
+
+// The remotes and the superproject clone of `subWorld`.
+function superWorld(git: string, root: string, soloCommits: number, specs?: Parameters<typeof subWorld>[4]): Omit<SubWorld, "git" | "facts"> {
+  const remotes = reused(`remotes ${soloCommits}`, root, (at) => subRemotes(git, at, soloCommits));
+  const recorded = specs?.(remotes) ?? [
+    { name: "mid", path: "mid", url: "../mid.git", oid: remotes.mid.tips.main! },
+    { name: "solo", path: "solo", url: "../solo.git", oid: remotes.solo.tips.main! },
   ];
   const superRemote = bareRemote(git, root, "super");
   publish(superRemote, "super", { "super.txt": "super\n", ".gitmodules": gitmodules(recorded) }, Object.fromEntries(recorded.map((s) => [s.path, s.oid])));
   run({ git, dir: root, pre: [] }, ["clone", "-q", superRemote.url, "super"]);
   const sup: Repo = { git, dir: join(root, "super"), pre: ["--literal-pathspecs"] };
   lineEndings(sup);
-  return { ...base, specs: recorded, sup, superRemote };
+  return { ...remotes, specs: recorded, sup, superRemote };
+}
+
+function subRemotes(git: string, root: string, soloCommits: number): SubRemotes {
+  const leaf = bareRemote(git, root, "leaf");
+  publish(leaf, "leaf 1", { "leaf.txt": "leaf 1\n" });
+  const solo = bareRemote(git, root, "solo");
+  for (let i = 1; i <= soloCommits; i++) publish(solo, `solo ${i}`, { "solo.txt": `solo ${i}\n` });
+  const mid = bareRemote(git, root, "mid");
+  publish(mid, "mid 1", { "mid.txt": "mid 1\n", ".gitmodules": gitmodules([{ name: "leaf", path: "leaf", url: "../leaf.git" }]) }, { leaf: leaf.tips.main! });
+  return { root, leaf, mid, solo };
 }
 
 // Populates one top-level submodule, and with `recursive` its nested ones.
@@ -1668,9 +1682,9 @@ export const F27_TOKEN_URL = "https://u:TOKEN@host.example/";
 export function buildF27(git: string, name: string, variant: F27Variant): Built {
   const root = start(name);
   const facts = newFacts();
-  const solo = (s: Omit<SubWorld, "specs" | "sup" | "superRemote">, extra: Partial<SubSpec> = {}): SubSpec => ({ name: "solo", path: "solo", url: "../solo.git", oid: s.solo.tips.main!, ...extra });
-  const mid = (s: Omit<SubWorld, "specs" | "sup" | "superRemote">): SubSpec => ({ name: "mid", path: "mid", url: "../mid.git", oid: s.mid.tips.main! });
-  const specs: Partial<Record<F27Variant, (s: Omit<SubWorld, "specs" | "sup" | "superRemote">) => SubSpec[]>> = {
+  const solo = (s: SubRemotes, extra: Partial<SubSpec> = {}): SubSpec => ({ name: "solo", path: "solo", url: "../solo.git", oid: s.solo.tips.main!, ...extra });
+  const mid = (s: SubRemotes): SubSpec => ({ name: "mid", path: "mid", url: "../mid.git", oid: s.mid.tips.main! });
+  const specs: Partial<Record<F27Variant, (s: SubRemotes) => SubSpec[]>> = {
     "update-none": (s) => [mid(s), solo(s, { extra: ["update = none"] })],
     "literal-paths": (s) => [solo(s, { name: "sub[1]", path: "sub[1]", oid: run(s.solo.src, ["rev-parse", "main~1"]).trim() }), solo(s, { name: "sub1", path: "sub1" })],
     spaces: (s) => [mid(s), solo(s, { name: "space é", path: "sub dir/é sub" })],
@@ -1798,7 +1812,7 @@ export function buildF28(git: string, name: string, variant: F28Variant): Built 
   const late = ["prune", "keep", "remote-name"].includes(variant);
   // A tracked `.gitmodules` holds no absolute path, so both builds have equal bytes. The command runs in the submodule folder.
   if (variant === "gitmodules-command") canary(root, facts, "gitmodules-update");
-  const specs = (s: Omit<SubWorld, "specs" | "sup" | "superRemote">): SubSpec[] => [
+  const specs = (s: SubRemotes): SubSpec[] => [
     { name: "mid", path: "mid", url: "../mid.git", oid: s.mid.tips.main! },
     { name: "solo", path: "solo", url: "../solo.git", oid: s.solo.tips.main!, extra: ["update = !../../canaries/gitmodules-update.sh"] },
   ];

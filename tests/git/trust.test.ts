@@ -1865,7 +1865,7 @@ describe("F07 per-worktree records (contract §7 \"Trust approval store\")", () 
 describe("stale record (contract §7 \"Mutation trust\")", () => {
   // Every repository-controlled integration of F17: filters, monitor, diff tools, and the pre-commit hook.
   function removeIntegrations(repo: string): void {
-    for (const key of ["filter.canary.clean", "filter.proc.process", "core.fsmonitor", "diff.external", "diff.tcv.textconv"]) config(repo, "--unset", key);
+    for (const key of ["filter.canary.clean", "filter.proc.process", "core.fsmonitor", "diff.external", "diff.tcv.textconv", "http.extraheader"]) config(repo, "--unset", key);
     rmSync(join(repo, ".git", "hooks", "pre-commit"));
   }
 

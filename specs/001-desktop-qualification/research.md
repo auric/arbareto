@@ -4072,6 +4072,7 @@ These keys start no program, so `programKey` does not list them. `connectionKey`
 | `fetch.bundleURI` | Asks. |
 | Each `credential` key except `helper`, `username`, `useHttpPath`, `sanitizePrompt`, and `interactive` | Asks. The other keys are `protectProtocol`, which weakens the helper protocol, and the keys of Git Credential Manager. `credential.trace`, `credential.traceSecrets`, and the store paths can write secrets into a file. |
 | `remote.<name>.url`, `.pushurl`, `.lfsurl`, `.lfspushurl`, `lfs.url`, and `lfs.pushurl`, only with a `file://<host>` URL or a UNC path of a Windows Git | Asks. Windows can send sign-in data to that host. |
+| Each `remote.<name>` key, when no `remote.<name>.url` and no `remote.<name>.vcs` has a value | Asks (`remotesWithoutUrl`). An empty `url` value resets the list. Git then takes the URL from the file `remotes/<name>` or `branches/<name>` of the common folder. Without a file, the name is the URL. Git ignores a name that starts with `/` (remote.c `remotes_remote_get`, probes with Git 2.56). When only the user's settings name the remote, it asks only if one of the two files exists. |
 | `url.<base>.insteadOf`, `.pushInsteadOf` | A `sync` item already. |
 
 These `http` keys do not ask. The reason comes from git-config(1).
@@ -4091,7 +4092,13 @@ The classes are `sync` and the classes of `filter.<driver>.smudge`. The LFS smud
 
 The listing fingerprint covers each entry. A new entry after the review refuses the action. The stored approval of a folder has no fingerprint (004 FR-071), so a later entry in an approved folder does not ask.
 
-Open: a mapped drive letter also names a host, and no Git output shows that. A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
+Without a `remote.<name>` key, `git remote` does not list a legacy file, so each action refuses that remote.
+
+Known limits (2026-12-25), with no question and no code:
+
+- A `core.excludesFile`, `core.attributesFile`, or `include.path` value of the repository can be a UNC path. Git reads it when the repository opens, so Windows contacts that host before any question.
+- A mapped drive letter also names a host, and no Git output shows that.
+- A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
 
 ### Keys that add a line to the todo list of a rebase
 

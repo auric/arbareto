@@ -412,6 +412,30 @@ export function connectionKey({ section, subsection, variable }: KeyParts): bool
   return section === "credential" && !CREDENTIAL_KEYS.has(variable) && !MANAGER_HELPERS.has(variable);
 }
 
+// remote.c `valid_remote`: the names of the remotes without a `url` and a `vcs` value. An empty `url` value resets the list.
+// remote.c `handle_config` ignores a name that starts with `/`.
+// Git then takes the URL from the file `remotes/<name>` or `branches/<name>` of the common folder. Without a file, the name is the URL.
+export function remotesWithoutUrl(entries: readonly ConfigEntry[]): Set<string> {
+  const names = new Set<string>();
+  const urls = new Set<string>();
+  const helpers = new Set<string>();
+  for (const { key, value } of entries) {
+    const p = keyParts(key);
+    if (p === null || p.section !== "remote" || p.subsection === null || p.subsection.startsWith("/")) continue;
+    names.add(p.subsection);
+    if (p.variable === "vcs") helpers.add(p.subsection);
+    if (p.variable !== "url") continue;
+    if (value) urls.add(p.subsection);
+    else urls.delete(p.subsection);
+  }
+  return new Set([...names].filter((name) => !urls.has(name) && !helpers.has(name)));
+}
+
+const remoteOf = (e: ConfigEntry): string | null => {
+  const p = keyParts(e.key);
+  return p !== null && p.section === "remote" ? p.subsection : null;
+};
+
 // The URLs of Git and of git-lfs-config(5).
 const urlKey = ({ section, subsection, variable }: KeyParts): boolean =>
   section === "remote" ? subsection !== null && /^(?:lfs)?(?:push)?url$/.test(variable) : section === "lfs" && subsection === null && (variable === "url" || variable === "pushurl");
@@ -1554,9 +1578,19 @@ async function buildListing(
     return p !== null && p.section === "protocol" && p.variable === "allow" && entryControlled(e);
   });
   const protocolControlled = protocolEntries.length > 0;
+  // A remote that only the user's settings name counts when the repository holds its legacy file. The service cannot look for a name that is no file name.
+  const noUrl = remotesWithoutUrl(entries);
+  for (const name of noUrl) {
+    if (entries.some((e) => remoteOf(e) === name && entryControlled(e)) || !layout.rules.isComponent(name)) continue;
+    const files = await reader.walk(["remotes", "branches"].map((folder): Inside => ({ inside: true, root: "commonDirectory", below: [folder, name] })));
+    if (!(files instanceof Map)) return files;
+    if ([...files.values()].every((at) => at.kind === "fact" && at.fact.kind === "absent")) noUrl.delete(name);
+  }
   // The LFS smudge filter connects with the same keys, so they take its classes and `sync`.
   const connectionEntries = entries.filter((e) => {
     const p = keyParts(e.key);
+    const remote = remoteOf(e);
+    if (remote !== null && noUrl.has(remote)) return true;
     return p !== null && (connectionKey(p) || (layout.rules.path.sep === "\\" && urlKey(p) && namesHost(e.value ?? ""))) && entryControlled(e);
   });
   const connection = connectionEntries.length > 0;

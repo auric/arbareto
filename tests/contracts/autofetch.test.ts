@@ -136,7 +136,7 @@ describe("FR-013 to FR-015 URL classes and remote rules (research R4 and R5)", (
   ];
   for (const [url, windows, kind] of classes) test(`${url} (${windows ? "Windows" : "Linux"} Git) is ${kind}`, () => expect(urlClass(url, windows) as string).toBe(kind));
 
-  const facts = { environment: {}, sshClient: "git" as const, windows: true, wsl: false };
+  const facts = { environment: {}, sshClient: "git" as const, windows: true, wsl: false, approved: false };
   test("each remote rule gives its reason", () => {
     expect(remoteSkip([], "o", "https://h.example/r", facts)).toBeNull();
     expect(remoteSkip([], "o", "ssh://h.example/r", facts)).toBeNull();
@@ -495,7 +495,7 @@ describe("Δ1 to Δ4 frames and operations", () => {
       expect({ wrong, valid: ServiceEvent.safeParse(wrong).success }).toEqual({ wrong, valid: false });
     // Each service result reason is a contract reason.
     const reasons: BackgroundResult["reason"][] = [...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS];
-    expect(reasons.length).toBe(13);
+    expect(reasons.length).toBe(14);
   });
 
   test("G7 (user decision 2026-12-14): a failed event lists 1 to SYNC_REMOTES failures; the top-level fields equal the first", () => {

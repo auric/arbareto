@@ -46,3 +46,14 @@ test("a file URL and a path that name a Windows host", () => {
   for (const url of ["file://h/s/r", "file://localhost/r", "//h/s/r", "\\\\h\\s\\r", "/\\h/s/r", "file:////h/s/r", "file:///\\h/s/r", "file:///%5Ch/s/r", "file://%5C%5Ch/s/r", "//?/UNC/h/s/r"]) expect([url, trust.namesHost(url)]).toEqual([url, true]);
   for (const url of ["C:/r", "C:\\r", "file:///C:/r", "file://C:/r", "file:///r", "/r", "../r", "r//s"]) expect([url, trust.namesHost(url)]).toEqual([url, false]);
 });
+
+// remote.c `valid_remote`: an empty `url` value resets the list of URLs. Control mutation: ignore the empty value.
+test("a remote without a URL: the last `url` value decides, and `vcs` counts as one", () => {
+  const without = (...entries: [string, string][]) => [...trust.remotesWithoutUrl(entries.map(([key, value]) => ({ key, value }) as trust.ConfigEntry))];
+  expect(without(["remote.a.prune", "true"], ["remote.pushdefault", "a"], ["branch.b.remote", "c"])).toEqual(["a"]);
+  expect(without(["remote.a.url", "u"], ["remote.a.prune", "true"])).toEqual([]);
+  expect(without(["remote.a.url", "u"], ["remote.a.url", ""])).toEqual(["a"]);
+  expect(without(["remote.a.url", ""], ["remote.a.url", "u"])).toEqual([]);
+  expect(without(["remote.a.pushurl", "u"], ["remote.b.vcs", "x"])).toEqual(["a"]);
+  expect(without(["remote./x.prune", "true"])).toEqual([]);
+});

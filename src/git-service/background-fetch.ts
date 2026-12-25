@@ -9,7 +9,7 @@ import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES } from "../contracts
 import { tailLines } from "../contracts/operations";
 import { redactUrlUserInfo, tailWithin } from "../contracts/submodules";
 import type { FrameWriter } from "./transport";
-import { displayValue, environmentValue, keyParts, type ConfigEntry, type ServiceEnvironment } from "./trust";
+import { displayValue, environmentValue, keyParts, namesHost, type ConfigEntry, type ServiceEnvironment } from "./trust";
 
 // Data-model §1, and the 003 `sshClient` that the shell forwards with it (contract Δ2, contract gap G1).
 export interface BackgroundSettings {
@@ -20,7 +20,7 @@ export interface BackgroundSettings {
 }
 
 // Data-model §3.
-export type SkipReason = "trust" | "review" | "helper" | "remote-helper" | "scheme" | "ssh-program" | "putty" | "git-proxy";
+export type SkipReason = "trust" | "review" | "helper" | "remote-helper" | "scheme" | "ssh-program" | "putty" | "git-proxy" | "connection";
 export type PauseReason = "offline" | "cost-unknown" | "metered" | "hidden" | "unsupported";
 
 // Data-model §5.
@@ -100,6 +100,8 @@ export interface RemoteFacts {
   windows: boolean;
   // A WSL Git reads its environment in the distro, so the service has no `GIT_SSH` fact (contract gap G3).
   wsl: boolean;
+  // The user approved the settings of this repository, and its URLs with them.
+  approved: boolean;
 }
 
 // FR-013 to FR-015 for one remote. `url` is the `ls-remote --get-url` output without its line feed.
@@ -110,6 +112,8 @@ export function remoteSkip(entries: readonly ConfigEntry[], remote: string, url:
   if (kind === "scheme") return "scheme";
   // connect.c `git_use_proxy`: GIT_PROXY_COMMAND, then `core.gitProxy`. A WSL Git reads the distro environment (contract gap G3).
   if (kind === "git" && (f.wsl || environmentValue(f.environment, "GIT_PROXY_COMMAND") !== undefined || entries.some((e) => e.key === "core.gitproxy"))) return "git-proxy";
+  // The resolved URL can name a host through a setting that asks nothing, for example an `insteadOf` entry of the user.
+  if (kind === "local" && f.windows && !f.approved && namesHost(url)) return "connection";
   if (kind !== "ssh") return null;
   // git(1): GIT_SSH_COMMAND and GIT_SSH replace `ssh`. git-config(1): `core.sshCommand` does too. Any of them skips.
   if (f.wsl || environmentValue(f.environment, "GIT_SSH") !== undefined || environmentValue(f.environment, "GIT_SSH_COMMAND") !== undefined) return "ssh-program";

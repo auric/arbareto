@@ -527,6 +527,17 @@ fn shown(text: &str) -> String {
     }
 }
 
+/// A repository chooses the length of a name. One long name must not push the other lines out of the dialog.
+const NAME_CHARACTERS: usize = 120;
+fn shown_name(text: &str) -> String {
+    let mut name = shown(text);
+    if let Some((end, _)) = name.char_indices().nth(NAME_CHARACTERS) {
+        name.truncate(end);
+        name.push('…');
+    }
+    name
+}
+
 /// The contract §7 configuration scope names.
 fn scope_text(scope: &str) -> &'static str {
     match scope {
@@ -574,7 +585,7 @@ fn detail_item(item: &Value) -> (String, String) {
     let name = ["event", "driver", "tool", "key"]
         .iter()
         .find_map(|field| item[*field].as_str())
-        .map_or_else(|| "core.fsmonitor".to_string(), shown);
+        .map_or_else(|| "core.fsmonitor".to_string(), shown_name);
     let group = match item["folder"].as_str() {
         Some(folder) => format!("folder {}", shown(folder)),
         None => scope_text(item["scope"].as_str().unwrap_or_default()).to_string(),
@@ -1977,6 +1988,25 @@ pub(crate) mod tests {
                 "Other program: core.sshcommand (unknown settings)",
                 "Arbareto remembers your choice for this folder.",
             ]
+        );
+    }
+
+    #[test]
+    fn the_trust_dialog_cuts_a_long_name() {
+        let line = |key: String| {
+            let mut details = no_details();
+            details["connection"] =
+                json!({ "names": [{ "key": key, "scope": "local" }], "more": 0 });
+            trust_confirmation(&trust_request("C:\\repo", "fetch", details))
+                .details
+                .expect("details")
+        };
+        // `é` has two bytes, so the cut must fall between characters.
+        let whole = "é".repeat(NAME_CHARACTERS);
+        assert!(line(whole.clone()).contains(&format!(": {whole} (repository settings)\n")));
+        assert!(
+            line(format!("{whole}é.proxy"))
+                .contains(&format!(": {whole}… (repository settings)\n"))
         );
     }
 

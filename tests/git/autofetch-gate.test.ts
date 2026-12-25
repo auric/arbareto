@@ -616,6 +616,18 @@ caseTest(TASK, "`trust`: a connection setting of the repository sends no stored 
   }
   // Port 445 of the loopback address answers on Windows, so the URL is the only fact here.
   if (isWindows) await gateCase("t027-connection-unc", { setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "file://127.0.0.1/none/r.git"]) }, noFetch("trust"));
+  // remote.c reads the legacy file, because the configuration holds no URL.
+  const legacy = (h: GitHost, clone: string) => {
+    gitRun(h, clone, ["config", "--unset", "remote.origin.url"]);
+    h.write(`${clone}/.git/remotes/origin`, "URL: //127.0.0.1/none/r.git\nPull: refs/heads/main\n");
+  };
+  await gateCase("t027-connection-legacy", { setup: legacy }, noFetch("trust"));
+  if (isWindows) {
+    // The `insteadOf` entry of the user names the host, so no repository setting asks. Control mutation: remove `namesHost` from `remoteSkip`.
+    const mirror = { global: '[url "//127.0.0.1/none/"]\n\tinsteadOf = https://mirror.invalid/\n', setup: (h: GitHost, clone: string) => gitRun(h, clone, ["remote", "set-url", "origin", "https://mirror.invalid/r.git"]) };
+    await gateCase("t027-connection-user-path", mirror, noFetch("connection"));
+    await gateCase("t027-connection-path-approved", { setup: legacy, approve: true }, ({ fetches }) => expect(fetches).toHaveLength(1));
+  }
 }, 600_000);
 
 // ---- T035: pauses ----

@@ -95,6 +95,18 @@ function storedPassword(f: Fixture, global = ""): Record<string, string> {
   return nativeEnv({ ...globalWith(f.h, `[credential]\n\thelper = store\n${global}`), HOME: native(home), USERPROFILE: native(home), XDG_CONFIG_HOME: native(`${home}/.config`) });
 }
 
+const REMOTE_ACTIONS = [
+  { action: "fetch" },
+  { action: "fetch-all" },
+  { action: "pull", mode: "merge" },
+  { action: "push" },
+  { action: "force-push" },
+  { action: "push-tag", ref: "refs/tags/v1", remote: "origin" },
+  { action: "delete-remote-branch", ref: "refs/remotes/origin/topic" },
+  { action: "delete-remote-tag", ref: "refs/tags/v1", remote: "origin" },
+  { action: "prune-check", remote: "origin" },
+];
+
 const LFS_POINTER = `version https://git-lfs.github.com/spec/v1\noid sha256:${"4d7a2146".repeat(8)}\nsize 12345\n`;
 // The entries that the Git for Windows installer writes to the system configuration. They come from the owned global file here.
 const LFS_FILTER = '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n';
@@ -244,17 +256,7 @@ describeGit("each program key asks the trust question", () => {
   });
 
   // Control mutation: give `connectionKey` the value false.
-  for (const payload of [
-    { action: "fetch" },
-    { action: "fetch-all" },
-    { action: "pull", mode: "merge" },
-    { action: "push" },
-    { action: "force-push" },
-    { action: "push-tag", ref: "refs/tags/v1", remote: "origin" },
-    { action: "delete-remote-branch", ref: "refs/remotes/origin/topic" },
-    { action: "delete-remote-tag", ref: "refs/tags/v1", remote: "origin" },
-    { action: "prune-check", remote: "origin" },
-  ]) {
+  for (const payload of REMOTE_ACTIONS) {
     caseTest(TASK, `http.proxy of the repository: ${payload.action} sends no stored password before the approval`, ["shell-double"], async () => {
       const f = fixture(`proxy-${payload.action}`);
       const other = startOther(f);
@@ -319,6 +321,60 @@ describeGit("each program key asks the trust question", () => {
     } finally {
       other.stop();
     }
+  }, TIMEOUT_MS);
+
+  // remote.c `remotes_remote_get`: a remote without `url` and `vcs` takes its URL from `remotes/<name>`, then from `branches/<name>`, then from its name.
+  // Control mutation: give `remotesWithoutUrl` an empty set.
+  for (const [name, file, linked, scope] of [
+    ["a legacy remotes file", "remotes", false, "local"],
+    ["a legacy branches file", "branches", false, "local"],
+    ["a legacy remotes file, from a linked worktree", "remotes", true, "local"],
+    ["a legacy remotes file with a key of the user only", "remotes", false, "global"],
+    ["a remote name that is a URL", null, false, "local"],
+  ] as const) {
+    caseTest(TASK, `${name}: a fetch asks before it contacts the server`, ["shell-double"], async () => {
+      const f = fixture("legacy");
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => (f.h.write(f.log, "contact\n"), new Response("", { status: 404 })) });
+      try {
+        const url = `http://127.0.0.1:${server.port}/x.git`;
+        const remote = file === null ? url : "origin";
+        if (file !== null) f.h.write(`${f.repo}/.git/${file}/origin`, file === "remotes" ? `URL: ${url}\nPull: refs/heads/main\n` : `${url}\n`);
+        if (scope === "local") config(f, [`remote.${remote}.prune`, "true"]);
+        if (linked) gitRun(f.h, f.repo, ["worktree", "add", "-q", `${f.h.root}/second`]);
+        await asks("legacy", linked ? { ...f, repo: `${f.h.root}/second` } : f, "sync", syncAct({ action: "fetch-all" }), nativeEnv(globalWith(f.h, scope === "global" ? '[remote "origin"]\n\tprune = true\n' : "")));
+      } finally {
+        server.stop(true);
+      }
+    }, TIMEOUT_MS);
+  }
+
+  // The path is a plain file system fact here, so a user key without a legacy file asks nothing.
+  // Control mutation: count each remote without a URL, also without a legacy file.
+  caseTest(TASK, "a remote key of the user without a legacy file asks nothing", ["shell-double"], async () => {
+    const f = fixture("legacy-none");
+    await withSync("legacy-none", async (service) => {
+      const r = await register(service, f.repo);
+      expect((await service.readTrust(r.repositoryId)).result!.approvalRequired).toMatchObject({ sync: false, workbench: false });
+    }, { environment: nativeEnv(globalWith(f.h, '[remote "origin"]\n\tprune = true\n')) });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "a legacy remotes file with a network path: each action that contacts a remote asks", ["shell-double"], async () => {
+    const f = fixture("legacy-actions");
+    f.h.write(`${f.repo}/.git/remotes/origin`, "URL: //127.0.0.1/none/r.git\nPull: refs/heads/main\n");
+    for (const branch of ["main", "topic"]) gitRun(f.h, f.repo, ["update-ref", `refs/remotes/origin/${branch}`, "HEAD"]);
+    gitRun(f.h, f.repo, ["tag", "v1"]);
+    config(f, ["remote.origin.prune", "true"], ["branch.main.remote", "origin"], ["branch.main.merge", "refs/heads/main"]);
+    await withSync("legacy-actions", async (service) => {
+      const r = await register(service, f.repo);
+      const codes = [];
+      for (const payload of REMOTE_ACTIONS) codes.push([payload.action, (await reviewSync(service, r, payload)).code]);
+      expect(codes).toEqual(REMOTE_ACTIONS.map((p) => [p.action, "TRUST_REQUIRED"]));
+      // Without a `remote.origin` key, `git remote` does not list the file, so each action refuses the remote.
+      gitRun(f.h, f.repo, ["config", "--unset", "remote.origin.prune"]);
+      const unlisted = [];
+      for (const payload of REMOTE_ACTIONS) unlisted.push([payload.action, (await reviewSync(service, r, payload)).code]);
+      expect(unlisted).toEqual(REMOTE_ACTIONS.map((p) => [p.action, "SYNC_UNAVAILABLE"]));
+    }, { environment: nativeEnv() });
   }, TIMEOUT_MS);
 
   // connect.c `parse_connect_url` for a Windows Git: the URL names a host, and Windows can send sign-in data to it. The case starts no fetch.

@@ -8,7 +8,7 @@ import { buildSubmoduleOutputTail } from "../contracts/submodules";
 import { hasWslPrefix, wslIdentityPath } from "../contracts/wsl-route";
 import { discoveryLayoutArgs, discoveryProfiles, isObjectId, isRefName, refExistsArgs, type ObjectFormat } from "./commands";
 import { createCollector, isChannelPath, type Collector, type GitRunner } from "./git-runner";
-import { hideProxies } from "./proxy-output";
+import { hideProxies, proxyValues } from "./proxy-output";
 import { PATH_RESULTS } from "./wsl";
 
 // Data-model §2 and contract §6 "Registration bootstrap": the remedy texts of discovery refusals.
@@ -73,9 +73,11 @@ export interface DiscoveryTarget {
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Contract §9 "Commit failure output": a ring buffer that keeps the last 16 KiB of raw stderr bytes. `progress` adds the §12 "Output tail" change.
-export function createTailCollector(mode: "progress" | "plain") {
+// `owner`: the `repositoryId` of the output, or null outside a repository (`hideProxies`).
+export function createTailCollector(mode: "progress" | "plain", owner: string | null) {
   let kept = new Uint8Array(0);
   let bytes = 0;
+  const proxies = proxyValues(owner);
   return {
     push(chunk: Uint8Array): void {
       bytes += chunk.length;
@@ -91,7 +93,7 @@ export function createTailCollector(mode: "progress" | "plain") {
     get limited() {
       return bytes > kept.length;
     },
-    outputTail: (): string => buildSubmoduleOutputTail(kept, bytes > kept.length, mode, hideProxies),
+    outputTail: (): string => buildSubmoduleOutputTail(kept, bytes > kept.length, mode, (text, cut) => hideProxies(text, proxies, cut)),
   };
 }
 
@@ -158,7 +160,7 @@ export async function discoverRepository(runner: GitRunner, target: DiscoveryTar
   const profiles = discoveryProfiles();
   const [flagsArgs, symbolicArgs, headArgs] = [profiles[0]!, profiles[7]!, profiles[8]!];
 
-  const tail = createTailCollector("progress");
+  const tail = createTailCollector("progress", null);
   const flags = await query(runner, target, flagsArgs, signal, tail);
   if (isRefusal(flags)) return fail(flags);
   if (flags.exitCode !== 0) return fail({ ...unavailable(target.directory), outputTail: tail.outputTail() });

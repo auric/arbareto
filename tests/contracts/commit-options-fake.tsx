@@ -10,6 +10,7 @@ import { act } from "react";
 import { ReadCommitIdentityResult, ReadCommitTemplateResult, ReadEarlierMessagesResult, type WorkspaceSnapshot } from "../../src/contracts/envelope";
 import { words } from "../../src/contracts/spell-words";
 import type { BridgeResponse } from "../../src/frontend/bridge";
+import type { DraftStore } from "../../src/frontend/state/draft-store";
 import type { Amend, FixupTarget } from "../../src/frontend/state/workbench";
 import { commitReviewed, contractChecked, fixtureId } from "./bridge-contract";
 import { describedBy, typeInto } from "./commit-fake";
@@ -52,6 +53,8 @@ export type TraySetup = {
   fixup?: Fixup | null;
   /** The draft before the first render. */
   draft?: string;
+  /** The stored drafts. The default store is empty. */
+  store?: DraftStore;
   /** Answers by operation. A missing entry keeps the call pending. Defaults: `readCommitIdentity` gives `IDENTITY`, `readCommitTemplate` gives `unset`. */
   answers?: Record<string, Answer>;
   spelling?: unknown;
@@ -114,7 +117,7 @@ export async function mountTray(setup: TraySetup = {}) {
       },
     ),
   );
-  const drafts = createDrafts({ write: async () => "saved", remove: async () => "saved", read: async () => null } as never);
+  const drafts = createDrafts(setup.store ?? { write: async () => "saved", remove: async () => "saved", read: async () => null });
   const worktreeKey = setup.worktreeKey ?? KEY;
   if (setup.draft !== undefined) await drafts.change(worktreeKey, setup.draft);
   const state = { amend: setup.amend ?? null, head: setup.head ?? (HEAD as Head), worktreeKey, operationState: setup.operationState ?? "normal" };
@@ -167,6 +170,24 @@ export async function mountTray(setup: TraySetup = {}) {
   return { host, calls, callsOf, reply, set, state, target, setTarget, drafts, field, pushes };
 }
 export type Tray = Awaited<ReturnType<typeof mountTray>>;
+
+/** A draft store in memory that outlives a tray, as IndexedDB outlives the app. A test can replace `read`. */
+export function memoryStore(message?: string) {
+  const records = new Map(message === undefined ? [] : [[KEY, { worktreeKey: KEY, message, draftRevision: 1, writtenAt: 1 }]]);
+  const store: DraftStore = {
+    async write(worktreeKey, text, draftRevision) {
+      if (/^[ \t\n\r]*$/.test(text)) records.delete(worktreeKey);
+      else records.set(worktreeKey, { worktreeKey, message: text, draftRevision, writtenAt: 1 });
+      return "saved";
+    },
+    async remove(worktreeKey, revision) {
+      if (revision === undefined || records.get(worktreeKey)?.draftRevision === revision) records.delete(worktreeKey);
+      return "saved";
+    },
+    read: async (worktreeKey) => records.get(worktreeKey) ?? null,
+  };
+  return Object.assign(store, { records });
+}
 
 /** The draft text of `key`, or the empty string. */
 export const draftText = (t: Tray, key = KEY) => t.drafts.draft(key)?.text ?? "";

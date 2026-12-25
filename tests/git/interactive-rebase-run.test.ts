@@ -51,7 +51,7 @@ describe("interactive-rebase run (plan.md D8 Start table)", () => {
       expect(commitsAfter(t.app, t.base).length).toBe(2);
       expect(existsSync(marker)).toBe(false);
       const steps = service.runner.calls.slice(from).filter((call) => call.arguments.includes("rebase"));
-      expect(steps.map((call) => [call.environmentPolicy, ...call.arguments])).toEqual([["rebase", "--no-lazy-fetch", "rebase", "--interactive", "--no-autosquash", "--no-update-refs", "--no-rebase-merges", "--no-autostash", "--empty=stop", "--end-of-options", t.base]]);
+      expect(steps.map((call) => [call.environmentPolicy, ...call.arguments])).toEqual([["rebase", "--no-lazy-fetch", "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", "rebase", "--interactive", "--no-autosquash", "--no-update-refs", "--no-rebase-merges", "--no-autostash", "--empty=stop", "--end-of-options", t.base]]);
       expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
     }),
     TIMEOUT_MS,

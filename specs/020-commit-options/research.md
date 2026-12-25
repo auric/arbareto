@@ -132,6 +132,11 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
 - OBSERVATION T010: R12. `--fixup` with `-F -` exited 128. `--no-edit --fixup=<oid> --signoff --author=…` exited 0 with `GIT_EDITOR=false`; the message was `fixup! <subject>`, a blank line, and the sign-off. `--squash=<oid> --file=-` with empty input exited 0 with `squash! <subject>`. An unknown object ID exited 128. `merge-base --is-ancestor` gave 0 for an ancestor and 128 for a blob ID.
 - OBSERVATION T010: R4. A commit with `--no-verify` exited 0; no product argument array holds it (T013).
 - 2026-12-25, T011: the probes ran on Git 2.55.0 in `Ubuntu-26.04` (`commit-options-facts.test.ts`). They cover R2, R3, R5, R6, R8, R11, and R12. Every observation equals the expected value.
+- 2026-12-25, T010 and T011, the probes of R2, R6, and R12 that had no observation, on Git 2.56.0.windows.2 and Git 2.55.0 (`Ubuntu-26.04`). Both versions give equal results.
+  - OBSERVATION R2: `--signoff` on a message whose last trailer is the same sign-off exits 0 and keeps one copy.
+  - OBSERVATION R2 (open probe 3): when the last paragraph is no trailer block, `--signoff` adds a new block at the end, also when an earlier paragraph holds the same sign-off. `%(trailers)` prints only the new one.
+  - OBSERVATION R6: with `commit.template` = `tpl/rel.txt`, an editor commit from a subfolder loads the file at the top of the worktree. The unchanged text gives exit 1, and HEAD stays. A missing template gives exit 128.
+  - OBSERVATION R12: `--squash=<oid> --file=- --signoff --author=…` with input `extra` gives `squash! <subject>`, a blank line, `extra`, a blank line, and the sign-off.
 
 ### Contract gaps found during implementation
 
@@ -159,3 +164,6 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
   - M1: Commit and push never sends `push: true`, so the FR-031 refusal never runs. This is the open T036 gap, not a regression. plan.md Constitution Check I now says "Not verified (v0.1.8)".
   - Checked with no defect: the fixup check uses the `--is-ancestor` exit status. `optionCheck` runs only with sign-off or author, and a failed read gives unknown. The `STARTED_STATES` comment names a contract gap and a recorded choice.
   - Still not read: `contracts/operations.md`, the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. T045 stays open (Target: 0.1.9).
+- 2026-12-25, formal review of the 020 code on 9019e8c3 (T045), the test bodies and the T010 records included. Verdict: pass, nothing blocks the release.
+  - Fixed in ea32a0f6: an untouched template could be committed after a restart. A template could replace a stored draft. The template note showed during Amend.
+  - Fixed in c4db4593: the Replace question and the Earlier messages list stayed open after a worktree switch.

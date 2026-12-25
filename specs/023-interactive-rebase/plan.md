@@ -32,7 +32,7 @@ Add the History commit menu item "Rebase current branch (<branch>) interactively
 
 **Performance Goals**: B1 to B4 ("Budgets"). The user approved them on 2026-12-11, before any measurement (constitution VII).
 
-**Constraints**: no heuristics; argument arrays; bounded output and files; Cancel; re-read after an interrupted step; selected Git only; no configuration write; no `-c` override; no hook bypass; no user or repository text in an editor value.
+**Constraints**: no heuristics; argument arrays; bounded output and files; Cancel; re-read after an interrupted step; selected Git only; no configuration write; no `-c` override except the two of FR-030; no hook bypass; no user or repository text in an editor value.
 
 **Scale/Scope**: range bound 1,000 commits; 1 new read; 1 new workbench action; changes to the 003 Continue and Skip reviews, the 001 status read, and the staging refusal; 1 editor panel and band texts.
 
@@ -46,7 +46,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 
 | Principle | How the design meets it | Status |
 |---|---|---|
-| I. Preserve user data | The editor states the full effect before Start (FR-022): rewritten, dropped, folded, reworded, and edit-stop counts, the published count, and the branches that keep old commits. Start is the history-rewrite confirmation, as 004 FR-026. Published commits need the extra check box (FR-020). A dirty tree refuses, so no autostash runs (FR-023). The program writes nothing on a stale state, and Git then changes nothing (research R3, D6). Abort keeps the 003 confirmation. Cancel never reports rollback; fresh reads report the state (FR-037, FR-046). The result states that the reflog keeps the old commits. No configuration write, no `-c`, no hook bypass. | Pass |
+| I. Preserve user data | The editor states the full effect before Start (FR-022): rewritten, dropped, folded, reworded, and edit-stop counts, the published count, and the branches that keep old commits. Start is the history-rewrite confirmation, as 004 FR-026. Published commits need the extra check box (FR-020). A dirty tree refuses, so no autostash runs (FR-023). The program writes nothing on a stale state, and Git then changes nothing (research R3, D6). Abort keeps the 003 confirmation. Cancel never reports rollback; fresh reads report the state (FR-037, FR-046). The result states that the reflog keeps the old commits. No configuration write, no `-c` except the two of FR-030, no hook bypass. | Pass |
 | II. TypeScript/Bun | All decisions live in the service and the renderer. The program is a contract text of POSIX `sh` built-ins that Git's own `sh` runs, so no new native binary exists. Rust gains one environment policy, one wrapper mode, two `wslFiles` modes, and a path check (D13). | Pass |
 | III. Validated boundaries | One new read and one new workbench action with zod schemas. The renderer sends commit IDs, actions, messages, booleans, and the range digest. The service validates the rows against a fresh range read. Paths come from `rev-parse --path-format=absolute --git-path`. The editor values are constants; only the plan path varies, and the shell checks it. Every read and every plan file is bounded. | Pass |
 | IV. Real Git verification | Oracle tests compare each result with Git's own `git rebase -i` and a test editor (D15). Assertions read refs, commit objects, `ls-files -z --stage`, working-file SHA-256, and the rebase state files. Race fixtures use a seam between the run re-check and Git's start. | Pass |
@@ -175,7 +175,7 @@ Order and process count, all under the `reads` gate with `--no-lazy-fetch --no-o
 
 ### D7 Argv (FR-030)
 
-- `git --no-lazy-fetch -C <root> rebase --interactive --no-autosquash --no-update-refs (--rebase-merges | --no-rebase-merges) --no-autostash --empty=stop --end-of-options <base ID>` (research R13).
+- `git --no-lazy-fetch -c rebase.instructionFormat= -c i18n.logOutputEncoding=UTF-8 -C <root> rebase --interactive --no-autosquash --no-update-refs (--rebase-merges | --no-rebase-merges) --no-autostash --empty=stop --end-of-options <base ID>` (research R13).
 - Policy `rebase` (D13). Cancel kills the process tree (001). The output tail of both streams is kept with the 001 diagnostic bound (`DIAGNOSTIC_RETAINED_BYTES_PER_STREAM`, `limits.ts:55`) as plain text.
 
 ### D8 Outcome and stop facts (FR-037, FR-040 to FR-047)

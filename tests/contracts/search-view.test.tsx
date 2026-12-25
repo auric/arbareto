@@ -349,6 +349,24 @@ describe("026 search view: refusals and unavailable states (plan.md D8 state 6)"
     expect(d.searches()[0]!.payload).toMatchObject({ mode: "fixed" });
   });
 
+  // Control: map `unknown` to `fail` in `probe()`, and this case turns red.
+  test("a regex probe run that did not complete keeps the regex toggle available, and the next open probes again", async () => {
+    const m = await mount(COMMIT, COMMIT, succeeded({ ...PROBE_PASS, regex: "unknown" }));
+    const probes = () => m.d.calls.filter((c) => "probeOnly" in c.payload);
+    const regex = button(m.host, "Regular expression");
+    expect(regex.getAttribute("aria-disabled") === "true" || regex.hasAttribute("disabled")).toBe(false);
+    expect(text(m.host)).not.toContain("This Git cannot search with regular expressions.");
+    await click(regex);
+    const call = await done(m, failed("GIT_FAILED"));
+    expect(call.payload).toMatchObject({ mode: "regex" });
+    expect(status(m.host)).toBe("Git cannot run this search. (GIT_FAILED)");
+    await act(async () => m.search.open(COMMIT));
+    expect(probes()).toHaveLength(2);
+    await act(async () => probes()[1]!.resolve(succeeded(PROBE_PASS)));
+    await act(async () => m.search.open(COMMIT));
+    expect(probes()).toHaveLength(2);
+  });
+
   test("a matching refusal of the probe shows Matching unavailable and blocks the search", async () => {
     const m = await mount(COMMIT, COMMIT, failed("SEARCH_UNSUPPORTED", { reason: "matching" }));
     expect(status(m.host)).toBe("This Git cannot search text with the required case rules. Search is not available.");

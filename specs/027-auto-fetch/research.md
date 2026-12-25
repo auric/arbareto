@@ -117,6 +117,7 @@ Each entry gives the decision, the authoritative source, and the probes that sti
 - Verdict: ship (already shipped). 027 counts: must-fix 0, should-fix 0, nit 0, suspicions 1 (T067). No heuristic found.
 - Checked with no defect: a background take creates the event before the mutex and drops it when the take fails. One thread owns all mutexes, and a full wait set gives BUSY, never a lost wait. A service exit during a yield wait fails the waiting take. The WSL wrapper sets `GIT_TERMINAL_PROMPT=0` in every mode, and `background` adds `GCM_INTERACTIVE=never` and `SSH_ASKPASS_REQUIRE=never`. So no Windows GCM window opens from a WSL background fetch.
 - Report in local scratch review-0118/followup-D.md.
+- 2026-12-25, formal review of the 027 code on 9019e8c3 (T003, T050), `network.rs` and the `started` frame included. Verdict: pass, nothing blocks the release.
 
 ## R12 T046 Windows contrast theme in a Sandbox run (2026-12-21)
 

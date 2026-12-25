@@ -919,6 +919,7 @@ describe("contract Δ6 private requests", () => {
       mergeTools: names({ tool: "fixture", scope: "global" }, 0),
       signing: names({ key: "gpg.program", scope: "local" }, 0),
       other: names({ key: "core.sshcommand", scope: "local" }, 1),
+      connection: names({ key: "http.proxy", scope: "local" }, 1),
     };
     const v2 = { type: "confirm", callId: id(), worktreeRoot: REPO, adminDirectory: GIT_DIR, commonDirectory: GIT_DIR, gitSelectedPath: GIT_PATH, policyVersion: 2, action: "commit", details };
     // T057 puts the version 2 frame in `TrustRequest` (contract Δ6).

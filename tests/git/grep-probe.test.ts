@@ -150,10 +150,12 @@ describe("WSL grep probe script (contract Δ3)", () => {
   });
 
   // Contract Δ3: the fixed search does not use `-P`, so a crash of the regex run leaves it available.
-  test("a killed regex run gives regex fail for this request only, and the next request probes again", async () => {
-    const { calls, files } = stub((i) => (i === 2 ? { stdout: Buffer.alloc(0), exitCode: 139 } : {}));
-    expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "fail" } });
+  test("a killed regex run gives regex unknown, a regex search then gives GIT_FAILED, and the next request probes again", async () => {
+    const { calls, files } = stub((i) => (i === 2 || i === 5 ? { stdout: Buffer.alloc(0), exitCode: 139 } : {}));
+    expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "unknown" } });
+    const regex = { scope: { kind: "commit", viewId: crypto.randomUUID(), oid: "1".repeat(40) }, text: "x", mode: "regex", matchCase: false, includeUntracked: false } as const;
+    expect(await files.search(target(), regex)).toEqual({ result: "failed", code: "GIT_FAILED" });
     expect(await files.probeOnly(target())).toMatchObject({ result: "succeeded", value: { fixed: "pass", regex: "pass" } });
-    expect(calls.length).toBe(2 * GREP_PROBE_RUNS.length);
+    expect(calls.length).toBe(3 * GREP_PROBE_RUNS.length);
   });
 });

@@ -16,6 +16,7 @@ printOrigin("../../src/git-service/sync.ts", import.meta.dir);
 // Contract Δ3 and plan.md D3 to D7: the argv vectors of `sync-commands.ts` (T014).
 
 const L = "--no-lazy-fetch";
+const TODO = ["-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8"];
 const R = [L, "--no-optional-locks"];
 const HEAD = "1".repeat(40);
 const T = "2".repeat(40);
@@ -104,8 +105,8 @@ const WRITES: [string, string[], string[]][] = [
     [L, "merge", "--no-edit", "--no-autostash", "--no-ff", "--no-log", "-m", "Merge remote-tracking branch 'origin/main'\n", "refs/remotes/origin/main"],
   ],
   ["Mark resolved blob", sync.hashWriteArgs("dir/-a b.txt"), [L, "hash-object", "-w", "--", "dir/-a b.txt"]],
-  ["rebase", sync.rebaseArgs("refs/remotes/origin/main", false), [L, "rebase", "--no-autostash", "--fork-point", "refs/remotes/origin/main"]],
-  ["rebase --rebase-merges", sync.rebaseArgs("refs/remotes/origin/main", true), [L, "rebase", "--no-autostash", "--fork-point", "--rebase-merges", "refs/remotes/origin/main"]],
+  ["rebase", sync.rebaseArgs("refs/remotes/origin/main", false), [L, ...TODO, "rebase", "--no-autostash", "--fork-point", "refs/remotes/origin/main"]],
+  ["rebase --rebase-merges", sync.rebaseArgs("refs/remotes/origin/main", true), [L, ...TODO, "rebase", "--no-autostash", "--fork-point", "--rebase-merges", "refs/remotes/origin/main"]],
   ["abort a merge", sync.abortArgs("merging"), [L, "-c", "submodule.recurse=false", "merge", "--abort"]],
   ["abort a rebase", sync.abortArgs("rebasing"), [L, "rebase", "--abort"]],
   ["continue a merge", sync.continueArgs("merging"), [L, "commit", "--quiet"]],

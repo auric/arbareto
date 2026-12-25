@@ -283,7 +283,7 @@ export function createSyncer(o: SyncerOptions) {
         if (state === "running" || state === "cancel-requested") registry.progress(operationId, phase, { ...counters, ...(percent === undefined ? {} : { percent }) });
       };
       report();
-      const stderr = stepStderr((next) => {
+      const stderr = stepStderr(w.repositoryId, (next) => {
         if (next === percent) return;
         percent = next;
         report();

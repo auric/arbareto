@@ -354,6 +354,9 @@ fn start(app: &mut App, root: Option<&Path>) -> Result<(), Box<dyn std::error::E
             }
             Err(error) => eprintln!("window scale factor: {error}"),
         }
+        if let Err(error) = webview::forget_typed_text(&webview.controller()) {
+            eprintln!("WebView2 typed text: {error}");
+        }
         if let Err(error) = webview::attach(&webview.controller(), on_process_failed) {
             eprintln!("WebView2 handlers: {error}");
         }
@@ -385,6 +388,7 @@ fn main_window(
         .title(service::window_title(None))
         .visible(false)
         .zoom_hotkeys_enabled(false)
+        .general_autofill_enabled(false)
         .min_inner_size(minimum_width.into(), minimum_height.into());
     // ponytail: the primary monitor only; a per-monitor lookup follows when a task stores window bounds.
     if let Some(bounds) = work_area(app).and_then(|area| settings::clamp(stored, area).ok()) {

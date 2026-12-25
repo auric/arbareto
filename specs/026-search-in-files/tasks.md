@@ -109,6 +109,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [x] T009 Implement `src/git-service/grep-parser.ts`. Depends on T008.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T008 vectors pass; ORIGIN in the feature worktree. Control c4 (split the name at the last colon) red.
 - [x] T013 Implement `src/contracts/grep-probe.ts` and the probe run in `src/git-service/file-search.ts`, on the `matching-probe.ts` pattern. Depends on T012, T010.
+  - Fixed 2026-12-25 (final review): a regex probe run that did not complete gives `regex: "unknown"` (FR-009). Tests: `grep-probe.test.ts`, `search-view.test.tsx`.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T010 and T012 tests pass; ORIGIN in the feature worktree. The task names no control.
 - [x] T016 Implement `grepArgs` in `src/git-service/commands.ts`. Depends on T015, T010.
   - Open 2026-12-11: its test task T015 is open. No queued test asserts `LC_ALL=C.UTF-8` for the search process (T015 names it as a `tests/git/grep-args.test.ts` case).
@@ -209,6 +210,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Open 2026-12-11: waits for T029. No test exists.
   - Done (2026-12-15): `tests/contracts/search-targets.test.tsx` (10 cases) and `tests/git/search-targets.test.ts` (1 case). Before T032 and T033, 9 of the 10 DOM cases fail. The working-file read case and the git case pass, because T022 and the service reads exist. The working-file pane and the changed-line notice keep their cases in `tests/contracts/search-view.test.tsx`.
 - [x] T032 Implement the commit targets (plan.md D5) in `SearchView.tsx`, `CommitChanges.tsx`, and `BlameView` (scroll to `line`). Depends on T031.
+  - Fixed 2026-12-25 (final review): a commit match ends a comparison and the stash details, and opens again after D (FR-021). D goes to the line (FR-024). Blame does not open after the user leaves the search (FR-022). Tests: `search-targets.test.tsx`, `stash-ui.test.tsx`, `diff-line-keep.test.tsx`.
   - Open 2026-12-11: waits for T031.
   - Done (2026-12-15): a selected commit match opens the File tree with a `reveal` and marks the line. B blames the revealed tree entry at the line, and Back focuses the match. D selects the file in Changed files and anchors the hunk whose `+start,count` range holds the line. The row menu has Show diff, Blame, Copy path, and Copy line. The D7 reasons show in the menu and in the status bar. A commit outside the shown History list opens no target and shows no reason (no D7 text exists).
 - [x] T033 Implement the working-tree targets (plan.md D5). Depends on T031, T022.
@@ -269,10 +271,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 
 ## Phase 9: WP8 — review, qualification runs, converge, and analyze
 
-- [ ] T041 Independent review: dispatch `reviewer` on the WP1 to WP7 diff. It runs `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Explicit scrutiny: the argv against repository configuration, the record parser, the outcome table, the trust gate, and that no outcome rests on message text. Record the findings in research.md.
+- [x] T041 Independent review: dispatch `reviewer` on the WP1 to WP7 diff. It runs `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Explicit scrutiny: the argv against repository configuration, the record parser, the outcome table, the trust gate, and that no outcome rests on message text. Record the findings in research.md.
   - Open 2026-12-11: needs the `reviewer` run.
   - Status (2026-12-20): the post-release review 2026-12-20 read the 026 code of v0.1.7..v0.1.8 with the explicit scrutiny of this task (research.md R9). It did not read the regenerated schemas in `src/contracts/schemas/` and the 001 session log path for `stderrText`. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T047 and T048.
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) traced the 001 session log path: no search text and no `stderrText` reaches it (research.md R10). Still not read: the regenerated schemas in `src/contracts/schemas/`. The task stays open. Target: 0.1.9.
+  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes. research.md R10 holds the record. ad8b65a8 fixes its four faults.
 - [ ] T042 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, and run `bun run test:windows` for the T035 and T039 files and the 005, 013, and 014 packaged tests. Each run prints `ORIGIN` with the SHA-256. Depends on T041.
   - Open 2026-12-11: needs packaged runs.
 - [ ] T043 WSL run: the T040 file and the 002, 005, and 014 WSL suites, alone on the host. Record the results in research.md. Depends on T041. Agent: scout.

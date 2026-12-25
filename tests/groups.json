@@ -81,6 +81,7 @@
     "tests/wsl/submodules.test.ts": "asserts the stall event within 20,000 ms of a step start",
     "tests/wsl/sync-wsl.test.ts": "runs Git fact cases inside the distro",
     "tests/wsl/tags-branches-wsl.test.ts": "WSL tags and branches in the distro",
+    "tests/wsl/tools-wsl.test.ts": "WSL command log, terminal, and pull request in the distro",
     "tests/wsl/workbench-wsl-branches.test.ts": "runs Git fact cases inside the distro",
     "tests/wsl/workbench-wsl-facts.test.ts": "runs Git fact cases inside the distro",
     "tests/wsl/workbench-wsl-settings.test.ts": "runs Git fact cases inside the distro",
@@ -89,6 +90,7 @@
   "parallel": [
     "tests/contracts/pull-request-menu.test.tsx",
     "tests/contracts/pull-request-vectors.test.ts",
+    "tests/git/program-keys.test.ts",
     "tests/git/pull-request.test.ts",
     "tests/contracts/history-multiselect.test.tsx",
     "tests/contracts/history-kept-rows.test.tsx",

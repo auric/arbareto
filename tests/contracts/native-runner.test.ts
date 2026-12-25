@@ -58,7 +58,7 @@ const RECORD: TrustRecord = {
   approvedAt: "2026-10-02T08:00:00Z",
 };
 const NO_NAMES = { names: [], more: 0 };
-const DETAILS = { hooks: NO_NAMES, filters: { names: [{ driver: "lfs", scope: "local" as const }], more: 0 }, monitors: NO_NAMES, mergeDrivers: NO_NAMES, mergeTools: NO_NAMES, signing: NO_NAMES, other: NO_NAMES };
+const DETAILS = { hooks: NO_NAMES, filters: { names: [{ driver: "lfs", scope: "local" as const }], more: 0 }, monitors: NO_NAMES, mergeDrivers: NO_NAMES, mergeTools: NO_NAMES, signing: NO_NAMES, other: NO_NAMES, connection: NO_NAMES };
 
 // The shell end of the private channel. It sends contract §6 replies and never invents Git output beyond the bytes a test sets.
 function createChannelDouble() {

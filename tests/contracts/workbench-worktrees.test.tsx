@@ -48,7 +48,7 @@ const APPROVED = { trustId: fixtureId(0x601), persistence: "stored", saveFailed:
 const CLASSES = { reads: false, commit: false, sync: false, workbench: true, mergetool: false };
 const NONE = { names: [], more: 0 };
 // Contract §3 `readTrust`, data-model §10.
-const trustReport = (state: string) => ({ generation: 1, state, persistence: "stored", ...(state === "approved" ? { trustId: fixtureId(0x601) } : {}), approvalRequired: CLASSES, entries: [], hooks: [], programs: { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE } });
+const trustReport = (state: string) => ({ generation: 1, state, persistence: "stored", ...(state === "approved" ? { trustId: fixtureId(0x601) } : {}), approvalRequired: CLASSES, entries: [], hooks: [], programs: { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE, connection: NONE } });
 const worktreeRun = (action: string) => succeeded({ action, head: { state: "branch", target: "refs/heads/signup", oid: oid(1) }, refs: [] });
 
 function worktreeWorld(entries: Entry[] = ALL, review: (payload: Record<string, unknown>) => unknown = () => reviewed("worktree-remove", removePlan()), fields: Partial<World> = {}): World {
@@ -866,7 +866,7 @@ describe("the ask of the worktree actions (FR-069, plan D12 \"Ask\", O-20)", () 
     await click(menuItem("Remove worktree…")!);
     await until(() => text(dialog()!).includes("Trust the repository first"));
     expect(approvals(double)).toEqual([[{ repositoryId: fixtureId(1) }, { action: "worktree" }]]);
-    expect(text(dialog()!)).toContain("This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.");
+    expect(text(dialog()!)).toContain("This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.");
     expect(text(dialog()!)).not.toContain("To trust the worktree");
   });
 
@@ -1024,7 +1024,7 @@ describe("Add worktree (FR-052, FR-053)", () => {
     await addRefusal(refused("WORKBENCH_UNAVAILABLE", { reason: "several-tracking-remotes", remotes: ["origin", "team"] }), "The refspecs of origin, team map this branch, so Git cannot set up tracking.");
     expect(text(addPanel()!)).not.toContain("Check out the commit only.");
   });
-  test("a trust refusal points to the trust chip", () => addRefusal(refused("TRUST_REQUIRED"), "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar."));
+  test("a trust refusal points to the trust chip", () => addRefusal(refused("TRUST_REQUIRED"), "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar."));
 
   // T094 (spec FR-052, plan D14 and D15, contract Δ3 `chooseWorktreeFolder`).
   const browse = (panel: HTMLElement) => [...panel.querySelectorAll("button")].find((b) => text(b) === "Browse…") ?? null;

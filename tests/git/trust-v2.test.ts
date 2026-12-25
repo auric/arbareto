@@ -28,7 +28,7 @@ const V2_FIELDS = ["adminDirectory", "approvedAt", "commonDirectory", "commonIde
 // Contract Δ6: the version 2 `confirm` frame. `callsBefore` is the double's record field.
 const FRAME_FIELDS = ["action", "adminDirectory", "callsBefore", "commonDirectory", "details", "gitSelectedPath", "policyVersion", "type", "worktreeRoot"];
 const NONE = { names: [], more: 0 };
-const NO_PROGRAMS = { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE };
+const NO_PROGRAMS = { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE, connection: NONE };
 
 type Frame = Record<string, unknown> & { callsBefore: number; details: Record<string, { names: Record<string, unknown>[]; more: number }> };
 type Programs = Record<string, { names: Record<string, unknown>[]; more: number }>;

@@ -41,7 +41,7 @@ async function rawKeys(ctx: ObserveContext, name: string): Promise<Fact<{ remote
   const read = await readOut(ctx, configListArgs(), TRUST_INPUT_BYTES);
   if ("limited" in read) return { code: "OUTPUT_LIMIT" };
   if (!("value" in read)) return read;
-  const entries = parseConfigListing(read.value, false);
+  const entries = parseConfigListing(read.value, false, ctx.workspace.repositoryId);
   if (entries === null) return { code: "MALFORMED_GIT_OUTPUT" };
   return { value: { remote: valuesOf(entries, `branch.${name}.remote`), merge: valuesOf(entries, `branch.${name}.merge`) } };
 }

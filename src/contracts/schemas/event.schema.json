@@ -56,6 +56,7 @@
         "ssh-program",
         "putty",
         "git-proxy",
+        "connection",
         "offline",
         "cost-unknown",
         "metered",
@@ -119,7 +120,8 @@
               "scheme",
               "ssh-program",
               "putty",
-              "git-proxy"
+              "git-proxy",
+              "connection"
             ]
           },
           "value": {

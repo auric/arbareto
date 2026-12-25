@@ -242,7 +242,7 @@ export async function localSectionKeys(ctx: ObserveContext, keep: (e: ConfigEntr
   const read = await readOut(ctx, localConfigArgs(), TRUST_INPUT_BYTES);
   if ("limited" in read) return { code: "OUTPUT_LIMIT" };
   if (!("value" in read)) return read;
-  const entries = parseConfigListing(read.value, false);
+  const entries = parseConfigListing(read.value, false, ctx.workspace.repositoryId);
   return entries === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: entries.filter(keep).length };
 }
 

@@ -527,6 +527,17 @@ fn shown(text: &str) -> String {
     }
 }
 
+/// A repository chooses the length of a name. One long name must not push the other lines out of the dialog.
+const NAME_CHARACTERS: usize = 120;
+fn shown_name(text: &str) -> String {
+    let mut name = shown(text);
+    if let Some((end, _)) = name.char_indices().nth(NAME_CHARACTERS) {
+        name.truncate(end);
+        name.push('…');
+    }
+    name
+}
+
 /// The contract §7 configuration scope names.
 fn scope_text(scope: &str) -> &'static str {
     match scope {
@@ -540,8 +551,11 @@ fn scope_text(scope: &str) -> &'static str {
     }
 }
 
+/// The `details` kind of the settings that start no program.
+const CONNECTION: &str = "connection";
+
 /// The contract Δ6 `details` kinds in their dialog order, with the singular and the plural label.
-const DETAIL_KINDS: [(&str, &str, &str); 7] = [
+const DETAIL_KINDS: [(&str, &str, &str); 8] = [
     ("hooks", "Hook", "Hooks"),
     ("filters", "File filter", "File filters"),
     ("monitors", "File system monitor", "File system monitors"),
@@ -549,6 +563,7 @@ const DETAIL_KINDS: [(&str, &str, &str); 7] = [
     ("mergeTools", "Merge tool", "Merge tools"),
     ("signing", "Signing program", "Signing programs"),
     ("other", "Other program", "Other programs"),
+    (CONNECTION, "Connection setting", "Connection settings"),
 ];
 
 /// Plan D14: an `unlisted` hooks item names a folder that the listing cannot read.
@@ -570,7 +585,7 @@ fn detail_item(item: &Value) -> (String, String) {
     let name = ["event", "driver", "tool", "key"]
         .iter()
         .find_map(|field| item[*field].as_str())
-        .map_or_else(|| "core.fsmonitor".to_string(), shown);
+        .map_or_else(|| "core.fsmonitor".to_string(), shown_name);
     let group = match item["folder"].as_str() {
         Some(folder) => format!("folder {}", shown(folder)),
         None => scope_text(item["scope"].as_str().unwrap_or_default()).to_string(),
@@ -614,8 +629,20 @@ fn detail_line(kind: &Value, one: &str, many: &str) -> Option<String> {
 /// The trust task dialog of feature 004 plan.md D14: Trust and Not now, the default.
 /// The details name only folders, names, and scopes, never a configuration value or a fingerprint (spec FR-070).
 pub fn trust_confirmation(request: &Confirm) -> Confirmation {
-    let action =
-        action_sentence(&request.action).map_or(String::new(), |sentence| format!(" {sentence}"));
+    let named = |connection: bool| {
+        DETAIL_KINDS.iter().any(|(key, one, many)| {
+            (*key == CONNECTION) == connection
+                && detail_line(&request.details[*key], one, many).is_some()
+        })
+    };
+    let (own, verb) = match (named(false), named(true)) {
+        (_, false) => ("programs", "Git runs"),
+        (false, true) => ("connection settings", "Git uses"),
+        (true, true) => ("programs and connection settings", "Git uses"),
+    };
+    let action = action_sentence(&request.action).map_or(String::new(), |sentence| {
+        format!(" {}", sentence.replace("Git runs", verb))
+    });
     let mut details = vec![format!(
         "Folder: {}",
         shown(&request.worktree_root.to_string_lossy())
@@ -628,7 +655,7 @@ pub fn trust_confirmation(request: &Confirm) -> Confirmation {
     details.push(TRUST_REMEMBERS.to_string());
     Confirmation {
         instruction: Some(TRUST_INSTRUCTION.to_string()),
-        text: format!("This repository has its own programs.{action}\n\n{TRUST_ADVICE}"),
+        text: format!("This repository has its own {own}.{action}\n\n{TRUST_ADVICE}"),
         details: Some(details.join("\n")),
         buttons: vec![
             Button {
@@ -1409,7 +1436,7 @@ pub(crate) mod tests {
     /// The contract Δ6 `details` with no name in any kind.
     fn no_details() -> Value {
         let none = json!({ "names": [], "more": 0 });
-        json!({ "hooks": none, "filters": none, "monitors": none, "mergeDrivers": none, "mergeTools": none, "signing": none, "other": none })
+        json!({ "hooks": none, "filters": none, "monitors": none, "mergeDrivers": none, "mergeTools": none, "signing": none, "other": none, "connection": none })
     }
 
     fn trust_request(worktree: &str, action: &str, details: Value) -> Confirm {
@@ -1962,6 +1989,48 @@ pub(crate) mod tests {
                 "Arbareto remembers your choice for this folder.",
             ]
         );
+    }
+
+    #[test]
+    fn the_trust_dialog_cuts_a_long_name() {
+        let line = |key: String| {
+            let mut details = no_details();
+            details["connection"] =
+                json!({ "names": [{ "key": key, "scope": "local" }], "more": 0 });
+            trust_confirmation(&trust_request("C:\\repo", "fetch", details))
+                .details
+                .expect("details")
+        };
+        // `é` has two bytes, so the cut must fall between characters.
+        let whole = "é".repeat(NAME_CHARACTERS);
+        assert!(line(whole.clone()).contains(&format!(": {whole} (repository settings)\n")));
+        assert!(
+            line(format!("{whole}é.proxy"))
+                .contains(&format!(": {whole}… (repository settings)\n"))
+        );
+    }
+
+    #[test]
+    fn the_trust_dialog_names_connection_settings_that_start_no_program() {
+        let mut details = no_details();
+        details["connection"] =
+            json!({ "names": [{ "key": "http.proxy", "scope": "local" }], "more": 0 });
+        let alone = trust_confirmation(&trust_request("C:\\repo", "fetch", details.clone()));
+        assert!(alone.text.starts_with(
+            "This repository has its own connection settings. Git uses them when you fetch.\n\n"
+        ));
+        assert_eq!(
+            alone.details.as_deref(),
+            Some(
+                "Folder: C:\\repo\nConnection setting: http.proxy (repository settings)\nArbareto remembers your choice for this folder."
+            )
+        );
+        details["other"] =
+            json!({ "names": [{ "key": "core.sshcommand", "scope": "local" }], "more": 0 });
+        let both = trust_confirmation(&trust_request("C:\\repo", "push", details));
+        assert!(both.text.starts_with(
+            "This repository has its own programs and connection settings. Git uses them when you push.\n\n"
+        ));
     }
 
     #[test]

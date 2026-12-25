@@ -49,9 +49,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T006, T007, T008, T009, T010, T023, T
 - [ ] T001 Check that `.specify/feature.json` selects `specs/018-tools-integration` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, bounds, and texts. Fix differences in these files only.
   - Open 2026-12-11: no queue test covers this document check.
   - Status 2026-12-20: the post-release analyze (local scratch analyze-0118/018-tools-integration.md) checked the documents and found record defects only. The 2026-12-20 record batch fixed them. Not ticked: no task-run record names this check. Target: 0.1.9 (orchestrator default 2026-12-20).
-- [ ] T002 Add the new test files of this feature to `tests/groups.json`: `tests/git/command-log.test.ts`, `tests/git/pull-request.test.ts`, `tests/git/git-settings-proxy.test.ts`, `tests/git/update-check.test.ts`, `tests/contracts/tools-contracts.test.ts`, `tests/contracts/pull-request-vectors.test.ts`, the DOM tests of Phases 4 to 9, `tests/windows/tools-packaged.test.ts`, and `tests/wsl/tools-wsl.test.ts`.
+- [x] T002 Add the new test files of this feature to `tests/groups.json`: `tests/git/command-log.test.ts`, `tests/git/pull-request.test.ts`, `tests/git/git-settings-proxy.test.ts`, `tests/git/update-check.test.ts`, `tests/contracts/tools-contracts.test.ts`, `tests/contracts/pull-request-vectors.test.ts`, the DOM tests of Phases 4 to 9, `tests/windows/tools-packaged.test.ts`, and `tests/wsl/tools-wsl.test.ts`.
   - Open 2026-12-11: `tests/groups.json` lists only the files that exist. The pull-request, DOM, packaged, and WSL test files do not exist.
   - Status 2026-12-24: only `tests/windows/tools-packaged.test.ts` and `tests/wsl/tools-wsl.test.ts` do not exist. Update: the first file exists now (22f79e0d).
+  - Done 2026-12-25: each named file exists. `tests/groups.json` lists each `tests/git`, `tests/contracts`, and `tests/wsl` file. It covers only these three folders, so `tests/windows` files need no entry.
 - [x] T003 Add the dated notes of plan.md D10: `specs/003-remote-sync/spec.md` FR-041, `specs/004-workbench-ux/spec.md` FR-060, `specs/007-first-release/spec.md` FR-005, and `specs/001-desktop-qualification/contracts/operations.md` §7. Remove no earlier text.
   - Open 2026-12-11: the notes in the earlier specs are not written.
   - Status 2026-12-20: the 0.1.8 parts (004 spec.md FR-060, 001 contracts/operations.md §7) are still not written. They go into specs outside 018, so the 2026-12-20 record batch did not write them. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -128,6 +129,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Evidence 2026-12-15: `tests/contracts/command-log-panel.test.tsx` has 24 cases for each item above and for T1 and T2. `bun test --isolate` of this file and `tools-contracts.test.ts`: 81 pass, 0 fail. The ORIGIN lines name the worktree under test.
   - Note 2026-12-11 (main session): `tests/contracts/command-log-panel.test.tsx` now exists and is in the `parallel` group of `tests/groups.json`. The group check needs each test file in one group.
   - Note 2026-12-11 (texts T1 and T2, approved 2026-12-12): add cases for a cut result (T2 with `{n}` from plan.md D4) and for a text above 8 MiB UTF-8 bytes (T1, no `saveTextFile` call). The bridge double then answers `cut`.
+  - Done 2026-12-25: New cases: a backslash run at the end of a quoted argument doubles, and a row that left the ring leaves the list. Controls: no doubling, and no `firstSequence` filter, turn them red.
 - [x] T022 [US1] Implement `src/frontend/tools/CommandLogPanel.tsx` and the View menu item with `components/docked-panel.tsx`. Depends on T005, T018, T020, T021.
   - Evidence 2026-12-15: `src/frontend/tools/CommandLogPanel.tsx` and the View menu item in `src/frontend/app/Workbench.tsx` exist. The T021 DOM tests passed. The T055 smoke suite passed on the local scratch app copy. T019 and T020 stay open.
   - Evidence 2026-12-15 (Clear focus): Clear moves the focus to the list before it disables (plan.md D4 note 2026-12-15). `command-log-panel` 25 pass, `tools-contracts` 57 pass, `portable-imports` 29 pass, and typecheck passed. The control turned the new DOM case red. The T055 packaged step waits for a trunk build.
@@ -298,9 +300,10 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 
 ## Phase 11: WSL (`Local: WSL`)
 
-- [ ] T059 [US1] [US2] [US5] `tests/wsl/tools-wsl.test.ts`: the command log records the Linux Git arguments, Open terminal starts `wsl.exe` with the distro and the Linux folder (injected start), and Create pull request gives the same URL as the Windows copy (SC-010). Depends on T018, T029, T042.
+- [x] T059 [US1] [US2] [US5] `tests/wsl/tools-wsl.test.ts`: the command log records the Linux Git arguments, Open terminal starts `wsl.exe` with the distro and the Linux folder (injected start), and Create pull request gives the same URL as the Windows copy (SC-010). Depends on T018, T029, T042.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: `tests/wsl/tools-wsl.test.ts` does not exist. The command log part of SC-010 is not verified in 0.1.8 (spec.md scope note 2026-12-20). Target: 0.1.9 (user decision 2026-12-20).
+  - Done 2026-12-25: `tools-wsl.test.ts` is green in `Ubuntu-26.04` with Git 2.55.0 (1 pass, 36963584). Three controls turn it red: Git, folder, and URL. T042 is still open for the probe of T010 on the minimum Git version.
 
 ## Phase 12: Close
 
@@ -309,10 +312,11 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 line 21 and README.md line 55 list the command log. The 0.1.9 part is open.
 - [ ] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
   - Open 2026-12-11: needs T060.
-- [ ] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
+- [x] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran on the 018 code (research.md R11; report in local scratch review-0118/018-027.md). It did not check the `update-check.ts` body beyond the early review, the test bodies, or the `DockedPanel` focus return. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read `src/git-service/update-check.ts`, `src/contracts/update-check.ts`, and `src/frontend/components/docked-panel.tsx` in full, with the `DockedPanel` focus return (research.md R11). Still not read for a tick: the test bodies. T062 stays open. Target: 0.1.9.
+  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, the test bodies included (research.md R11). 05da502b adds the missing tests of the command log (T021). The analyze run of T061 is still open.
 - [ ] T063 Run `/speckit-converge`. Depends on T062.
   - Open 2026-12-11: needs T062.
 - [x] T064 [US1] Nit from the post-release review (local scratch review-0118/018-027.md, nit 4, `web-design-guidelines`): `src/frontend/tools/CommandLogPanel.tsx:63-67` builds the HH:MM:SS Time column by hand, but the background fetch line uses `Intl` (`BackgroundFetchStatus.tsx:23`). Smallest fix: `new Intl.DateTimeFormat(undefined, { timeStyle: "medium" })`, if plan.md D3 allows a locale format; else record the reason to keep it. Target: 0.1.9 (orchestrator default 2026-12-20).

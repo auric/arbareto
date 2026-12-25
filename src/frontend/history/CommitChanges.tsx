@@ -257,7 +257,7 @@ export type CommitChangesProps = {
   diffTarget?: DiffTarget | null;
 };
 export type DiffTarget = { oid: string; pathBytes: string; line: number; onAbsent(complete: boolean): void; onUsed(): void };
-/** Feature 026 plan.md D5: the diff scrolls to the first hunk whose new-side range holds `line`. */
+/** Feature 026 spec FR-024: the diff scrolls to the new-side `line` when a hunk holds it. */
 export type DiffLine = { oid: string; pathBytes: string; line: number };
 /** Feature 013 data-model §1. The renderer sends listing IDs, never a path. `path` gives only the result texts. */
 export type FileTools = {
@@ -1445,11 +1445,12 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
       return null;
     }
   }, [patch]);
-  const [step, setStep] = useState<{ patch: string | null; index: number | null }>({ patch, index: null });
+  const [step, setStep] = useState<{ patch: string | null; index: number | null; line?: number }>({ patch, index: null });
   // Contract Δ2: the `words` form has hunks without a line patch.
   const words = result?.words;
   const stepKey = words === undefined ? patch : result!.patch;
   const at = step.patch === stepKey ? step.index : null;
+  const atLine = step.patch === stepKey ? (step.line ?? null) : null;
   const total = words !== undefined ? words.length : (hunks?.length ?? 0);
   // Feature 026 plan.md D5: the hunk header range `+start,count` holds the new-side line. Without such a hunk, the diff does not move.
   useEffect(() => {
@@ -1457,7 +1458,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     if (line === null || entry?.pathBytes !== line.pathBytes || ranges === undefined) return;
     onLineUsed?.();
     const index = ranges.findIndex(([start, count]) => line.line >= start && line.line < start + count);
-    if (index >= 0) setStep({ patch: stepKey, index });
+    if (index >= 0) setStep({ patch: stepKey, index, line: line.line });
   }, [line, entry, words, hunks]);
   const move = (direction: 1 | -1) => total > 0 && setStep({ patch: stepKey, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -1480,7 +1481,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks ?? [] });
   }
   useImperativeHandle(readingLine, () => blameAt);
-  const keeper = useLineKeeper(file === null ? null : `${file.changesId}:${file.fileId}`, () => (at === null ? null : words !== undefined ? wordChange(words[at]!) : patch === null ? null : firstChange(patchRows(patch).rows, at)));
+  const keeper = useLineKeeper(file === null ? null : `${file.changesId}:${file.fileId}`, () => (at === null ? null : atLine !== null ? { side: "additions", lineNumber: atLine } : words !== undefined ? wordChange(words[at]!) : patch === null ? null : firstChange(patchRows(patch).rows, at)));
   const loaded = file?.state === "loaded" ? file.result : null;
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
@@ -1574,10 +1575,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
             <Suspense fallback={<p className="p-2 text-muted-text">{READING_DIFF}</p>}>
               {lineActions === undefined ? (
-                <PatchView patch={patch} selected={null} anchor={anchor} keeper={keeper} />
+                <PatchView patch={patch} selected={null} anchor={anchor} line={atLine} keeper={keeper} />
               ) : (
                 // Plan D10: the stepped hunk is the selected hunk of R and S.
-                <PatchView patch={patch} selected={anchor} anchor={anchor} keeper={keeper} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
+                <PatchView patch={patch} selected={anchor} anchor={anchor} line={atLine} keeper={keeper} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
               )}
             </Suspense>
           </div>

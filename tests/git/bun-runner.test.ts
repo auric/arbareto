@@ -643,7 +643,7 @@ describeGit("bun runner", (git) => {
       gitSelectedPath: git,
       policyVersion: 2 as const,
       action: "commit" as const,
-      details: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none },
+      details: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none, connection: none },
     });
     const stored = await first.trust(confirm(repo));
     expect(stored).toMatchObject({ result: "approved", stored: true, record: { policyVersion: 2, worktreeRoot: repo, adminDirectory: commonDirectory, commonDirectory } });

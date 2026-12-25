@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync } from "node:fs";
 import { printOrigin } from "../origin";
-import { heldPlans, pruneInput, prunePlan } from "../../src/git-service/remotes-prune";
+import { heldPlans, pruneInput, prunePlan, releasePlans } from "../../src/git-service/remotes-prune";
 import { HOST_SCRIPT } from "./bun-runner";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
@@ -272,6 +272,27 @@ describeGit("prune apply (T017)", () => {
       const response = await service.response(service.send("runWorkbench", { workbenchToken: review.result!.workbenchToken, start: true }, { repositoryId: r.repositoryId }));
       expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "OPERATION_IN_PROGRESS" });
       expect(refs(f)).toBe(before);
+    });
+  }, TIMEOUT_MS);
+
+  // The service closes the first repository when the second one opens, so the plan of the other repository comes from `prunePlan`. Its refs exist here too.
+  // Control mutation: drop the `repositoryId` check of the `remote-prune` observation.
+  caseTest("T017", "a plan of another repository gives UNKNOWN_TARGET and deletes nothing, and the plan stays", SHELL, async () => {
+    const f = fixture("t017-other");
+    await withSync("t017-other", async (service) => {
+      const r = await register(service, f.repo);
+      await approve(service, r);
+      const other = crypto.randomUUID();
+      const before = refs(f);
+      const lines = ["b1", "b2"].map((b) => ({ flag: "-", oldObjectId: gitOut(f.h, f.repo, ["rev-parse", `refs/remotes/origin/${b}`]).trim(), ref: `refs/remotes/origin/${b}` }));
+      const plan = prunePlan({ repositoryId: other }, "origin", lines);
+      if (plan.state !== "ready") throw new Error(`plan ${plan.state}`);
+      try {
+        expect(await apply(service, r, plan.planId, 2)).toEqual({ state: "failed", code: "UNKNOWN_TARGET", result: { reason: "absent" } });
+        expect({ refs: refs(f), plans: heldPlans(other) }).toEqual({ refs: before, plans: 1 });
+      } finally {
+        releasePlans(other);
+      }
     });
   }, TIMEOUT_MS);
 

@@ -2241,7 +2241,7 @@ export const SyncSettingsResult = z.union([SyncSettings, PuttyRefused]).meta({ t
 
 // ---- Feature 027 event (contract Δ1, data-model §3 and §4) ----
 
-export const BACKGROUND_SKIP_REASONS = ["trust", "review", "helper", "remote-helper", "scheme", "ssh-program", "putty", "git-proxy"] as const;
+export const BACKGROUND_SKIP_REASONS = ["trust", "review", "helper", "remote-helper", "scheme", "ssh-program", "putty", "git-proxy", "connection"] as const;
 export const BACKGROUND_PAUSE_REASONS = ["offline", "cost-unknown", "metered", "hidden", "unsupported"] as const;
 // The public frame `{ "kind": "public", "event": … }`. The renderer keeps the latest one. `value` is the redacted helper of reason `helper`.
 export const ServiceEvent = z
@@ -3719,7 +3719,7 @@ export const SearchResult = z
   })
   .refine((r) => Array.isArray(r.groups) && r.groups.length === r.fileCount && r.groups.reduce((n, g) => n + (g?.matches?.length ?? 0), 0) === r.matchCount && (r.state?.kind === "noMatches") === (r.matchCount === 0))
   .meta({ title: "SearchResult" });
-export const GrepProbeResult = z.strictObject({ installationId: Identifier, fixed: z.enum(["pass", "fail"]), regex: z.enum(["pass", "fail"]) }).meta({ title: "GrepProbeResult" });
+export const GrepProbeResult = z.strictObject({ installationId: Identifier, fixed: z.enum(["pass", "fail"]), regex: z.enum(["pass", "fail", "unknown"]) }).meta({ title: "GrepProbeResult" });
 // A failed search: GIT_FAILED carries Git's stderr as plain text. A refusal carries its reason. `regex`: the grep probe regex case failed (data-model §5).
 const SearchFailed = z.strictObject({ stderrText: StderrText }).meta({ title: "SearchFailed" });
 const SearchRefused = z.strictObject({ reason: z.enum(["line-break", "nul", "quote-end", "length", ...SEARCH_UNSUPPORTED_REASONS, "regex"]) }).meta({ title: "SearchRefused" });

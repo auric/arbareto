@@ -1428,6 +1428,8 @@ wry `v0.57.0` has no `ProcessFailed` handler in `src/webview2/mod.rs`. It disabl
 
 The shell creates the main window hidden and attaches both handlers in one `with_webview` call. That call only queues its closure (tauri-runtime-wry lib.rs:1568-1572). So the closure itself shows the window after both handlers are attached. A hidden window receives no keyboard input, so no key reaches the page before the handlers exist. Tauri keeps `WindowBuilder::visible` for the tao window (tauri-runtime-wry lib.rs:1047-1048). webview2-com `0.39.1` supplies both handler types (callback.rs:162, :490; crate SHA-256 `3f89fca7a704cee10dcb3654c1dbb8941d1783132f1917358af75bec37a7d7e6`). The shell also sets `AreBrowserAcceleratorKeysEnabled` to false in that call; T157 records when it takes effect. No WebView2 run has checked this design (unverified).
 
+**Stored form text (added 2026-12-25).** wry `0.58.2` sets `IsGeneralAutofillEnabled` to true by default (lib.rs:893) before the first navigation (webview2/mod.rs:519, :641). It skips a missing `ICoreWebView2Settings4` with no error (mod.rs:700) and never sets `IsPasswordAutosaveEnabled`. Tauri `2.13.0` exposes only `general_autofill_enabled` (webview_window.rs:1362). The builder sets it to false. The `with_webview` closure sets both values again, so a missing interface gives a log entry. Both settings "take effect immediately after setting", and `IsPasswordAutosaveEnabled` is false by default (Microsoft Learn, `ICoreWebView2Settings4`). The kind `GeneralAutofill` is form data without passwords, with payment data. `PasswordAutosave` is the password data (`CoreWebView2BrowsingDataKinds`). Measured in tests/windows/typed-text-packaged.test.ts: without the change, `Web Data` keeps the text of the History filter, the Clone URL, a new remote URL, and `http.proxy` in the table `autofill_edge_field_values`. With the change, no profile file holds the text. The first start on a 0.1.8 profile empties that table and leaves no byte of the text in `Web Data` or its journal. The local storage stays.
+
 Sources: [wry settings](https://github.com/tauri-apps/wry/blob/wry-v0.57.0/src/webview2/mod.rs#L630-L660), [wry attributes](https://github.com/tauri-apps/wry/blob/wry-v0.57.0/src/lib.rs#L1750-L1890), [Tauri with_webview dispatch](https://github.com/tauri-apps/tauri/blob/447fa9f3f993fe77724189e355078b38ce20baea/crates/tauri-runtime-wry/src/lib.rs#L3907-L3947), [settings timing](https://learn.microsoft.com/microsoft-edge/webview2/reference/winrt/microsoft_web_webview2_core/corewebview2settings), [IsBrowserAcceleratorKeyEnabled](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2acceleratorkeypressedeventargs2), [AreBrowserAcceleratorKeysEnabled](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2settings3), [browser keys list](https://learn.microsoft.com/microsoft-edge/webview2/concepts/browser-features#additional-keyboard-shortcuts-information), [context menus](https://learn.microsoft.com/microsoft-edge/webview2/how-to/context-menus), [menu item names](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2contextmenuitem), [SDK 1.0.2210.55 release notes](https://learn.microsoft.com/microsoft-edge/webview2/release-notes/sdk/1-0-2210-55).
 
 The `ProcessFailed` kind decides the shell action (T142, T184). `BrowserProcessExited` closes the WebView, and the app must recreate it. `RenderProcessExited` puts an error page in the main frame, and `Reload` can recover it. `RenderProcessUnresponsive` repeats every few seconds, so the shell takes no automatic action. WebView2 recreates utility and GPU processes. Sandbox helper and PPAPI exits are not fatal. A frame-only renderer exit leaves the top-level document. So only the browser and main-frame renderer exits show a dialog. `UnknownProcessExited` has no documented effect, so it shows no dialog and is only logged. A browser-process exit raises `BrowserProcessExited` separately.
@@ -4012,3 +4014,101 @@ Vite writes asset URLs from `/`. Bun writes them relative to the page (`./`).
 **Closing decision** (main session, 2026-10-05): The four open checks above do not run. The Bun way already fails the R9 worker rule, so no switch follows. The packaged Vite build is already qualified through T008. Open this comparison again only when a Bun release bundles worker modules and the Tailwind plugin follows the locked Tailwind version. The R15 recommendation stays unchanged.
 
 Sources: the Bun documentation in `bun-types` `1.4.2` (`docs/bundler/html-static.mdx`, `docs/bundler/executables.mdx`), the `bun-plugin-tailwind` `0.1.2` file `index.mjs`, the `@tailwindcss/vite` `4.3.3` file `dist/index.mjs`, [bun-plugin-tailwind 0.1.2](https://registry.npmjs.org/bun-plugin-tailwind/0.1.2), [Tailwind Vite plugin 4.3.3](https://registry.npmjs.org/@tailwindcss/vite/4.3.3). The raw logs and scripts stayed in the session scratch directory. They were not kept.
+
+## R16. Configuration keys that start a program (2026-12-24)
+
+Sources: the installed git-config(1) of Git 2.56.0.windows.2 with its linked pages, and the git-config page for 2.55.0 on git-scm.com. Each program key of the 2.55 page is also in the 2.56 page. Git 2.56 adds no key that starts a program. "Listed" means that `programKey` in `src/git-service/trust.ts` returns the key. "Case" names a test in `tests/git/program-keys.test.ts` that runs the program with a real Git. "Probe" means a one-time run of Git 2.56.0.windows.2 with a canary program.
+
+The classes are the trust classes of contract §7: `reads`, `commit`, `sync`, `workbench`, `mergetool`, `difftool`, and `revision`.
+
+### Listed keys
+
+| Key | Git commands of Arbareto that reach it | Classes and notes |
+|---|---|---|
+| `filter.<driver>.clean`, `.smudge`, `.process` | `status`, `commit`, `checkout`, `merge`, `rebase`, `stash`, `cat-file --filters` | As before. |
+| `core.fsmonitor` | Each command that refreshes the index | As before. |
+| `core.hooksPath`, `hook.<name>.command` | `commit`, `merge`, `rebase`, `push`, `checkout` | The hook rules of contract §7. `hook.<name>.command` has no class of its own. |
+| `gc.recentObjectsHook` | `commit`, `fetch`, `merge`, and `rebase`: `git maintenance run --auto` with `maintenance.strategy=gc` | **New.** `commit`, `sync`, `workbench`. Git runs each value, so an empty last value hides nothing. Case. |
+| `core.sshCommand`, `core.askPass`, `credential.helper`, `credential.<url>.helper` | `fetch`, `push`, `ls-remote`, and submodule updates. Also each smudge run of the LFS filter, because it downloads files | `sync` as before. **New:** the classes of `filter.<driver>.smudge`. Cases with a branch switch. |
+| `remote.<name>.uploadpack`, `.receivepack` | `fetch`, `push` | `sync`. **Changed:** each value counts. Git uses the first value (`remote.c` `handle_config`), and the service read the last one. Cases. |
+| `alias.credential-<name>`, `alias.remote-<name>`, and both `.command` forms | `fetch`, `push`, when a user setting names a helper program that is not installed. `git.c` then takes the alias | **New.** The classes of `credential.helper`. Cases. |
+| `core.gitProxy`, `core.alternateRefsCommand`, `remote.<name>.vcs`, and a helper URL in `remote.<name>.url`, `.pushurl`, `url.<base>.insteadOf`, `.pushInsteadOf` | `fetch`, `push`, `ls-remote` | `sync`, as before. |
+| `merge.<driver>.driver` | `merge`, `rebase`, `cherry-pick`, `revert`, `stash` | `sync`, `workbench`, as before. `merge-tree` runs with a neutral driver value. |
+| `diff.<driver>.textconv` | Continue of a merge or a rebase with `commit.verbose` (`wt-status.c` `wt_longstatus_print_verbose`) | **New:** `sync`, `workbench`. Case. The diff and blame reads pass `--no-textconv`, and `git commit --file=-` does not run it (probe). |
+| `diff.external` | None. The diff reads pass `--no-ext-diff`, and Continue with `commit.verbose` does not run it (probe) | Listed with no class. |
+| `diff.<driver>.command`, `diff.tool`, `diff.guitool`, `merge.tool`, `merge.guitool`, `difftool.<tool>.cmd`, `.path`, `mergetool.<tool>.cmd`, `.path` | `difftool`, `mergetool` | `difftool`, `mergetool`, as before. |
+| `gpg.program`, `gpg.<format>.program`, `gpg.ssh.defaultKeyCommand` | A signed `commit`, `merge`, `rebase`, or `tag`, and `merge.verifySignatures` | `commit`, `sync`, `workbench`, as before. `log.showSignature` makes `git log` run the program in a read. Each `git log` of Arbareto now passes `--no-show-signature`. Case for the interactive rebase list, which did not. |
+| `lfs.extension.<name>.clean`, `.smudge` | Each command that runs the LFS filter, `status` included | **New.** The classes of the filter keys. Source: git-lfs-config(5), git-lfs 3.8.0. Case for `clean`. The probe did not see `smudge` run. |
+| `lfs.customtransfer.<name>.path` | Each command that runs the LFS smudge filter | **New.** Source: git-lfs-config(5). Case. |
+| `credential[.<url>].uiHelper`, `.gitHubHelper`, `.bitbucketHelper`, `.gitLabHelper` | `fetch`, `push`, when `credential.helper` is Git Credential Manager, the default of Git for Windows | **New.** The classes of `credential.helper`. Source: `AuthenticationBase.TryFindHelperCommand`, version 2.9.1. Case for `uiHelper`. |
+
+### Keys that need no entry
+
+| Key | Reason |
+|---|---|
+| `submodule.<name>.update` with `!` | The submodule review shows each local value that Git did not write, before the update. |
+| `include.path`, `includeIf.<condition>.path` | They start no program. The listing holds each entry of an included file with its scope, so the rules above see it. |
+| `core.editor`, `sequence.editor` | The environment policies set `GIT_EDITOR`, and the rebase policy also sets `GIT_SEQUENCE_EDITOR`. `commit --file=-` starts no editor. |
+| `core.pager`, `pager.<cmd>` | Git starts a pager only for a terminal. The service gives Git a pipe. |
+| `uploadpack.packObjectsHook` | Git reads it only from protected configuration, not from the repository (git-config(1)). |
+| `trailer.<token>.command`, `.cmd` | Only `interpret-trailers` and `--trailer` run them. Arbareto uses neither. A probe of `commit --signoff`, `revert`, `cherry-pick -x`, and `log` with `%(trailers)` ran no canary. |
+| `maintenance.<task>.*`, `maintenance.strategy` | They select Git tasks and hold no command. The `prefetch` task does not run with `--auto`: a probe with `maintenance.prefetch.enabled=true` started no fetch after a commit. |
+| `init.templateDir` | Only `init` and `clone` copy hooks from it. A probe of a local value with `submodule update --init` and `worktree add` ran no hook. `clone` reads no repository configuration. |
+| Other `alias.<name>` | Git runs no alias in place of a builtin command. Arbareto starts builtin commands only. |
+| `submodule.recurse` | A probe with `merge`, `reset`, `rebase`, `stash`, and `cherry-pick` ran no program of the submodule configuration. |
+| `rebase` todo `exec` lines | Not a key. The review of Continue refuses them with `rebase-exec` (probe). |
+| `receive.*`, `transfer.*`, and hooks of the push target | They belong to the other repository. Constitution V exempts its hooks. |
+| `interactive.diffFilter` | Only `add -p` and its relatives run it. |
+| `browser.<tool>.*`, `web.browser`, `man.<tool>.*`, `help.*`, `instaweb.*`, `gitweb.*`, `gitcvs.*`, `gui.*`, `guitool.<name>.*`, `imap.tunnel`, `sendemail.*`, `tar.<format>.command` | Arbareto does not start `help`, `web--browse`, `instaweb`, `cvsserver`, `gui`, `imap-send`, `send-email`, or `archive`. |
+| `http.sslCert`, `http.sslKey` | They start no program. A `pkcs11:` value needs an OpenSSL engine, and Git for Windows installs none. |
+
+### Keys that change the connection
+
+These keys start no program, so `programKey` does not list them. `connectionKey` and `namesHost` in `trust.ts` find them (2026-12-25). An entry that the repository controls needs approval, because a stored password or Windows sign-in data can reach another server.
+
+| Key | Result |
+|---|---|
+| `http.*` and `http.<url>.*`, except the tuning keys below | Asks. An unknown key asks too. |
+| `remote.<name>.proxy`, `remote.<name>.proxyAuthMethod`, of each remote | Asks. |
+| `remotes.<name>` | Asks. A group with the name of a remote replaces it, so `git fetch origin` contacts each member (builtin/fetch.c). A group that names itself makes Git start itself without an end (probe). |
+| `fetch.bundleURI` | Asks. |
+| Each `credential` key except `helper`, `username`, `useHttpPath`, `sanitizePrompt`, and `interactive` | Asks. The other keys are `protectProtocol`, which weakens the helper protocol, and the keys of Git Credential Manager. `credential.trace`, `credential.traceSecrets`, and the store paths can write secrets into a file. |
+| `remote.<name>.url`, `.pushurl`, `.lfsurl`, `.lfspushurl`, `lfs.url`, and `lfs.pushurl`, only with a `file://<host>` URL or a UNC path of a Windows Git | Asks. Windows can send sign-in data to that host. |
+| Each `remote.<name>` key, when no `remote.<name>.url` and no `remote.<name>.vcs` has a value | Asks (`remotesWithoutUrl`). An empty `url` value resets the list. Git then takes the URL from the file `remotes/<name>` or `branches/<name>` of the common folder. Without a file, the name is the URL. Git ignores a name that starts with `/` (remote.c `remotes_remote_get`, probes with Git 2.56). When only the user's settings name the remote, it asks only if one of the two files exists. |
+| `url.<base>.insteadOf`, `.pushInsteadOf` | A `sync` item already. |
+
+These `http` keys do not ask. The reason comes from git-config(1).
+
+| Key | Reason |
+|---|---|
+| `postBuffer`, `maxRequests`, `minSessions` | The size of a buffer and the number of requests and sessions. |
+| `lowSpeedLimit`, `lowSpeedTime` | The abort of a slow transfer. |
+| `keepAliveIdle`, `keepAliveInterval`, `keepAliveCount` | The TCP probes of an idle connection. |
+| `retryAfter`, `maxRetries`, `maxRetryTime` | The number and the delay of repeated requests to the same URL. |
+| `noEPSV` | The FTP passive mode. |
+| `userAgent`, `version` | The program name that the server sees, and the HTTP version. |
+
+The classes are `sync` and the classes of `filter.<driver>.smudge`. The LFS smudge filter connects with the same keys: a probe of a branch switch sent a stored test password to a second local server. So each action of the class `workbench` asks: switch, checkout, merge, rebase, cherry-pick, revert commit, reset, stash, bisect, and worktree. The file revert actions refuse a path with a filter, so they run no smudge filter. The gate of `sync` covers Fetch, Pull, Push, force push, tag push, remote branch and tag delete, the Prune check, and Connect in Terminal. The background fetch takes the same review, so it skips with `trust` before the approval and runs after it.
+
+`submodule add` and `submodule update` start `git clone`, which does not read the superproject configuration: a probe with a local `http.proxy` sent it no request. A fetch in a submodule reads the configuration of that submodule. The submodule review lists each of its local entries that Git did not write, and the URL of each of its remotes.
+
+The listing fingerprint covers each entry. A new entry after the review refuses the action. The stored approval of a folder has no fingerprint (004 FR-071), so a later entry in an approved folder does not ask.
+
+Without a `remote.<name>` key, `git remote` does not list a legacy file, so each action refuses that remote.
+
+Known limits (2026-12-25), with no question and no code:
+
+- A `core.excludesFile`, `core.attributesFile`, or `include.path` value of the repository can be a UNC path. Git reads it when the repository opens, so Windows contacts that host before any question.
+- A mapped drive letter also names a host, and no Git output shows that.
+- A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
+- Update of a submodule without a `remote.<name>` key can read a legacy remote file in the Git folder of the submodule. The review then says that the submodule has no remote. A clone does not bring such a file.
+
+### Keys that add a line to the todo list of a rebase
+
+Git writes the title of each commit into the todo list and then runs each `exec` line of that file (sequencer.c). Two keys can add such a line (probes, 2026-12-25). Each rebase of Arbareto runs with `-c rebase.instructionFormat= -c i18n.logOutputEncoding=UTF-8`, and so does the checkout step of a submodule update, which can rebase.
+
+| Key | Line |
+|---|---|
+| `rebase.instructionFormat` | `%s%nexec <command>` adds the line. |
+| `i18n.logOutputEncoding`, or `i18n.commitEncoding` without it | In `ISO-2022-JP-2` of libiconv, the character U+008A gives a line feed. Then a commit title holds the line. |
+| `core.commentString` | No effect: Git comments the line out or refuses the todo list. |

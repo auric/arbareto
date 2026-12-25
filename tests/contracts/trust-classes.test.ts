@@ -11,9 +11,9 @@ import * as trust from "../../src/git-service/trust";
 printOrigin("../../src/git-service/trust.ts", import.meta.dir);
 
 // Every section, subsection form, and variable that `programKey` names. A new program key there needs its words here.
-const SECTIONS = ["core", "remote", "credential", "url", "merge", "mergetool", "filter", "hook", "diff", "gpg"];
-const SUBSECTIONS = [null, "x", "ssh", "https://example.invalid/"];
-const VARIABLES = ["sshcommand", "askpass", "gitproxy", "uploadpack", "receivepack", "helper", "vcs", "url", "pushurl", "insteadof", "pushinsteadof", "alternaterefscommand", "driver", "tool", "cmd", "path", "clean", "process", "smudge", "fsmonitor", "command", "external", "textconv", "program", "defaultkeycommand"];
+const SECTIONS = ["core", "remote", "credential", "url", "merge", "mergetool", "filter", "hook", "diff", "gpg", "alias", "gc", "lfs"];
+const SUBSECTIONS = [null, "x", "ssh", "https://example.invalid/", "credential-x", "extension.x", "customtransfer.x"];
+const VARIABLES = ["sshcommand", "askpass", "gitproxy", "uploadpack", "receivepack", "helper", "vcs", "url", "pushurl", "insteadof", "pushinsteadof", "alternaterefscommand", "driver", "tool", "cmd", "path", "clean", "process", "smudge", "fsmonitor", "command", "external", "textconv", "program", "defaultkeycommand", "recentobjectshook", "uihelper", "githubhelper", "bitbuckethelper", "gitlabhelper", "credential-x", "remote-x"];
 
 const keys = SECTIONS.flatMap((section) => SUBSECTIONS.flatMap((sub) => VARIABLES.map((variable) => (sub === null ? `${section}.${variable}` : `${section}.${sub}.${variable}`))));
 
@@ -32,4 +32,28 @@ describe("the workbench class implies the sync class", () => {
     expect(trust.WORKBENCH_EVENTS.size).toBeGreaterThan(0);
     expect([...trust.WORKBENCH_EVENTS].filter((event) => !trust.SYNC_EVENTS.has(event))).toEqual([]);
   });
+});
+
+// git-config(1) of Git 2.56. Control mutation: empty `TUNING_KEYS`, or empty `CREDENTIAL_KEYS`.
+test("a documented tuning key is no connection key, and each other http key is one", () => {
+  const is = (key: string) => trust.connectionKey(trust.keyParts(key)!);
+  for (const key of ["http.postbuffer", "http.https://h/.postbuffer", "http.version", "http.lowspeedtime", "http.maxretries", "credential.username", "credential.https://h.usehttppath", "credential.helper", "remote.o.url", "remote.o.prune", "fetch.prune", "httpx.proxy"]) expect([key, is(key)]).toEqual([key, false]);
+  for (const key of ["http.proxy", "http.sslverify", "http.curloptresolve", "http.extraheader", "http.https://h/.proxy", "http.unknownkey", "remotes.o", "remote.o.proxy", "remote.o.proxyauthmethod", "credential.trace", "credential.tracesecrets", "credential.plaintextstorepath", "credential.dpapistorepath", "fetch.bundleuri", "credential.httpproxy", "credential.https://h.credentialstore", "credential.protectprotocol"]) expect([key, is(key)]).toEqual([key, true]);
+});
+
+// Control mutation: give `namesHost` the value false.
+test("a file URL and a path that name a Windows host", () => {
+  for (const url of ["file://h/s/r", "file://localhost/r", "//h/s/r", "\\\\h\\s\\r", "/\\h/s/r", "file:////h/s/r", "file:///\\h/s/r", "file:///%5Ch/s/r", "file://%5C%5Ch/s/r", "//?/UNC/h/s/r"]) expect([url, trust.namesHost(url)]).toEqual([url, true]);
+  for (const url of ["C:/r", "C:\\r", "file:///C:/r", "file://C:/r", "file:///r", "/r", "../r", "r//s"]) expect([url, trust.namesHost(url)]).toEqual([url, false]);
+});
+
+// remote.c `valid_remote`: an empty `url` value resets the list of URLs. Control mutation: ignore the empty value.
+test("a remote without a URL: the last `url` value decides, and `vcs` counts as one", () => {
+  const without = (...entries: [string, string][]) => [...trust.remotesWithoutUrl(entries.map(([key, value]) => ({ key, value }) as trust.ConfigEntry))];
+  expect(without(["remote.a.prune", "true"], ["remote.pushdefault", "a"], ["branch.b.remote", "c"])).toEqual(["a"]);
+  expect(without(["remote.a.url", "u"], ["remote.a.prune", "true"])).toEqual([]);
+  expect(without(["remote.a.url", "u"], ["remote.a.url", ""])).toEqual(["a"]);
+  expect(without(["remote.a.url", ""], ["remote.a.url", "u"])).toEqual([]);
+  expect(without(["remote.a.pushurl", "u"], ["remote.b.vcs", "x"])).toEqual(["a"]);
+  expect(without(["remote./x.prune", "true"])).toEqual([]);
 });

@@ -151,10 +151,10 @@ async function locatedFact(runner: GitRunner, t: ReadTarget, location: { worktre
 }
 
 // Contract Δ3 `readSubmoduleWork` step 2: the entries of the status program keys. `limited`: the output passed TRUST_INPUT_BYTES.
-function configFrom(limited: boolean, exitCode: number | null, bytes: Uint8Array): ConfigEntry[] | ErrorCode {
+function configFrom(limited: boolean, exitCode: number | null, bytes: Uint8Array, owner: string): ConfigEntry[] | ErrorCode {
   if (limited) return "OUTPUT_LIMIT";
   if (exitCode !== 0) return "GIT_FAILED";
-  const entries = parseConfigListing(bytes, false);
+  const entries = parseConfigListing(bytes, false, owner);
   return entries === null ? "MALFORMED_GIT_OUTPUT" : statusProgramEntries(entries);
 }
 
@@ -546,7 +546,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
     // Both commands load no index and run no program, so the listing runs beside the location check.
     const [here, listedExit] = await both(located(t, location), step(t, submoduleConfigListArgs(location), config));
     if (!here) return null;
-    const entries = configFrom(config.limited, listedExit.exitCode, config.take());
+    const entries = configFrom(config.limited, listedExit.exitCode, config.take(), t.workspace.repositoryId);
     if (typeof entries === "string") throw fail(entries);
     if (await programsIn(t, location.worktree, entries)) return "programs";
     // A `limited` collector stops its process (contract §6 "Byte caps"). Both facts, or a status bound, end the status.
@@ -621,7 +621,7 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
         const decide = (exit: number | "limit") => {
           if (topExit === "limit" || top.limited) return set(job.i, { code: "OUTPUT_LIMIT" });
           if (!locatedFrom(topExit, oneLine(top.take()), job.worktree)) return set(job.i, null);
-          const entries = configFrom(exit === "limit" || config.limited, exit === "limit" ? null : exit, config.take());
+          const entries = configFrom(exit === "limit" || config.limited, exit === "limit" ? null : exit, config.take(), t.workspace.repositoryId);
           if (typeof entries === "string") set(job.i, { code: entries });
           else listed.push({ ...job, entries });
         };

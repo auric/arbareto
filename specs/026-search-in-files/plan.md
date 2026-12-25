@@ -127,6 +127,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 
 - `src/contracts/grep-probe.ts` holds the fast-import stream (one commit, one file) and the expected records, as `matching-probe.ts` does. The service runs the probe in a session folder, then removes it (002 R4 `fs.rm`).
 - Fixed fail: every search refuses with `SEARCH_UNSUPPORTED` reason `matching`. Regex fail: the regex toggle is unavailable. A regex request refuses with `SEARCH_UNSUPPORTED` reason `regex`.
+- Added 2026-12-25: regex unknown (the regex run gave `GIT_FAILED`): the toggle stays available, and the next open of the view probes again. A regex request probes again. It refuses with `GIT_FAILED` when that run also fails, and the view shows D7 "Git failed".
 - WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `WSL_UNSUPPORTED` (decision 2026-12-16). Update 2026-12-25: the script exists, and no WSL search refuses for this reason.
 - The view asks for the probe result when it opens, through `searchFiles` with `probeOnly: true` (contract Δ3). The answer is data-model §5.
 
@@ -135,6 +136,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 - Commit match, select: the right region switches to the 014 "File tree" tab and sends `readTree {viewId, oid, reveal: path}`. After the content read, the content scrolls to `line` and marks the line with the `--selected-row` token (`src/frontend/index.css`). The mark is not a selection, so 004 FR-118 text selection stays free.
 - Commit match, B: open the 005 `BlameView` with the 014 tree source and `line`. Back returns to the search view, which keeps its result and selection.
 - Commit match, D: the right region switches to "Changed files". When the 005 changed-files list holds the path, the renderer selects it and scrolls the diff to the first hunk whose new-side range holds `line`. The list is already loaded for the selected commit. Without the path, D is unavailable with D7 "Not changed (commit)".
+  - Amended 2026-12-25 (spec FR-024 wins): the diff scrolls to `line` itself in the first hunk whose new-side range holds it. A line that is already in view does not move. Without such a hunk, the diff does not move. The 016 word diff has no line numbers, so it shows the hunk.
 - Working-tree match, select: `readWorkingFile` (contract Δ2). The right region shows a "Working file" pane with the 014 content renderer. `lineState` `changed` or `beyond` shows D7 "Line changed".
 - Working-tree match, D: when the 004 status rows hold the path, the window switches to the Commit view with that row selected. Else D7 "No working changes".
 - Working-tree match, B: unavailable, D7 "Blame working tree".

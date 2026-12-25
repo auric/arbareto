@@ -27,7 +27,7 @@ const configOf = (w: MiniWorld, dir: string, extra: string[] = []) => configMap(
 
 // The inputs of the product: `config list --show-scope --show-origin -z` and `symbolic-ref -q HEAD`.
 function contextOf(w: MiniWorld, dir: string): RemoteContext {
-  const listing = parseConfigListing(ownedGit(gitPath(), FIXTURE_ROOT, dir, ["config", "list", "--show-scope", "--show-origin", "-z"], { env: w.env }), false);
+  const listing = parseConfigListing(ownedGit(gitPath(), FIXTURE_ROOT, dir, ["config", "list", "--show-scope", "--show-origin", "-z"], { env: w.env }), false, null);
   if (listing === null) throw new Error("config listing refused");
   return { listing, headRef: line(miniGit(w, dir, ["symbolic-ref", "-q", "HEAD"], [0, 1])) || null };
 }

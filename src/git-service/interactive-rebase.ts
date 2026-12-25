@@ -13,6 +13,7 @@ import { countsOf, commandsOf, reviewRule, todoText } from "../contracts/rebase-
 import type { RANGE_REFUSALS, RebaseRange } from "../contracts/envelope";
 import { COMMIT_MESSAGE_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, INTERACTIVE_REBASE_COMMITS, REBASE_PLAN_BYTES, REBASE_RANGE_BYTES, REBASE_STATE_LINE_BYTES } from "../contracts/limits";
 import { autosquash, fixupName } from "./autosquash";
+import { TODO_CONFIG } from "./commands";
 import { createCollector } from "./git-runner";
 import { sharedListing, type HistoryReaderOptions } from "./history";
 import { lastBool, type TrustListing } from "./trust";
@@ -212,6 +213,7 @@ const ACTION = "interactive-rebase" as const;
 // Plan.md D7 (research R13). The runner adds `-C <root>`.
 export const rebaseArgs = (base: string, rebaseMerges: boolean): string[] => [
   "--no-lazy-fetch",
+  ...TODO_CONFIG,
   "rebase",
   "--interactive",
   "--no-autosquash",

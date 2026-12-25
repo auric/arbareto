@@ -64,7 +64,7 @@ export const TEXTS = {
   unknownOperation: "Arbareto cannot tell which operation is in progress. Finish it in a terminal.",
   applyBackend: "rebase.backend is apply, so Git ignores rebase.updateRefs. Select Autosquash to use the merge backend, or rebase in a terminal.",
   dirtyTree: "Commit or stash your changes, or select Autostash.",
-  trust: "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.",
+  trust: "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.",
   detached: "HEAD is detached. Switch to a branch first.",
   unborn: "The current branch has no commit yet.",
   sameMerge: (branch: string) => `${branch} is the current branch. Select another branch to merge into it.`,

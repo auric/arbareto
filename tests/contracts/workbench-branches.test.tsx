@@ -1513,7 +1513,7 @@ describe("017 branch panels (T029, T033)", () => {
     let approved = false;
     const world = branchWorld((p) => (approved ? answers(p) : { requestId: fixtureId(0x7c2), state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } }));
     const none = { names: [], more: 0 };
-    const report = () => ({ generation: 1, state: approved ? "approved" : "untrusted", persistence: "stored", ...(approved ? { trustId: fixtureId(0x601) } : {}), approvalRequired: { reads: false, commit: false, sync: false, workbench: true, mergetool: false }, entries: [], hooks: [], programs: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none } });
+    const report = () => ({ generation: 1, state: approved ? "approved" : "untrusted", persistence: "stored", ...(approved ? { trustId: fixtureId(0x601) } : {}), approvalRequired: { reads: false, commit: false, sync: false, workbench: true, mergetool: false }, entries: [], hooks: [], programs: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none, connection: none } });
     world.answers.readTrust = () => succeeded(report());
     world.answers.approveTrust = () => {
       approved = true;

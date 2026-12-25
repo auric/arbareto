@@ -91,11 +91,13 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): no case covers `invalid-url`, and no case proves no network with `protocol.allow=never`. The other cases pass in run r1, and controls c3 (add `-f` to `remote add`) and c15 turned red.
   - Status (2026-12-20): 0.1.8 ships Add and the URL changes without the `invalid-url` case and without the SC-006 no-network case. The two cases stay open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the gaps are closed. New cases in `remotes.test.ts`: `invalid-url` for an empty URL, NUL, CR, and LF, and an Add with such a URL. The schema refuses this Add first with `INVALID_REQUEST`, so the service never answers `invalid-url`. The no-network case runs with `protocol.allow=never`. Controls: `-f` in `remote add` turns the SC-006 case red. No `invalid-url` rule and no schema rule each turn a new case red. The unmutated Git files are green on 43911f83 with the new cases (15 files, 194 pass, 2 skip, 0 fail). Each file came back by SHA-256.
+  - Done 2026-12-25: New case: a review with 256 remotes passes, and one with 257 gives `limit`. Controls: no check, and a bound of 255, turn it red.
 - [x] T010 [US2] [WP3, implementer] Write failing external-change tests: a configuration change between the list read and the action gives `stale-remote` and unchanged bytes (SC-004); a merge in progress gives `OPERATION_IN_PROGRESS`; a second mutation gives busy. Control mutation: skip the token compare. FR-009, FR-013, SC-004.
   - Open (2026-12-11): no case covers "a second mutation gives busy". The other cases pass in run r1, and controls c4 (skip the token compare) and c11 turned red. Control c9 turned red only in its replacement run (local scratch), after the first c9 patch stayed green.
   - Evidence 2026-12-15 (FR-013 at the run): a merge that starts after the review now refuses the run with `OPERATION_IN_PROGRESS`, not `stale-remote`. A run-time `WORKBENCH_UNAVAILABLE` or `STALE_REVIEW` refusal still gives `stale-remote`, as before. `tests/git/remotes.test.ts` 28 pass. The control turned the new case red with `STALE_REVIEW`. "A second mutation gives busy" stays open.
   - Status (2026-12-20): 0.1.8 ships without the busy case (FR-013). The case stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the gap is closed. New case: a second mutation during a change gives `BUSY`. Controls: no token compare turns the SC-004 case red. No busy rule turns the new case red. The unmutated Git files are green on 43911f83 with the new cases (15 files, 194 pass, 2 skip, 0 fail). Each file came back by SHA-256.
+  - Done 2026-12-25: New cases: a new `branch.<b>.remote` between the review and the run, and "Stop using" on a default that changed, give `stale-remote`. Controls: no branch entry in the token, and no default check, turn them red.
 - [x] T011 [US2] [US4] [WP3, implementer] Implement `remote-change` for add, set-url, set-push-url, clear-push-url, and push-default, with the re-read of FR-010 and the redacted bounded output. Depends on T008, T009, T010.
   - Open (2026-12-11): T009 and T010 are open. Control c10 turned red.
   - Status (2026-12-20): 0.1.8 ships `remote-change`. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T009 and T010 only. Target: 0.1.9.
@@ -131,6 +133,7 @@ description: "Task list for the Remotes Management feature"
   - Evidence 2026-12-15 (FR-013 at the prune run): a merge that starts after the review now refuses the run with `OPERATION_IN_PROGRESS`, not `prune-stale`, and the refs stay. The page shows the approved in-progress text for a prune review or run refusal. `tests/git/remotes.test.ts` with `remotes-prune.test.ts` 38 pass, and the `remotes-*` DOM tests 108 pass. Both controls turned the new cases red.
   - Status (2026-12-20): 0.1.8 ships the apply step without the symbolic `HEAD` case. The case stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the gap is closed. New case: a symbolic candidate loses only itself, and its target stays. The named control (no old object ID) turns the vector case and the SC-005 case red. No `no-deref` turns the new case red. The unmutated Git files are green on 43911f83 with the new cases (15 files, 194 pass, 2 skip, 0 fail). Each file came back by SHA-256.
+  - Done 2026-12-25: New case: a plan of another repository gives `UNKNOWN_TARGET`, deletes nothing, and stays. Control: no repository check turns it red.
 - [x] T018 [US5] [WP4, implementer-xhigh] Implement `remote-prune` with one `update-ref --stdin -z` transaction, the re-read, and the 003 FR-013 refresh. Depends on T016, T017.
   - Open (2026-12-11): T017 is open.
   - Status (2026-12-20): 0.1.8 ships `remote-prune`. The G2 `test:all` at 2c5d2eae ran its tests (007 research.md "v0.1.8 pre-tag verification"). Open: T016 and T017 only. Target: 0.1.9.
@@ -151,6 +154,7 @@ description: "Task list for the Remotes Management feature"
   - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). Open: T008 and T019 only.
   - Status (2026-12-20): 0.1.8 ships `RemotesPage.tsx` and its page entry. The G2 `test:all` at 2c5d2eae ran its DOM tests (007 research.md "v0.1.8 pre-tag verification"). Open: T008 and T019 only. Target: 0.1.9.
   - Done 2026-12-22: the T019 cases are green, and the T019 controls are red.
+  - Done 2026-12-25: The page no longer checks the review reply for `prune-stale`. The contract defines this reason only for `RemotePruneRun`, and only the run path of the service gives it.
 - [x] T021 [P] [US2] [US3] [US4] [US5] [WP5, frontend-implementer] Write failing DOM tests for the inline forms and the Remove and Prune confirmations: Cancel first focus, Enter does not confirm, the sign-in data field rule, refusal texts by code, the prune states, and the default push remote actions. Control mutation: focus the confirm button first. FR-011, FR-015, FR-020, FR-021, FR-023.
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover the approved form and refusal texts of plan.md "Visible texts". Open: five texts have no approved wording: the Rename progress and cancelled texts, the Prune applying state, the Prune check failure, and the cancelled Prune check (plan.md "Wording open").
@@ -197,6 +201,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs a packaged run.
   - Status (2026-12-20): no run. 0.1.8 shipped without the packaged SC-002 redaction evidence. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the case is in `tests/windows/remotes-access-packaged.test.ts` (86de56b5). No case ran against an app yet. The app writes no service log file and no diagnostics bundle. So the case searches the accessible tree, the page, the replies, the command log, and the profile files. Open: the run and a control on an app copy.
+  - Status 2026-12-25: the rehearsal found an app fault, also in 0.1.8. The WebView2 profile kept a typed URL with its password. 2c82fe9e turns this storage off and clears the old text at each start. Open: this run and `typed-text-packaged.test.ts` on the final app copy. The second file needs `ARBARETO_TEST_OLD_APP_DIR`, a copied app folder of 0.1.8.
 - [ ] T028 [WP6, scout, Local: package] Packaged Prune check under "PuTTY (plink)" with the 003 plink harness: the plink environment applies, and Pageant starts with the remote key file. A missing plink gives the 003 FR-037 refusal. FR-018, FR-024.
   - Open (2026-12-11): needs a packaged run.
   - Status (2026-12-20): no run. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -225,13 +230,15 @@ description: "Task list for the Remotes Management feature"
 
 ## Phase 10: Review and doc pass (WP8)
 
-- [ ] T033 [WP8, reviewer] Independent review of the full diff with explicit safety scrutiny for Remove and Prune, redaction, and no heuristics. Record findings in plan.md.
+- [x] T033 [WP8, reviewer] Independent review of the full diff with explicit safety scrutiny for Remove and Prune, redaction, and no heuristics. Record findings in plan.md.
   - Open (2026-12-11): needs a review.
   - Status (2026-12-20): the post-release review 2026-12-20 read the 022 code of v0.1.7..v0.1.8 (research.md R9 holds the record). The report has no "not checked" list, but its file list omits these files of the 022 commits: `src/frontend/refs/ReferencesSidebar.tsx`, `src/frontend/settings/remote-texts.ts`, `src/frontend/state/workbench.ts`, `requests.ts`, `bridge.ts`, `Workbench.tsx`, `SettingsView.tsx`, `SettingsDialog.tsx`, `OperationStatus.tsx`, `src/git-service/sync-review.ts`, `worktrees.ts`, `git-runner.ts`, `native-runner.ts`, the 022 parts of `src/contracts/limits.ts`, `errors.ts`, and `operations.ts`, and the shell files `close.rs`, `ipc.rs`, `lib.rs`, `schema.rs`, and `service.rs`. The early nit 11 (row tracking count) was not checked against the spec text. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) read the whole v0.1.7..v0.1.8 diff of `ReferencesSidebar.tsx`, `remote-texts.ts`, `SettingsView.tsx`, and `SettingsDialog.tsx`. It read the 022 hunks of `Workbench.tsx`, `state/workbench.ts`, `requests.ts`, `GitSettingsPage.tsx`, and `bridge.ts`. It read the 022 commit diffs of `close.rs`, `lib.rs`, `build.rs`, `capabilities/main.json`, `ipc.rs`, `schema.rs`, `service.rs`, `channel.ts`, `git-runner.ts`, `native-runner.ts`, and `worktrees.ts` (research.md R10). Still not read: the generated schema JSON files, and the d8fa0bdc hunks in `envelope.ts`, `errors.ts`, `limits.ts`, `operations.ts`, `sync-review.ts`, `OperationStatus.tsx`, and `trust/ask.ts`. The early nit 11 (row tracking count) is still not checked against the spec text. The task stays open. Target: 0.1.9.
+  - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, with safety scrutiny of Remove and Prune. research.md R10 holds the record. ea32a0f6 fixes the renamed remote, and 05da502b adds the missing tests.
 - [ ] T034 [WP8, implementer] Fix the T033 findings with their own failing tests first.
   - Open (2026-12-11): needs T033.
   - Note (2026-12-20): the 2026-12-20 review findings are the open tasks T044 to T048. Target: 0.1.9.
+  - Status 2026-12-25: the renamed remote is fixed (ea32a0f6), and 05da502b adds the missing tests. Open: Remove also deletes `branch.<name>.pushRemote`, and the confirmation does not say so. The new text needs a user approval. Coordinator decision: after 0.1.9.
 - [x] T035 [WP8, scout] Run typecheck, schema check, and the groups test after the last merge from `main`.
   - Open (2026-12-11): the batch test queue ran no typecheck, schema check, or groups test.
   - Status (2026-12-20): the 0.1.8 release gate ran on the release tree that holds 022 (007 research.md "v0.1.8 pre-tag verification": G2 `test:all`, T3 R3 groups 1 pass). That record names no typecheck and no schema check for this feature. The tick needs a recorded run of all three. Target: 0.1.9.
@@ -249,10 +256,11 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-24: the quickstart case is in `tests/windows/remotes-access-packaged.test.ts` (527f46ee). It is red in the Windows Sandbox, app copy of 1d5cdbef. Open: the cause, a green run, and the record.
   - Status 2026-12-25: the quickstart case is red in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. It needs the code of a later build. Open: the run on the final copy.
-- [ ] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
+- [x] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
   - Open (2026-12-11): needs T033.
   - Status (2026-12-20): 0.1.8 shipped remote management, and 003 spec.md Scope Boundaries still excludes it. This batch edits only 022 to 027, so the doc pass stays open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the notes are written. Also amended: 001 FR-003 (spec.md "Changes to earlier feature requirements"). This task waits only for T033.
+  - Done 2026-12-25: T033 is done, and the notes are written.
 - [ ] T041 [WP8, orchestrator] Run `/speckit-converge`.
   - Open (2026-12-11): needs the converge run.
 - [x] T042 [WP3, implementer] FR-009. Give `remote-prune` a feature stale reason. On a repository generation change it still gives a plain `STALE_REVIEW`, so the code form shows. Moved to 0.1.9 (release lead 2026-12-15).

@@ -78,7 +78,7 @@ export async function reviewPullRequest(ctx: ObserveContext, branch: string): Pr
   // The decoder replaces invalid UTF-8, so such a name is not the name of the branch.
   if (!isUtf8(recordOut.value)) return { code: "MALFORMED_GIT_OUTPUT" };
   const record = parsePushRecord(recordOut.value, branch, of);
-  const entries = parseConfigListing(configOut.value, false);
+  const entries = parseConfigListing(configOut.value, false, ctx.workspace.repositoryId);
   if (record === null || entries === null) return { code: "MALFORMED_GIT_OUTPUT" };
   if (record === "absent") return { code: "UNKNOWN_TARGET" };
 

@@ -145,7 +145,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
       const local = await reviewSync(service, r, { action: "fetch" });
       expect(refusalOf(local)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "local-upstream" } });
       const unlisted = await reviewSync(service, r, { action: "fetch", remote: "nowhere" });
-      expect(unlisted.code).toBe("INVALID_REQUEST");
+      expect(refusalOf(unlisted)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "remote-missing" } });
       expect(remoteCalls(service, from)).toEqual([]);
       gitRun(h, clone, ["config", "--unset", "branch.main.remote"]);
       expect((await reviewed(service, r, { action: "fetch" })).plan.remotes).toEqual(["origin"]);

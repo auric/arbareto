@@ -272,7 +272,7 @@ export async function prepareFiles(o: PrepareOptions, a: Admitted, { ctx, rec, r
   if (first !== null) return first;
   registry.progress(operationId, "candidate-verification");
   const owned = ownedCandidate({ runner: rec, operationId, signal, workspace: w, rawIndexDigest: binding.index.rawIndexDigest });
-  const tail = createTailCollector("plain");
+  const tail = createTailCollector("plain", w.repositoryId);
   let staged: (string | null)[] = [];
   let refusedItem: number | undefined;
   const prepared = await owned.settle(async () => {

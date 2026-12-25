@@ -258,6 +258,7 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
   - Status 2026-12-24: `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). One run of `typecheck`, `export:schemas --check`, and `test:all` on one commit closes this task, after T053.
   - Status 2026-12-25: T053 is done. `typecheck` and `export:schemas --check` are green on 7c265d4d. Missing: the full `cargo test` command and `test:all`.
   - Status 2026-12-25: `typecheck` and the schema check are green on 0795ae82, the release code.
+  - Status 2026-12-25: `cargo test --locked` is green on 9f2c8ee7 (930 pass, 0 fail). Ignored: 5 Recycle Bin cases, 7 file replace probe entries, 1 load probe, and 3 process entries. Open: the parallel Git group on the release code, and the decision about "alone" (016 T036).
 - [ ] T055 Run `/speckit-converge`. Requirements: all. Agent: orchestrator. Depends on T054. Open 2026-12-11: depends on T054.
   - Status 2026-12-25: this file has no converge record. Open: T054, then the run.
 

@@ -269,6 +269,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-24: `tests/windows/tools-packaged.test.ts` holds the cases (22f79e0d). PowerShell and Git Bash are green in the Windows Sandbox, app copy of 1d5cdbef. The missing-program case is red. Open: that case, Windows Terminal, and PowerShell 7. The Sandbox does not have the last two programs.
   - Status 2026-12-25: the PowerShell, Git Bash, and missing-program cases are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, Windows Terminal, and PowerShell 7.
   - Status 2026-12-25: the PowerShell, Git Bash, and missing-program cases are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The missing program showed after 78 ms. Open: Windows Terminal, PowerShell 7, and T030.
+  - Status 2026-12-25: the case now measures the click to the process start against 1 s (96f0b5a9). The Windows Sandbox gave 28 to 45 ms for PowerShell and Git Bash. Its times do not count. Open: Windows Terminal, PowerShell 7, the time on the host, and T030.
 - [ ] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the case is in `tests/windows/tools-packaged.test.ts` (22f79e0d). It skips in the Windows Sandbox, because the desktop shell belongs to another user. Open: an attended run.
@@ -288,6 +289,8 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-20: the 1,000-record panel, the first paint budget, the status refresh, and Save as… did not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-25: the command log case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
   - Status 2026-12-25: correction. `command-log-packaged.test.ts` is green (1 pass) on the app copy of 0795ae82, but it covers only the keys, the copy, and Clear. Open: the 1,000 records with the paint budget, the status refresh, Save as…, and the profile folder check. These parts have no packaged case.
+  - Status 2026-12-25: the packaged cases exist (e916a7bf, 7036d684, 6e09b605, 42c1316b). They are green in the Windows Sandbox on app copy `ca00c2d8…`, but not for the paint budget. They cover the keys, the status refresh with 1,000 records, Save as…, and the profile folder. A saved text of 2,462,646 bytes took 727 ms. A control build that drops the first saved row turned both save cases red. The password check has no control of its own.
+  - Status 2026-12-25: open: the first paint of 1,000 records within 100 ms on a quiet PC. The Windows Sandbox gave 535 ms cold and 602 ms in the slowest warm run. Its times do not count.
 - [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the T051 test is green in the Windows Sandbox on an app copy. This task waits for T050.
@@ -306,6 +309,8 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: the rows of "Budgets" against the existing files. Measured by a file: record append and heap growth (`command-log-time.test.ts`). The first paint of 1,000 records and the status refresh are in the SC-002 and SC-003 case of `command-log-packaged.test.ts`. The 10 s end of the update check is in `update-check.test.ts` (deadline cases).
   - Not measured by any file: (1) the poll read with 50 new records. (2) The terminal or Explorer start within 1 s. The T052 cases of `tools-packaged.test.ts` only wait for the process. (3) The font change within 100 ms. The T054 case reads the fonts but no time. (4) The long tasks of an update check. A local build starts no check, so only a preview build can show them.
   - Smallest addition: (1) one case in `command-log-time.test.ts`: `read(950)` on a log of 1,000 records takes at most 5 ms. (2) In T052, the creation time of the process against the click time. In T053, the time to the new window. (3) The time to the first frame with the new font, and the long tasks, in T054. (4) A long-task record in the T051 case of `no-network.test.ts`, on a preview build.
+  - Status 2026-12-25: each row of "Budgets" now has a measurement (96f0b5a9, 42c1316b). The poll read is in `command-log-time.test.ts`. The terminal and Explorer start are in the T052 and T053 cases. The font change and its long tasks are in the T054 case. The update check is in the T051 case of `no-network.test.ts`. That case checks no budget. It prints the time and the long tasks, and only on a preview build.
+  - Status 2026-12-25: open: every time on a quiet PC, T053, Windows Terminal, PowerShell 7, and the update check on a preview build. In the Windows Sandbox, the font change took 78 to 86 ms with no long task. Its times do not count.
 
 ## Phase 11: WSL (`Local: WSL`)
 

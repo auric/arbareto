@@ -133,6 +133,7 @@ description: "Task list for the Auto-fetch feature"
   - Status 2026-12-25: `cargo test --lib` on 7c265d4d: 930 pass, 0 fail. Missing: `test:fast`, the two groups, and the full `cargo test` command.
   - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: the service group on one commit, and the full `cargo test` command. No Rust file changed after 7c265d4d.
   - Status 2026-12-25: the gate and yield files of the service group are green on the release service code. Open: the url and probes files, and the full `cargo test` command.
+  - Status 2026-12-25: `cargo test --locked` is green on 9f2c8ee7 (930 pass, 0 fail, 16 ignored). Open: the url and probes files on the release code.
 
 ## Phase 5: User Story 2 — No prompt in the background (P1)
 
@@ -317,6 +318,7 @@ description: "Task list for the Auto-fetch feature"
   - Evidence 2026-12-15: trunk full run on merge 4220ea08, ORIGIN in the trunk run worktree. `bun run test:all` exit 0, 502 of 502 files: parallel 12979 pass, 0 fail, 51 skip; serial 1230 pass, 0 fail, 28 skip. Pre-flight: `bun run typecheck` exit 0, `bun run export:schemas --check` exit 0, `cargo test --locked` 854 pass, 0 fail, 16 ignored. Open: T048 to T050 and the packaged proof of T055 are open.
   - Status 2026-12-24: one run of `test:all`, `cargo test --locked`, `typecheck`, and `export:schemas --check` on one commit closes this task. It comes after T048 to T050 and the packaged proof of T055.
   - Status 2026-12-25: `typecheck` and `export:schemas --check` are green on 7c265d4d. Missing: T049, the full `cargo test` command, and `test:all`.
+  - Status 2026-12-25: T049 is done, and `cargo test --locked` is green on 9f2c8ee7 (930 pass, 0 fail, 16 ignored). The WSL run is green (016 research.md R7). Open: the parallel Git group on the release code.
 
 ## Dependencies and parallel work
 

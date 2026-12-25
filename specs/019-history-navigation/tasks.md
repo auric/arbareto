@@ -93,7 +93,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Evidence 2026-12-11: batch test queue (local scratch), tree 72395639. Run r1: exit 1, 2427 pass, 2 fail. The 2 fails are the knownRed `bridge.test.ts` build.rs checks of T013. All `history-nav-contract.test.ts` tests and the `history-nav-*` vectors passed. ORIGIN lines name files in the worktree under test. Control c6 turned red.
 - [x] T013 Implement the contracts in `src/contracts/envelope.ts`, `operations.ts`, `limits.ts`, and `errors.ts`. Run `bun run export:schemas`. Register `resolveRevision` and `findHistoryRow` in `src-tauri/src/` (`Local: Rust`) and `src/frontend/bridge.ts`. Depends on T012.
   - Evidence 2026-12-13: commit 72395639 adds the contracts. Commit 7a1f5b7c registers `resolveRevision` and `findHistoryRow` in `src-tauri/build.rs`, `ipc.rs`, `lib.rs`, and `src/frontend/bridge.ts`. Commit 7cef656e fixes the envelope union order and regenerates the schemas. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. `tests/contracts/history-nav-contract.test.ts` and the two `bridge.test.ts` build.rs checks pass. ORIGIN lines name files in the worktree under test. No cargo run on 7cef656e is recorded. T014 holds it.
-- [ ] T014 WP1 verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, `bun run test:fast`, `bun run build`, and `cargo check --locked --manifest-path src-tauri/Cargo.toml` (`Local: Rust`). Control mutation: raise the `refs` maximum to 10,001; `test:contracts` turns red. Depends on T013.
+- [x] T014 WP1 verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, `bun run test:fast`, `bun run build`, and `cargo check --locked --manifest-path src-tauri/Cargo.toml` (`Local: Rust`). Control mutation: raise the `refs` maximum to 10,001; `test:contracts` turns red. Depends on T013.
   - Done part 2026-12-13: `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
   - Open 2026-12-13: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run build`, `cargo check`, and the `refs` 10,001 control have no recorded run on 7cef656e.
   - Status 2026-12-20: no task record names these runs before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -101,6 +101,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Status 2026-12-25: `test:contracts` on 7c265d4d: 11,558 pass, 0 fail. `typecheck`, `export:schemas --check`, and `build` are green there too. Missing: `test:fast` and `cargo check`.
   - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: `cargo check`. No Rust file changed after 7c265d4d.
   - Status 2026-12-25: `typecheck` and the schema check are green on 0795ae82, the release code.
+  - Done 2026-12-25: `cargo check --locked` is green on 9f2c8ee7. `src-tauri` is equal to 0795ae82. The other commands and the control are recorded above.
 
 ---
 

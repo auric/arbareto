@@ -225,3 +225,7 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
 - 2026-12-25, formal review of the 016 code on 9019e8c3 (T034). It read the parts that the two reviews of 2026-12-20 did not. Verdict: pass, nothing blocks the release.
 - 2026-12-25, T031, app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251: 7 pass, 0 fail. The runs at 150% and 225% text gave 1 pass each.
   - Windows contrast theme: unverified. The forced-colors case is the CDP emulation.
+- 2026-12-25, T036, WSL run of `tests/wsl` on c50c1e81, `Ubuntu-26.04`, Git 2.55.0: 44 files, 535 pass, 8 skip, 1 fail. `diff-options-wsl` (T033) gave 13 pass. The 005 file `inspection-wsl` gave 47 pass and 1 skip.
+- 2026-12-25, T036, the fail: Q11 of `workbench-wsl-branches` held an old expectation. 9f2c8ee7 repairs it, and the file then gave 12 pass, 0 fail. `src` did not change between the two commits.
+- 2026-12-25, T036, the 8 skips. `history-wsl`: no fixture of 200,000 commits, and no distro state for the empty `LOCPATH` case. `identity-order`: it needs two test distros. `inspection-wsl`: F15 long shadow paths, capability `windows-path-rules`. `registration`: 2 cases need a distro Git below 2.55. `revert-facts`: the distro has no ACL tools and no Git LFS.
+- 2026-12-25, T036, the run was not alone on the host. Six DOM test files of other worktrees ran beside it between 18:10 and 18:30. No Sandbox run started during it.

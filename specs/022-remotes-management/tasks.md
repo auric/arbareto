@@ -252,6 +252,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T036 [WP8, scout] Full `test:all` run on the branch, alone, with `ORIGIN` lines.
   - Open (2026-12-11): needs a `test:all` run.
   - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran on the 0.1.8 release tree, which holds 022. It had two reds, both test faults in `tests/wsl/autofetch.test.ts`. The user chose a rerun of the changed files only (007 research.md "v0.1.8 pre-tag verification"). That record does not name `ORIGIN` lines, so the task stays open. Target: 0.1.9.
+  - Status 2026-12-25: contracts, the serial Git group, and the WSL run are green (020 T038, 016 research.md R7). Open: the parallel Git group on the release code, and the decision about "alone" (016 T036).
 - [x] T037 [P] [WP8, implementer] Add the README "Features" bullet for remote management.
   - Open (2026-12-11): `README.md` has no remotes bullet.
   - Done (0.1.8, 2026-12-20): `README.md` "Features" has the Settings ▸ Remotes bullet. The note above is stale.

@@ -98,13 +98,14 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Status 2026-12-20: the "needs the Rust shell" line is stale. Commit 33c509d2 (2026-12-11) registered `read_compare_changes` and its bridge call. The post-release review found it in `src-tauri/src/ipc.rs` and `build.rs` (local scratch review-0118/016-019-020.md). The 0.1.8 package ships it. Not ticked: no recorded Rust test run names this task. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: controls: no `read_compare_changes` in `build.rs` turns the command-list case of `bridge.test.ts` red. A bridge function that calls `readCommitChanges` turns the envelope case red. The unmutated DOM and contract files are green on 43911f83 with the new cases (26 files, 632 pass, 0 fail). The Rust operation tests are green (22 pass, 0 fail). Each file came back by SHA-256.
-- [ ] T013 WP1 verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, `bun run test:fast`, `bun run build`, `cargo check --locked --manifest-path src-tauri/Cargo.toml`, and `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: raise the `context` maximum to 20,001 in `envelope.ts`; `test:contracts` must turn red. Restore it and rerun green. `Local: Rust`. Depends on T012.
+- [x] T013 WP1 verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, `bun run test:fast`, `bun run build`, `cargo check --locked --manifest-path src-tauri/Cargo.toml`, and `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: raise the `context` maximum to 20,001 in `envelope.ts`; `test:contracts` must turn red. Restore it and rerun green. `Local: Rust`. Depends on T012.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`), `test:fast`, and `bun run build`. The queue did not run them.
   - Status 2026-12-20: the shell part is built (33c509d2) and shipped in 0.1.8. Open: a recorded run of the listed commands and the control mutation (`context` maximum 20,001). Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: each control of this task is red (Done notes of 2026-12-22). `test:contracts` is green on 463e877d (11,202 pass, 0 fail, 2026-12-24). `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). Open: one run of `typecheck`, `export:schemas --check`, `test:fast`, `build`, and `cargo check`.
   - Status 2026-12-25: `test:contracts` on 7c265d4d: 11,558 pass, 0 fail. `typecheck`, `export:schemas --check`, and `build` are green there too. `cargo test --lib` gives 930 pass, 0 fail. Missing: `test:fast`, `cargo check`, and the full `cargo test` command.
   - Status 2026-12-25: The files of `test:fast` are green. `tests/contracts` ran on 0795ae82 (11,562 pass, 0 fail). The two parser files ran in the parallel Git group on c5b4483b, and their code did not change later. Open: `cargo check` and the full `cargo test` command. No Rust file changed after 7c265d4d.
   - Status 2026-12-25: `typecheck` and the schema check are green on 0795ae82, the release code.
+  - Done 2026-12-25: `cargo check --locked` is green on 9f2c8ee7. `cargo test --locked` gives 930 pass, 0 fail, 16 ignored there. `src-tauri` is equal to 0795ae82. The other commands and the control are recorded above.
 
 ---
 
@@ -268,6 +269,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
 - [ ] T036 WSL run: `bun run test:all` serial group with T033 and the 005 WSL suites, alone on the host. Record the results in research.md R7. `Local: WSL`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: not run. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-25: the WSL run on c50c1e81 is green for the T033 file and the 005 file (research.md R7). Open: the run was not alone on the host. The orchestrator accepts it, or the files run again alone.
 - [ ] T037 Run `/speckit-converge` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T035, T036.
   - Open 2026-12-11: needs T035 and T036.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T035 and T036.

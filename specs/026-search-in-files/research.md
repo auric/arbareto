@@ -155,3 +155,4 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
   - A match did not show during a comparison.
   - A second click on the same match after D did nothing.
   - D went to the start of the hunk, not to the line.
+- 2026-12-25, T043, WSL run on c50c1e81, `Ubuntu-26.04`, Git 2.55.0. `file-search-wsl` (T040) gave 5 pass. `history-wsl` (002) gave 7 pass and 2 skip. `inspection-wsl` (005) gave 47 pass and 1 skip. `history-path-wsl` gave 3 pass and `file-tree-wsl` gave 4 pass (014). The skips and the state of the host are in 016 research.md R7.

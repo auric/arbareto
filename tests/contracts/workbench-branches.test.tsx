@@ -926,12 +926,13 @@ describe("docked panel height (plan D15 \"Docked panel\", T090)", () => {
     const profile = document.querySelector("[data-profile]")!.getAttribute("data-profile");
     const client = { width: window.innerWidth, height: window.innerHeight };
     const workArea = profile === "constrained" ? client.height : workAreaHeight(client, 1, "compact");
-    expect(dock.style.flex).toBe("0 0 auto");
+    // 001 plan.md "Constrained sizes": the Dock shrinks so that the history list keeps its heading and one row.
+    expect(dock.style.flex).toBe(profile === "constrained" ? "0 1 auto" : "0 0 auto");
     expect(dock.style.maxHeight).toBe(`${0.6 * workArea}px`);
     // The panel takes its content height. Only its content scrolls, so the head and the foot stay visible.
     expect(panel.className.split(/\s+/)).not.toContain("h-full");
     const body = panel.querySelector<HTMLElement>('[data-slot="panel-body"]')!;
-    expect(body.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-0", "overflow-auto"]));
+    expect(body.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-[calc(1lh+24px)]", "overflow-auto"]));
     expect(body.className.split(/\s+/)).not.toContain("flex-1");
   });
 });

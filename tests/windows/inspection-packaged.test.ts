@@ -60,6 +60,9 @@ const SPACE_KEYS = [
   { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 0x20, modifiers: 0 },
 ];
 
+// The `cdp.ts` key table has no Page Down key.
+const PAGE_DOWN_KEYS = ["rawKeyDown", "keyUp"].map((type) => ({ type, key: "PageDown", code: "PageDown", windowsVirtualKeyCode: 0x22, modifiers: 0 }));
+
 // ---- App texts (the source of each value is named) ----
 
 // `OPEN_FOLDER` in src/frontend/app/RepositorySwitcher.tsx.
@@ -1147,6 +1150,54 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Escape");
         await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
         expect(existsSync(join(f.repo, "u1.txt"))).toBe(true);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
+  );
+
+  // 001 plan.md "Every in-app dialog follows one size rule". The case uses the current Windows text size. Run it also at 150% and 225%.
+  test.skipIf(reason !== null)(
+    "001 dialog height: Delete permanently of 25 files shows both buttons and the file list, and the keyboard reaches the last warning",
+    async () => {
+      const f = buildFiles(GIT!, "dialog-height");
+      const files = Array.from({ length: 25 }, (_, i) => `many/file-${String(i + 1).padStart(2, "0")}.txt`);
+      mkdirSync(join(f.repo, "many"));
+      for (const path of files) writeFileSync(join(f.repo, path), `${path}\n`);
+      const s = await session("dialog-height", f.repo);
+      try {
+        await toCommitView(s.app.pid);
+        await revealRow(s.c, files[0]!);
+        await focusOn(s.c, changesRow("many"), "the folder row many");
+        await press(s.c, "Delete", MOD.Shift);
+        const dialog = dialogWith("Delete 25 files permanently?");
+        await until<boolean>(s.c, "the Delete confirmation", `!!(${dialog}) && (${dialog}).getAnimations().length === 0`, (v) => v, ACTION_WAIT_MS);
+        const state = await s.c.evaluate<{ buttons: { text: string; inside: boolean; hit: boolean }[]; list: number; focus: string }>(`(() => {
+          const d = ${dialog};
+          const buttons = [...d.querySelectorAll('button')].map((b) => {
+            const r = b.getBoundingClientRect();
+            return { text: b.textContent.trim(), inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+          });
+          return { buttons, list: d.querySelector('ul').clientHeight, focus: document.activeElement.textContent.trim() };
+        })()`);
+        console.log(`DIALOG ${TASK}: ${js(state)}`);
+        expect(state.buttons).toEqual([
+          { text: "Cancel", inside: true, hit: true },
+          { text: "Delete permanently", inside: true, hit: true },
+        ]);
+        expect(state.list).toBeGreaterThan(0);
+        expect(state.focus).toBe("Cancel");
+        for (let i = 0; i < 12; i++) for (const params of PAGE_DOWN_KEYS) await s.c.send("Input.dispatchKeyEvent", params);
+        const warning = `(() => {
+          const d = ${dialog};
+          const r = [...d.querySelectorAll('p')].find((p) => p.textContent.trim() === "You cannot undo this.").getBoundingClientRect();
+          return r.top >= d.getBoundingClientRect().top && r.bottom <= d.lastElementChild.getBoundingClientRect().top + 1;
+        })()`;
+        await until<boolean>(s.c, "the last warning above the button row", warning, (v) => v);
+        await press(s.c, "Escape");
+        await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
+        expect(files.filter((path) => !existsSync(join(f.repo, path)))).toEqual([]);
       } finally {
         await end(s);
       }

@@ -98,6 +98,7 @@ A preview release for Windows 11 x64.
 - Escape and Enter of an input method, for example for Japanese, no longer close or submit a form.
 - Escape now closes a panel also when the focus is on a button that is not available.
 - In small windows and with large text, the Commit view keeps its file lists and the message field in view.
+- With large text or many files, a confirmation could be higher than the window. Its buttons were not visible. Now they stay in view.
 - When a search or Refresh changes the History list, a click or a key no longer selects the wrong commit.
 - Git settings keep your typed text and the focus during a save. Arbareto tells you when it cannot save a setting.
 

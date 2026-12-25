@@ -240,7 +240,8 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
     <>
       {/* The capture phase takes Ctrl+Enter before the panel, which has no own primary action here. */}
       <div
-        className="contents"
+        // The sticky foot must not cover the whole list, or a focused row. In a lower dock, the dock scrolls.
+        className="contents [&_[data-slot=panel-body]]:min-h-[calc(var(--h-row)*4)] [&_[data-slot=panel-body]]:scroll-pb-[calc(var(--h-button)+1lh+17px)]"
         onKeyDownCapture={(event) => {
           if (scopedAction(event.nativeEvent, "panel") !== "primary") return;
           event.preventDefault();
@@ -399,7 +400,7 @@ export function RebaseEditor({ branch, base, state, running, stale: staleRun, fa
           <div data-slot="rebase-foot" className="sticky -bottom-3 z-10 -mx-3 mt-auto -mb-3 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-divider bg-canvas px-3 py-2">
             {s === null ? null : (
               <>
-                <div id={ids.reasons} data-slot="rebase-reasons" className={quiet ? "sr-only" : "mr-auto flex min-w-0 flex-1 flex-col text-muted-text"}>
+                <div id={ids.reasons} data-slot="rebase-reasons" className={quiet ? "sr-only" : "mr-auto flex min-w-60 flex-1 flex-col text-muted-text"}>
                   {reasons.map((reason) => (
                     <span key={reason}>{reason}</span>
                   ))}

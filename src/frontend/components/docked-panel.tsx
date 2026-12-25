@@ -104,12 +104,12 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
         {actions}
         <IconButton icon={Cancel01Icon} label={closeLabel} keys={{ aria: "Escape", text: "Esc" }} note={closeReason ?? undefined} aria-description={closeReason ?? undefined} disabled={closeReason !== null} focusableWhenDisabled onClick={close} />
       </div>
-      {/* The panel takes its content height. Only this part scrolls, so the head and the foot stay visible. */}
-      <div data-slot="panel-body" className="flex min-h-0 flex-col gap-2 overflow-auto p-3">
+      {/* The panel takes its content height. Only this part scrolls, so the head and the foot stay visible. In a dock lower than one line of it, the dock scrolls. */}
+      <div data-slot="panel-body" className="flex min-h-[calc(1lh+24px)] flex-col gap-2 overflow-auto p-3">
         {children}
       </div>
       {primary === undefined ? null : (
-        <div data-slot="panel-foot" className="flex shrink-0 items-center justify-end gap-2 border-t border-divider px-3 py-2">
+        <div data-slot="panel-foot" className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-divider px-3 py-2">
           {primary.reason === null ? null : (
             <span id={ids.reason} className={quiet ? "sr-only" : "mr-auto text-muted-text"}>
               {primary.reason}

@@ -1037,7 +1037,8 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
         readWorkspace: (target, payload, onProgress) =>
           bridge.readWorkspace(target, payload, onProgress).then((response) => {
             const statement = (response.result as Partial<WorkspaceSnapshot> | undefined)?.recovery;
-            if (payload.refresh) setRecovery(statement === undefined ? null : { repositoryId: target.repositoryId, statement });
+            // An answer for an earlier repository must not remove the row of the open one: the service states a recovery only once.
+            if (payload.refresh && target.repositoryId === requests.target()?.repositoryId) setRecovery(statement === undefined ? null : { repositoryId: target.repositoryId, statement });
             return response;
           }),
       },

@@ -110,7 +110,7 @@ describe("readRebaseRange facts (plan.md D2)", () => {
       const again = await service.request<Range>("readRebaseRange", { base: f.base }, target);
       expect(again.result?.digest).toBe(r.digest);
       const log = service.runner.calls.map((c) => c.arguments).find((a) => a.includes("--topo-order"));
-      expect(log).toEqual([...READ, "log", "-z", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${f.base}..${f.ids[3]}`, "--"]);
+      expect(log).toEqual([...READ, "log", "-z", "--no-show-signature", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${f.base}..${f.ids[3]}`, "--"]);
     }),
     TIMEOUT_MS,
   );

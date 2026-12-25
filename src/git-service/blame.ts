@@ -348,7 +348,7 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
         return limited || stream.malformed;
       },
     };
-    const tail = createTailCollector("plain");
+    const tail = createTailCollector("plain", t.workspace.repositoryId);
     send(true);
     const exit = await step(t, blameArgs(target.commit, fmt, path, options, form), out, { deadlineMs: HISTORY_PROCESS_DEADLINE_MS, stderr: tail });
     if (limited) throw fail("OUTPUT_LIMIT");

@@ -29,7 +29,7 @@ function entries(...items: [key: string, value: string | Uint8Array | null, scop
     const keyValue = value === null ? Buffer.from(key) : Buffer.concat([Buffer.from(`${key}\n`), Buffer.from(value)]);
     return Buffer.concat([Buffer.from(`${scope}\0file:.git/config\0`), keyValue, Buffer.from("\0")]);
   });
-  const parsed = parseConfigListing(Buffer.concat(parts), false);
+  const parsed = parseConfigListing(Buffer.concat(parts), false, null);
   if (parsed === null) throw new Error("fixture listing refused");
   return parsed;
 }

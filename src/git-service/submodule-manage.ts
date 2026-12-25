@@ -179,7 +179,7 @@ function moduleOf(modules: Gitmodules, path: Uint8Array): { name: string; url: s
 }
 
 async function localConfig(ctx: ObserveContext): Promise<ConfigEntry[]> {
-  const entries = parseConfigListing(await gitOk(ctx, localConfigArgs()), false);
+  const entries = parseConfigListing(await gitOk(ctx, localConfigArgs()), false, ctx.workspace.repositoryId);
   if (entries === null) throw new End({ code: "MALFORMED_GIT_OUTPUT" });
   return entries;
 }

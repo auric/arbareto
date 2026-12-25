@@ -247,7 +247,7 @@ describe("channel schemas", () => {
       gitSelectedPath: GIT_PATH,
       policyVersion: 2,
       action: "commit",
-      details: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none },
+      details: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none, connection: none },
     };
     expect(TrustRequest.safeParse(confirm).success).toBe(true);
     for (const old of [{ fingerprint: "a".repeat(64) }, { persist: true }, { bound: "file-bytes" }]) expect(TrustRequest.safeParse({ ...confirm, ...old }).success).toBe(false);
@@ -307,7 +307,7 @@ describe("trust report rows (contract §5 \"Trust report rows\", T372)", () => {
   const none = { names: [], more: 0 };
   const report = (entries: number, hooks: number) => ({
     generation: 1,
-    programs: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none },
+    programs: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none, connection: none },
     state: "untrusted",
     persistence: "stored",
     approvalRequired: { reads: true, commit: true, sync: true, workbench: true, mergetool: false },

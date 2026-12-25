@@ -4,7 +4,7 @@
 // Contract Δ3 and plan.md D3 to D7: the argument arrays of fetch, push, pull, the conflict actions, and clone.
 
 import { SYNC_LEASE_COMMITS } from "../contracts/limits";
-import { isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
+import { isObjectId, isRefName, isTagRef, TODO_CONFIG, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -199,7 +199,7 @@ export function hashWriteArgs(path: string): string[] {
 }
 
 export function rebaseArgs(upstreamRef: string, rebaseMerges: boolean): string[] {
-  return [L, "rebase", "--no-autostash", "--fork-point", ...(rebaseMerges ? ["--rebase-merges"] : []), ref(upstreamRef)];
+  return [L, ...TODO_CONFIG, "rebase", "--no-autostash", "--fork-point", ...(rebaseMerges ? ["--rebase-merges"] : []), ref(upstreamRef)];
 }
 
 // `--abort` and `cherry-pick --skip` run `git reset --merge`, which obeys `submodule.recurse` and then resets edits inside a submodule (git-config(1)).

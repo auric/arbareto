@@ -456,7 +456,7 @@ export function createWorkbench(o: WorkbenchOptions) {
           report();
           const stdout = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
           // Feature 003 contract Δ2 percent rule: only Git's own counter gives a percent.
-          const stderr = stepStderr(path === undefined ? () => {} : (percent) => ((counters = { percent }), report()));
+          const stderr = stepStderr(w.repositoryId, path === undefined ? () => {} : (percent) => ((counters = { percent }), report()));
           // Feature 025 plan.md D3: a clone step argument holds the URL, so its notice names no command.
           // Feature 022 spec FR-003 and 001 contract §7: an argument with URL user information keeps the command out of the operation view.
           const stall = trackStall(registry, operationId, report, () => (path !== undefined || args.some(hasUrlUserInfo) ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));

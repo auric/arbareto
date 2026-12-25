@@ -80,7 +80,7 @@ async function sections(ctx: ObserveContext, names: readonly string[], entries: 
   const read = await readOut(ctx, localConfigArgs(), TRUST_INPUT_BYTES);
   if ("limited" in read) return { code: "OUTPUT_LIMIT" };
   if (!("value" in read)) return read;
-  const local = parseConfigListing(read.value, false);
+  const local = parseConfigListing(read.value, false, ctx.workspace.repositoryId);
   if (local === null) return { code: "MALFORMED_GIT_OUTPUT" };
   for (const [name, c] of counts) c.own = of(local, name);
   return { value: counts };

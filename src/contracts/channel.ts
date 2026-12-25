@@ -1309,6 +1309,8 @@ export const TrustDetails = z
     mergeTools: dialogNames(z.strictObject({ tool: Text, scope: ConfigScope })),
     signing: dialogNames(z.strictObject({ key: Text, scope: ConfigScope })),
     other: dialogNames(z.strictObject({ key: Text, scope: ConfigScope })),
+    // The keys that start no program and change a connection (`connectionKey` in `trust.ts`).
+    connection: dialogNames(z.strictObject({ key: Text, scope: ConfigScope })),
   })
   .meta({ title: "TrustDetails" });
 export type TrustDetails = z.infer<typeof TrustDetails>;

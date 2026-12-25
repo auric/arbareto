@@ -35,7 +35,7 @@ Order: a fetch end counts only when the fetch entered the exclusion. The fetch e
 
 | Reason | Kind | Source |
 |---|---|---|
-| `trust` | skip | review refused with `TRUST_REQUIRED` or `TRUST_CHANGED` (R2) |
+| `trust` | skip | review refused with `TRUST_REQUIRED` or `TRUST_CHANGED` (R2). A connection setting of the repository gives it too, for example a proxy, a remote group, or a URL with a network path (001 research R16, 2026-12-25) |
 | `review` | skip | review refused with another code, or a gate read failed (R2) |
 | `helper` | skip | helper outside the list (R3); `value` is the redacted helper |
 | `remote-helper` | skip | `<transport>::` URL or `remote.<name>.vcs` (R4) |
@@ -43,6 +43,7 @@ Order: a fetch end counts only when the fetch entered the exclusion. The fetch e
 | `ssh-program` | skip | user SSH program (R5) |
 | `putty` | skip | SSH remote with PuTTY (plink) (R5) |
 | `git-proxy` | skip | `git` URL with `GIT_PROXY_COMMAND`, `core.gitProxy`, or a WSL Git (FR-015) |
+| `connection` | skip | The resolved URL is a `file://<host>` URL or a UNC path of a Windows Git, and no approval of this repository covers it, for example through an `insteadOf` entry of the user (001 research R16, 2026-12-25) |
 | `offline` | pause | no internet connection profile (R8) |
 | `cost-unknown` | pause | cost type Unknown, or a failed cost call (R8) |
 | `metered` | pause | any other cost fact than Unrestricted without flags (R8) |

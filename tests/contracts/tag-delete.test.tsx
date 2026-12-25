@@ -40,7 +40,7 @@ const G8a = "Delete tag";
 const G9 = "Deleted tag v1.0.";
 const G10 = "The tag changed after the review. Git deleted nothing.";
 const G57 = "The review expired. Arbareto changed nothing. Select Delete tag again.";
-const G58 = "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.";
+const G58 = "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.";
 
 async function del(name: string) {
   const row = await sidebarRow(name);

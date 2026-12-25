@@ -1865,7 +1865,7 @@ describe("F07 per-worktree records (contract §7 \"Trust approval store\")", () 
 describe("stale record (contract §7 \"Mutation trust\")", () => {
   // Every repository-controlled integration of F17: filters, monitor, diff tools, and the pre-commit hook.
   function removeIntegrations(repo: string): void {
-    for (const key of ["filter.canary.clean", "filter.proc.process", "core.fsmonitor", "diff.external", "diff.tcv.textconv"]) config(repo, "--unset", key);
+    for (const key of ["filter.canary.clean", "filter.proc.process", "core.fsmonitor", "diff.external", "diff.tcv.textconv", "http.extraheader"]) config(repo, "--unset", key);
     rmSync(join(repo, ".git", "hooks", "pre-commit"));
   }
 
@@ -3276,6 +3276,9 @@ describe("trust class workbench (T033)", () => {
           ["gpg.ssh.defaultKeyCommand", run.command],
           // ll-merge.c `ll_ext_merge` runs a merge driver with `use_shell` (contract Δ7).
           ["merge.canary.driver", `${run.command} %O %A %B`],
+          // A switch runs the LFS smudge filter, and its download runs these programs (`program-keys.test.ts`).
+          ["core.sshCommand", run.command],
+          ["credential.helper", `!${run.command}`],
           // The 001 condition `hooksPathControlled`.
           ["core.hooksPath", ".githooks"],
         ];
@@ -3292,12 +3295,10 @@ describe("trust class workbench (T033)", () => {
           expect(await reviewed(event)).toEqual({ label: event, state: "failed", code: "TRUST_REQUIRED", token: undefined });
           rmSync(join(f.repo, ".git", "hooks", event));
         }
-        // Plan.md D12 lists neither the commit hook nor the transport programs, so a review needs no approval for them.
+        // Plan.md D12 lists neither the commit hook nor the push hook, so a review needs no approval for them.
         const others: [string, () => void][] = [
           ["pre-commit", () => hookAt(f, "pre-commit", run.command)],
           ["pre-push", () => hookAt(f, "pre-push", run.command)],
-          ["core.sshCommand", () => void wb(wbRepoOf(f), ["config", "core.sshCommand", run.command])],
-          ["credential.helper", () => void wb(wbRepoOf(f), ["config", "credential.helper", `!${run.command}`])],
           ["protocol.allow", () => void wb(wbRepoOf(f), ["config", "protocol.allow", "always"])],
         ];
         for (const [label, add] of others) {

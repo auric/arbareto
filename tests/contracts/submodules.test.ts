@@ -471,7 +471,7 @@ describe("URL redaction (contract §7 'URL user information')", () => {
     expect(redactUrlUserInfo(line)).toBe(shown);
     const bytes = new TextEncoder().encode(line);
     for (let cut = 0; cut <= bytes.length; cut++) {
-      const tail = createTailCollector("plain");
+      const tail = createTailCollector("plain", null);
       tail.push(bytes.subarray(0, cut));
       tail.push(bytes.subarray(cut));
       expect(tail.outputTail()).toBe(shown);

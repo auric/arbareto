@@ -527,7 +527,7 @@ export async function observeUpdateRows(ctx: ObserveContext, reads: readonly Upd
         if (at === null) return [];
         const listed = await git(submoduleConfigListArgs(at), TRUST_INPUT_BYTES);
         if (listed.code !== 0) throw new ReadHalt({ code: "GIT_FAILED" });
-        const parsed = parseConfigListing(listed.out, false);
+        const parsed = parseConfigListing(listed.out, false, w.repositoryId);
         if (parsed === null) throw new ReadHalt({ code: "MALFORMED_GIT_OUTPUT" });
         return parsed;
       })();

@@ -223,7 +223,7 @@ This feature changes these requirements for builds that include it. The earlier 
 
 #### Run
 
-- **FR-030**: Start MUST run `git rebase --interactive` on the selected commit with explicit options for autosquash, update refs, Rebase merges, autostash, and empty commits (plan.md D7). The user's Git configuration MUST NOT change. A `-c` override MUST NOT be used.
+- **FR-030**: Start MUST run `git rebase --interactive` on the selected commit with explicit options for autosquash, update refs, Rebase merges, autostash, and empty commits (plan.md D7). The user's Git configuration MUST NOT change. A `-c` override MUST NOT be used, with one exception (amended 2026-12-25): `-c rebase.instructionFormat= -c i18n.logOutputEncoding=UTF-8`. Both keys change only the text of the todo list. A repository value of either key can add an `exec` line, and Git runs that line (001 research R16).
 - **FR-031**: `GIT_SEQUENCE_EDITOR` MUST name only the app-owned rebase editor program. Its value MUST hold no text from the user, the repository, or the Git configuration. The user's `sequence.editor` and `core.editor` MUST NOT run.
 - **FR-032**: Before it writes, the program MUST compare Git's rebase state (the branch name, the base, and the original HEAD) with the bound values. On a difference, it MUST write nothing to the todo and MUST fail, so Git ends without a change. The app MUST then report a stale result from fresh reads.
 - **FR-033**: Reword and group messages MUST reach Git through the same program as `GIT_EDITOR`, for each Git process that the app starts for this rebase. The program MUST write a prepared message only when Git processes the todo line of that message. Every other editor call MUST keep the message that Git prepared.

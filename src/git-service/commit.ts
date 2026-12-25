@@ -196,7 +196,7 @@ async function targetRefusal(ctx: ObserveContext, b: CommitBinding): Promise<Ref
 // Contract §9: `git var` checks identity last. Git documents no exit status for a missing identity, so a nonzero exit gives GIT_FAILED with the tail of its stderr.
 async function identityRefusal(ctx: ObserveContext): Promise<Refusal | Stop | null> {
   for (const args of [authorIdentArgs(), committerIdentArgs()]) {
-    const tail = createTailCollector("plain");
+    const tail = createTailCollector("plain", ctx.workspace.repositoryId);
     const run = ctx.runner.run({
       operationId: ctx.operationId,
       context: contextOf(ctx.workspace),
@@ -377,7 +377,7 @@ export function createCommitter(o: CommitterOptions) {
       if (ending !== null) return await refuse(ending);
 
       // Contract §9 "Commit failure output": only stderr bytes before the exit reply enter the tail.
-      const tail = createTailCollector("plain");
+      const tail = createTailCollector("plain", w.repositoryId);
       const stall = trackStall(registry, operationId, () => registry.progress(operationId, "commit-handoff"), () => {
         const hook = w.wsl !== undefined ? wslCommitRemedy({ worktreeRoot: w.worktreeRoot, wsl: w.wsl }, null, false) : installation.selectedPath === null ? null : commitRemedy(installation.selectedPath, w.worktreeRoot, null, false);
         return hook?.command ? { command: hook.command, text: COMMIT_STALL_TEXT } : { text: COMMIT_STALL_TEXT };

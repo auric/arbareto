@@ -746,7 +746,7 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
       const config = await git(submoduleConfigListArgs(location), { max: TRUST_INPUT_BYTES });
       if (config.limited) throw failed("OUTPUT_LIMIT");
       if (config.code !== 0) throw failed("GIT_FAILED");
-      const entries = parseConfigListing(config.out, false);
+      const entries = parseConfigListing(config.out, false, w.repositoryId);
       if (entries === null) throw failed("MALFORMED_GIT_OUTPUT");
       return { gitDir, hooks, entries, bytes: config.out.length };
     };

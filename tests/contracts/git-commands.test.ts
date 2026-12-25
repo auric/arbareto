@@ -503,12 +503,12 @@ test("the T227 superproject submodule reads are exact", () => {
 test("the T227 submodule step arrays are exact", () => {
   const N = "--no-lazy-fetch";
   expect(commands.submoduleCloneArgs("C:/repo", "lib/a[1]")).toEqual([N, "-c", "fetch.recurseSubmodules=no", "-C", "C:/repo", "submodule", "update", "--init", "--progress", "--", ":(literal)lib/a[1]"]);
-  expect(commands.submoduleCheckoutArgs("C:/repo", "lib/a")).toEqual([N, "-C", "C:/repo", "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)lib/a"]);
+  expect(commands.submoduleCheckoutArgs("C:/repo", "lib/a")).toEqual([N, "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", "-C", "C:/repo", "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)lib/a"]);
   expect(commands.submoduleRegisterArgs("C:/repo", "lib/a")).toEqual([N, "-C", "C:/repo", "submodule", "init", "--", ":(literal)lib/a"]);
   // T231: a nested row runs its steps in the worktree of its parent submodule (contract §12 "Update protocol" step 5).
   const S = ["-C", "C:/repo/mid", "--git-dir=.git"];
   expect(commands.submoduleCloneArgs("C:/repo/mid", "leaf", true)).toEqual([N, "-c", "fetch.recurseSubmodules=no", ...S, "submodule", "update", "--init", "--progress", "--", ":(literal)leaf"]);
-  expect(commands.submoduleCheckoutArgs("C:/repo/mid", "leaf", true)).toEqual([N, ...S, "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)leaf"]);
+  expect(commands.submoduleCheckoutArgs("C:/repo/mid", "leaf", true)).toEqual([N, "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", ...S, "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)leaf"]);
   expect(commands.submoduleRegisterArgs("C:/repo/mid", "leaf", true)).toEqual([N, ...S, "submodule", "init", "--", ":(literal)leaf"]);
   expect(commands.submoduleFetchArgs("C:/repo/lib/a")).toEqual([N, "-C", "C:/repo/lib/a", "--git-dir=.git", "fetch", "--progress", "--no-recurse-submodules"]);
   expect(commands.submoduleFallbackFetchArgs("C:/repo/lib/a", "origin", SHA256, "sha256")).toEqual([N, "-C", "C:/repo/lib/a", "--git-dir=.git", "fetch", "--progress", "--no-recurse-submodules", "--", "origin", SHA256]);

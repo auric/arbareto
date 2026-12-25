@@ -2241,7 +2241,7 @@ export const SyncSettingsResult = z.union([SyncSettings, PuttyRefused]).meta({ t
 
 // ---- Feature 027 event (contract Δ1, data-model §3 and §4) ----
 
-export const BACKGROUND_SKIP_REASONS = ["trust", "review", "helper", "remote-helper", "scheme", "ssh-program", "putty", "git-proxy"] as const;
+export const BACKGROUND_SKIP_REASONS = ["trust", "review", "helper", "remote-helper", "scheme", "ssh-program", "putty", "git-proxy", "connection"] as const;
 export const BACKGROUND_PAUSE_REASONS = ["offline", "cost-unknown", "metered", "hidden", "unsupported"] as const;
 // The public frame `{ "kind": "public", "event": … }`. The renderer keeps the latest one. `value` is the redacted helper of reason `helper`.
 export const ServiceEvent = z

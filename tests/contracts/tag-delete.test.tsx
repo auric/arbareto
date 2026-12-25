@@ -95,6 +95,10 @@ describe("017 T015 Delete tag: entry and review (FR-003, FR-006, plan D2, D9)", 
     await answer(double.pending("reviewWorkbench"), { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" });
     expect(alertDialog()).toBeNull();
     expect(text(footer())).toContain("UNKNOWN_TARGET");
+    await del("v1.0");
+    await answer(double.pending("reviewWorkbench"), { requestId: crypto.randomUUID(), state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "letter-case" } });
+    expect(alertDialog()).toBeNull();
+    expect(text(footer())).toContain("Another tag has the name v1.0 in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again.");
     expect(double.count("runWorkbench")).toBe(0);
   });
 });

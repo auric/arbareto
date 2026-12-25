@@ -5,7 +5,7 @@
 // The oracle is Git's own refusal of the same command.
 
 import { expect } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { approved, review } from "./bisect-harness";
@@ -290,6 +290,38 @@ caseTest("W89", "HEAD on MAIN with a packed main at the same commit: Delete, the
   expect(gitRuns(app, ["rev-parse", "-q", "--verify", "HEAD"], [1])).toBe(false);
 }, TIMEOUT_MS);
 
+// Git reads a link in `refs/heads` as a branch, and a delete of that branch removes the link only.
+caseTest("W101", "HEAD on a link to the file of main holds main; the link itself stays free for Delete and Rename", SHELL, async () => {
+  const t = twin("case-link", FILES);
+  const app = t.app;
+  git(app, ["branch", "all"]);
+  try {
+    symlinkSync("main", join(app, ".git", "refs", "heads", "alias"), "file");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    return console.log("SKIP: this account cannot make a symbolic link");
+  }
+  git(app, ["checkout", "-q", "alias"]);
+  expect(refsOf(app)).toEqual(["alias", "all", "main"]);
+  const root = gitText(app, ["rev-parse", "--show-toplevel"]).trim();
+  await withService({ name: "case-link" }, async (service) => {
+    const of = (action: string, branch: string, more: object = {}) => answer(service, app, { action, ref: `refs/heads/${branch}`, ...more });
+    expect(await rowsOf(service, app)).toEqual([]);
+    expect(await of("delete-branch", "main")).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "current-branch" } });
+    expect(await of("rename-branch", "main", { name: "new" })).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "other-worktree", worktree: root } });
+    git(app, ["checkout", "-q", "main"]);
+    expect(await of("delete-branch", "alias")).toEqual(PLAN);
+    expect(await of("rename-branch", "alias", { name: "new" })).toEqual(PLAN);
+  });
+  // The oracle: the delete of the link keeps `main`, and the delete of `main` leaves HEAD on the link without a commit.
+  git(app, ["branch", "-D", "alias"]);
+  expect(refsOf(app)).toEqual(["all", "main"]);
+  symlinkSync("main", join(app, ".git", "refs", "heads", "alias"), "file");
+  git(app, ["checkout", "-q", "alias"]);
+  git(app, ["branch", "-D", "main"]);
+  expect(gitRuns(app, ["rev-parse", "-q", "--verify", "HEAD"], [1])).toBe(false);
+}, TIMEOUT_MS);
+
 caseTest("W89", "A reftable repository keeps topic and Topic apart, so both stay free for Delete, the merged list, and Rename", SHELL, async () => {
   const t = twin("case-reftable", FILES);
   const app = t.app;
@@ -317,4 +349,25 @@ caseTest("W89", "The combined remote and local delete refuses a packed local bra
     gitRun(c.h, c.repo, ["pack-refs", "--all"]);
     expect((await reviewSync(service, r, payloadOf("refs/remotes/origin/feature", "refs/heads/feature"))).state).toBe("succeeded");
   });
+}, TIMEOUT_MS);
+
+// The server can have deleted `Feature`, so its tracking branch here can be the last ref of a commit.
+caseTest("W101", "The remote delete refuses a packed tracking branch that shares its file with another tracking branch", SHELL, async () => {
+  const c = copyOf(buildBase("case-tracking"));
+  gitRun(c.h, c.repo, ["pack-refs", "--all"]);
+  gitRun(c.h, c.repo, ["update-ref", "refs/remotes/origin/Feature", "refs/remotes/origin/feature"]);
+  if (gitRun(c.h, c.repo, ["config", "--bool", "core.ignorecase"]).stdout.toString("utf8").trim() !== "true") return console.log("SKIP: the file system is case-sensitive");
+  const tracking = () => gitRun(c.h, c.repo, ["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"]).stdout.toString("utf8").split("\n").filter((ref) => ref.toLowerCase() === "origin/feature");
+  expect(tracking()).toEqual(["origin/Feature", "origin/feature"]);
+  await withService({ name: "case-tracking" }, async (service) => {
+    const r = await register(service, c.repo);
+    expect<unknown>(refusalOf(await reviewSync(service, r, payloadOf("refs/remotes/origin/feature")))).toEqual(TWIN);
+    gitRun(c.h, c.repo, ["pack-refs", "--all"]);
+    expect((await reviewSync(service, r, payloadOf("refs/remotes/origin/feature"))).state).toBe("succeeded");
+  });
+  // The oracle: the push removes both tracking branches.
+  gitRun(c.h, c.repo, ["update-ref", "-d", "refs/remotes/origin/Feature"]);
+  gitRun(c.h, c.repo, ["update-ref", "refs/remotes/origin/Feature", "refs/remotes/origin/feature"]);
+  gitRun(c.h, c.repo, ["push", "-q", "origin", "--delete", "feature"]);
+  expect(tracking()).toEqual([]);
 }, TIMEOUT_MS);

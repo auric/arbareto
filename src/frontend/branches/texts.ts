@@ -138,6 +138,9 @@ export function remoteRefusalText(response: BridgeResponse, names: RemoteNames):
 /** The step that writes the checked paths, and the name of the action that is unavailable. */
 export type PathWriter = readonly [step: string, action: string];
 const SWITCH: PathWriter = ["switch", "Discard"];
+/** `kind` is the kind of the refused ref. */
+export const sharedFile = (kind: "branch" | "tag", name: string) =>
+  `Another ${kind} has the name ${name} in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again.`;
 export const REASONS: Record<string, (r: Record<string, unknown>, branch: string, writer?: PathWriter) => string> = {
   "no-tracking-refspec": () => "No refspec of a remote maps this branch, so Git cannot set up tracking. Check out the commit only.",
   "several-tracking-remotes": (r) => `The refspecs of ${(r.remotes as string[]).join(", ")} map this branch, so Git cannot set up tracking. Check out the commit only.`,
@@ -147,7 +150,7 @@ export const REASONS: Record<string, (r: Record<string, unknown>, branch: string
   "invalid-name": () => "Git does not accept this branch name.",
   "name-exists": (r) => `The branch ${shortRef(String(r.ref))} exists. Use another name.`,
   "config-in-include": (_, branch) => `An included configuration file sets branch.${branch}. Git cannot remove that setting here, so delete the branch in a terminal.`,
-  "letter-case": (_, branch) => `Another branch has the name ${branch} in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again.`,
+  "letter-case": (_, branch) => sharedFile("branch", branch),
   "current-branch": () => T.deleteCurrent,
   "other-worktree": (r) => (typeof r.operation === "string" ? T.operationHolds(String(r.worktree), r.operation) : T.otherWorktree(String(r.worktree))),
   "head-unresolved": (r) => `Git cannot read the HEAD of the worktree ${String(r.worktree)}, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.`,

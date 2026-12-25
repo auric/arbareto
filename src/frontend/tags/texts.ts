@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import { sharedFile } from "../branches/texts";
 import type { BridgeResponse } from "../bridge";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
@@ -74,9 +75,10 @@ export function remoteRefusal(response: BridgeResponse, remote: string): string 
   return response.code === "SYNC_UNAVAILABLE" && typeof reason === "string" ? (REMOTE_REFUSALS[reason]?.(remote) ?? null) : null;
 }
 
-/** G13e, or G58 for a declined repository trust. Null keeps the coded form. No repository trust opens the `target` gate, so its refusal keeps the coded form. */
-export function tagRefusal(response: BridgeResponse): string | null {
+/** G13e, the shared ref file of `name`, or G58 for a declined repository trust. Null keeps the coded form. No repository trust opens the `target` gate, so its refusal keeps the coded form. */
+export function tagRefusal(response: BridgeResponse, name: string): string | null {
   if ((response.code === "TRUST_REQUIRED" || response.code === "TRUST_CHANGED") && trustGate(response) !== "target") return INTEGRATE.trust;
   const reason = isObject(response.result) ? response.result.reason : undefined;
+  if (response.code === "WORKBENCH_UNAVAILABLE" && reason === "letter-case") return sharedFile("tag", name);
   return response.code === "SYNC_UNAVAILABLE" && reason === "no-remotes" ? NO_REMOTES : null;
 }

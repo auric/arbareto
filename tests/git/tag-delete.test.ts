@@ -301,3 +301,29 @@ caseTest(TASK, "FR-006: the reference-transaction hook of a tag delete runs only
   });
   expect(readFileSync(log, "utf8")).toContain(`${tip} ${"0".repeat(tip.length)} ${ref}\ncommitted\n`);
 }, TIMEOUT_MS);
+
+// refs/files-backend.c opens the file of `ONLY` for a packed `only`.
+caseTest("W101", "A packed tag that shares the file of a tag in other letter case refuses Delete until git pack-refs, and the other tags stay free", SHELL, async () => {
+  const f = build();
+  git(f, ["tag", "only", f.oids.unreachable!]);
+  git(f, ["tag", "-d", "vA"]);
+  git(f, ["pack-refs", "--all"]);
+  git(f, ["tag", "ONLY", "only"]);
+  if (!existsSync(join(f.repo, ".git", "refs", "tags", "only"))) return console.log("SKIP: the file system is case-sensitive");
+  const twins = () => git(f, ["for-each-ref", "--format=%(refname:short)", "refs/tags"]).split("\n").filter((name) => name.toLowerCase() === "only");
+  expect(twins()).toEqual(["ONLY", "only"]);
+  await withSync("w101-tag-case", async (service) => {
+    const r = await open(service, f.repo);
+    const refused = await review(service, r, { action: "delete-tag", ref: "refs/tags/only" });
+    expect({ ...outcome(refused), result: refused.result }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "letter-case" } });
+    for (const name of ["ONLY", "v1"]) await reviewed(service, r, `refs/tags/${name}`);
+    git(f, ["pack-refs", "--all"]);
+    await reviewed(service, r, "refs/tags/only");
+  });
+  // The oracle: Git removes both tags, and no ref holds the commit.
+  git(f, ["tag", "-d", "ONLY"]);
+  git(f, ["tag", "ONLY", "only"]);
+  git(f, ["update-ref", "--no-deref", "-d", "refs/tags/only"]);
+  expect(twins()).toEqual([]);
+  expect(git(f, ["for-each-ref", `--contains=${f.oids.unreachable}`])).toBe("");
+}, TIMEOUT_MS);

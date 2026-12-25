@@ -6,6 +6,7 @@
 
 import { settle } from "./branch-ops";
 import { isTagRef } from "./commands";
+import { fileCheck } from "./ref-facts";
 import { commitsOf, copyRefs, dropRef, refKey } from "./sync-review";
 import { tagTarget } from "./tag-sync";
 import { deleteTagArgs, tagOnlyCountArgs, tagOnlyListArgs } from "./workbench-commands";
@@ -18,6 +19,8 @@ registerWorkbenchAction("delete-tag", {
   async observe(ctx, p) {
     const tag = await tagTarget(ctx, p.ref);
     if (!("value" in tag)) return tag;
+    const file = await fileCheck(ctx, p.ref);
+    if (!("value" in file)) return file;
     const t = tag.value;
     const of = ctx.workspace.objectFormat;
     // Research.md R2: the commits that only this tag holds. A tag of a tree or a blob holds no commit.

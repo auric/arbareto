@@ -436,6 +436,30 @@ export function ownTree(pid: number, killOnClose = false): ProcessTree {
     if (!kernel32().QueryInformationJobObject(job, infoClass, ptr(info), bytes, null)) throw new Error(`QueryInformationJobObject ${infoClass} failed: ${kernel32().GetLastError()}`);
     return new DataView(info.buffer);
   };
+  const endAndWait = (timeoutMs: number): number[] => {
+    const until = performance.now() + timeoutMs;
+    // A process can leave the Job list before its process object is signaled, so the handles come before the end.
+    const held = members(listed());
+    try {
+      if (!kernel32().TerminateJobObject(job, 1)) throw new Error(`TerminateJobObject failed: ${kernel32().GetLastError()}`);
+      for (;;) {
+        for (const { handle } of held) {
+          const result = kernel32().WaitForSingleObject(handle, Math.max(0, Math.ceil(until - performance.now())));
+          if (result === WAIT_FAILED) throw new Error(`WaitForSingleObject failed: ${kernel32().GetLastError()}`);
+          if (result === WAIT_TIMEOUT) return held.filter((m) => kernel32().WaitForSingleObject(m.handle, 0) === WAIT_TIMEOUT).map((m) => m.pid);
+        }
+        // A process that started after the first list.
+        const pids = listed();
+        if (pids.length === 0) return [];
+        if (performance.now() >= until) return pids;
+        const more = members(pids);
+        held.push(...more);
+        if (more.length === 0) Bun.sleepSync(JOB_POLL_MS);
+      }
+    } finally {
+      for (const { handle } of held) kernel32().CloseHandle(handle);
+    }
+  };
   return {
     accounting() {
       const basic = query(JOB_ACCOUNTING_CLASS, JOB_ACCOUNTING_BYTES);
@@ -459,33 +483,9 @@ export function ownTree(pid: number, killOnClose = false): ProcessTree {
       }
     },
     end() {
-      if (!kernel32().TerminateJobObject(job, 1)) return;
-      for (const until = performance.now() + TERMINATE_WAIT_MS; active() > 0 && performance.now() < until; ) Bun.sleepSync(JOB_POLL_MS);
+      if (active() > 0) endAndWait(TERMINATE_WAIT_MS);
     },
-    endAndWait(timeoutMs) {
-      const until = performance.now() + timeoutMs;
-      // A process can leave the Job list before its process object is signaled, so the handles come before the end.
-      const held = members(listed());
-      try {
-        if (!kernel32().TerminateJobObject(job, 1)) throw new Error(`TerminateJobObject failed: ${kernel32().GetLastError()}`);
-        for (;;) {
-          for (const { handle } of held) {
-            const result = kernel32().WaitForSingleObject(handle, Math.max(0, Math.ceil(until - performance.now())));
-            if (result === WAIT_FAILED) throw new Error(`WaitForSingleObject failed: ${kernel32().GetLastError()}`);
-            if (result === WAIT_TIMEOUT) return held.filter((m) => kernel32().WaitForSingleObject(m.handle, 0) === WAIT_TIMEOUT).map((m) => m.pid);
-          }
-          // A process that started after the first list.
-          const pids = listed();
-          if (pids.length === 0) return [];
-          if (performance.now() >= until) return pids;
-          const more = members(pids);
-          held.push(...more);
-          if (more.length === 0) Bun.sleepSync(JOB_POLL_MS);
-        }
-      } finally {
-        for (const { handle } of held) kernel32().CloseHandle(handle);
-      }
-    },
+    endAndWait,
     close() {
       kernel32().CloseHandle(job);
     },

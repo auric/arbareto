@@ -49,7 +49,7 @@ describe("dialog height", () => {
     await act(async () => root.render(<DeleteConfirm plan={{ mode: "permanent", tracked: 0, wsl: false, folder: btoa("many"), files: { count: 45, paths } } as never} onConfirm={() => {}} onCancel={() => {}} />));
     const popup = document.querySelector('[data-slot="dialog-content"]')!;
     const classes = [...popup.classList];
-    for (const name of ["max-h-[calc(100%-2rem)]", "overflow-y-auto", "scroll-pb-[calc(2*var(--h-button)+2rem)]", "*:shrink-0", `${ROW}sticky`, `${ROW}bottom-0`, `${ROW}bg-popover`]) expect(classes).toContain(name);
+    for (const name of ["max-h-[calc(100%-2rem)]", "overflow-y-auto", "[&_input]:scroll-mb-[calc(2*var(--h-button)+2rem)]", "*:shrink-0", `${ROW}sticky`, `${ROW}bottom-0`, `${ROW}bg-popover`]) expect(classes).toContain(name);
     const row = popup.lastElementChild!;
     expect([...row.children].map((child) => [child.tagName, child.textContent])).toEqual([
       ["BUTTON", "Cancel"],

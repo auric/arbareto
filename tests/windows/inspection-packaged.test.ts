@@ -1173,14 +1173,14 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Delete", MOD.Shift);
         const dialog = dialogWith("Delete 25 files permanently?");
         await until<boolean>(s.c, "the Delete confirmation", `!!(${dialog}) && (${dialog}).getAnimations().length === 0`, (v) => v, ACTION_WAIT_MS);
-        const state = await s.c.evaluate<{ buttons: { text: string; inside: boolean; hit: boolean }[]; list: number; focus: string }>(`(() => {
+        const state = await s.c.evaluate<{ buttons: { text: string; inside: boolean; hit: boolean }[]; list: number; focus: string; scrolled: number }>(`(() => {
           ${INSIDE_WINDOW}
           const d = ${dialog};
           const buttons = [...d.querySelectorAll('button')].map((b) => {
             const r = b.getBoundingClientRect();
             return { text: b.textContent.trim(), inside: inside(r), hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
           });
-          return { buttons, list: d.querySelector('ul').clientHeight, focus: document.activeElement.textContent.trim() };
+          return { buttons, list: d.querySelector('ul').clientHeight, focus: document.activeElement.textContent.trim(), scrolled: d.scrollTop };
         })()`);
         console.log(`DIALOG ${TASK}: ${js(state)}`);
         expect(state.buttons).toEqual([
@@ -1189,6 +1189,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         ]);
         expect(state.list).toBeGreaterThan(0);
         expect(state.focus).toBe("Cancel");
+        // The focus on Cancel must not scroll the title away.
+        expect(state.scrolled).toBe(0);
         for (let i = 0; i < 12; i++) for (const params of PAGE_DOWN_KEYS) await s.c.send("Input.dispatchKeyEvent", params);
         const warning = `(() => {
           const d = ${dialog};

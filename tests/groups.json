@@ -31,7 +31,7 @@
     "tests/git/history-stale.test.ts": "builds or reads H200K; asserts a load cancel within 1,000 ms",
     "tests/git/history-topology.test.ts": "builds or reads H200K",
     "tests/git/history-view.test.ts": "builds or reads H200K",
-    "tests/git/command-log-time.test.ts": "asserts a record append within 0.1 ms at p95 and the heap growth of 1,000 records",
+    "tests/git/command-log-time.test.ts": "asserts a record append within 0.1 ms at p95, a poll read within 5 ms, and the heap growth of 1,000 records",
     "tests/git/ignore-preview.test.ts": "builds or reads the 100,001-path preview fixture",
     "tests/git/multi-stage.test.ts": "builds 100,000 untracked files",
     "tests/git/mutation-lifecycle.test.ts": "asserts child ends within END_MS and reports maintenance run time",

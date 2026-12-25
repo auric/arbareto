@@ -26,7 +26,7 @@ import { startHttpRemote, within } from "../support/http-remote";
 import { makeKeyPair, sshCommand, sshTools, startSshServer, type SshTools } from "../support/ssh-server";
 import { UPDATE_CHECK_DEADLINE_MS, type UpdateStatus } from "../../src/contracts/update-check";
 import { appRequest } from "./autofetch-app";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { connectPage, freePort, IPC_ORIGIN, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, selectGit, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { withProbe } from "./probe-window";
 import { close, ControlType, find, findWindow, focus, foregroundPid, foregroundSkip, inputDesktopSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
@@ -345,6 +345,18 @@ describe.skipIf(process.platform !== "win32")("T079 packaged no network without 
           const { updateCheck } = await appResult<{ updateCheck: boolean }>(s, "readToolSettings");
           const { channel } = (await appResult<{ buildIdentity: { channel: "local" | "preview" } }>(s, "getEnvironment")).buildIdentity;
           const status = await appResult<UpdateStatus>(s, "readUpdateStatus");
+          // T058, plan.md "Budgets" "Update check": the renderer tasks above 50 ms (W3C Long Tasks) and the time of the `checkForUpdate` call. The page buffers both, because the check can start before the CDP connection.
+          const facts = await s.c.evaluate<{ check: { start: number; end: number } | null; long: { start: number; duration: number }[] }>(`new Promise((done) => {
+            const long = [];
+            new PerformanceObserver((list) => long.push(...list.getEntries().map((e) => ({ start: e.startTime, duration: e.duration })))).observe({ type: 'longtask', buffered: true });
+            const e = performance.getEntriesByType('resource').find((e) => e.name.startsWith('${IPC_ORIGIN}/check_for_update'));
+            setTimeout(() => done({ check: e ? { start: e.startTime, end: e.responseEnd } : null, long }), 200);
+          })`);
+          const { check } = facts;
+          if (channel !== "preview" || !stored) console.log(`RECORD 018-T058 update check: not measured: channel ${channel}, setting ${stored}; only a preview build with the setting on checks for an update (unverified)`);
+          else if (check === null) console.log("RECORD 018-T058 update check: not measured: the page has no resource entry of check_for_update (unverified)");
+          // The boot runs beside the check, and Long Tasks names no cause. So this is a record, not a budget check.
+          else console.log(`RECORD 018-T058 update check: ${Math.round(check.end - check.start)} ms; budget ${UPDATE_CHECK_DEADLINE_MS} ms; main-thread tasks above 50 ms during the check ${js(facts.long.filter((t) => t.start < check.end && t.start + t.duration > check.start))}, in the session ${facts.long.length}; budget none`);
           await stopOwned();
           const run = { updateCheck, channel, status, connections: connections() - before };
           console.log(`OBSERVATION T051: ${js(run)}`);

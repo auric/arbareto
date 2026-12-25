@@ -332,7 +332,11 @@ describe("revert all unstaged changes: refusals (data-model §7, spec FR-026, FR
         expect(outcome(await run(service, r, reviewed.workbenchToken))).toEqual(SUCCEEDED);
         // The double runner records every frame and call. Production keeps no such record.
         for (const value of Object.values(service.runner)) if (Array.isArray(value)) value.length = 0;
-        for (let i = 0; i < 3; i++) Bun.gc(true);
+        // JSC can hold the scope of the ended run (`plans`, `names`) until the current event loop turn ends. Only a leak stays after a turn.
+        for (let i = 0; i < 3; i++) {
+          await new Promise((next) => setImmediate(next));
+          Bun.gc(true);
+        }
         arrays.push(heapStats().objectTypeCounts.Array ?? 0);
       }
       expect(arrays[2]! - arrays[1]!).toBeLessThan(count / 2);

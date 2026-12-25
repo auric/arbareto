@@ -193,7 +193,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 
 ## Phase 8: WP6 — packaged tests (Local: Windows, package)
 
-- [ ] T070 [US1] Write `tests/windows/bisect-packaged.test.ts` through CDP and UIA on the app copy: US1 to US4 by keyboard only, accessible names, visible focus, contrast in both themes and a contrast theme, forced colors, both densities, 150% and 225% text scale (SC-009). Control mutation: remove the bar region name.
+- [x] T070 [US1] Write `tests/windows/bisect-packaged.test.ts` through CDP and UIA on the app copy: US1 to US4 by keyboard only, accessible names, visible focus, contrast in both themes and a contrast theme, forced colors, both densities, 150% and 225% text scale (SC-009). Control mutation: remove the bar region name.
   - Open (2026-12-11): needs a packaged run.
   - Evidence 2026-12-15: the smoke part `tests/windows/bisect-packaged.test.ts` (commit 8cd8150c) gives 1 pass on the app copy built from be6378bd. On the app copy from 4220ea08 it failed on a renderer crash at bisect start; be6378bd fixes that (T064). Open: US4, both themes and a contrast theme, forced colors, both densities, 150% and 225% text, the D5 label color cue, and a packaged control run.
   - Update 2026-12-16: the smoke part `tests/windows/bisect-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. Both themes and a contrast theme, forced colors, both densities, 150% and 225% text, and the D5 label color cue moved to 0.1.9 (user decision 2026-12-16). The contrast theme case needs the user. US4 and the packaged control run stay open.
@@ -202,6 +202,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Status 2026-12-24: `tests/windows/bisect-access-packaged.test.ts` exists (86de56b5). No case ran against an app yet. Open: the run, also at 150% and 225% text, and the control on an app copy. The label color cue (plan.md D5) has no case yet. The real contrast theme needs the user.
   - Status 2026-12-24: the label color case exists (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef, with test corrections that are not merged. Open: the merge of these corrections, the other access cases, 150% and 225% text, and the control. The user must check the real contrast theme.
   - Status 2026-12-25: the bisect file and the access file are green (5 pass, 3 skip) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, 150% and 225% text, the control, and the real contrast theme.
+  - Done 2026-12-25: the bisect file (1 pass) and the access file (4 pass) are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The cases at 150% text, at 225% text, and in a real Windows contrast theme are green there too (1 pass each). The control without the bar name turned its case red (2026-12-25).
 - [ ] T071 Write `tests/windows/bisect-perf.test.ts` for SC-007 on fixture M. Record the medians. A miss stays a failure. Control mutation: add a 2 s delay to `readBisect` on the app copy; the run must fail SC-007.
   - Open (2026-12-11): needs a packaged run.
   - Added (analyze 2026-12-11), constitution VII: also record, per run, CPU seconds, process-tree private bytes, the cold time of each measure, and the input response while each run goes (plan.md "Budgets"). These records have no budget.
@@ -229,6 +230,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Status (2026-12-20): the analyze ran (T002). Open: the converge run after T093 to T097. Target: 0.1.9.
   - Status 2026-12-25: T093 to T097 are done. Open: the last analyze and converge runs.
   - Status 2026-12-25: both runs are done on the code of 27632ea7, and its document findings are corrected. Correction: T094 is open. It waits for a text approval, so this task waits too.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T094, only this record closes.
 
 ## Dependencies and parallel work
 

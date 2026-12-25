@@ -1530,6 +1530,13 @@ Host Text size runs (2026-12-21, host): T422 and the T438 assert at Text size 15
 - Still unverified: a live Text size change, a display-scale change, and a second monitor (T157).
 - Logs in local scratch `s150` and `s225`.
 
+Sandbox Text size runs (2026-12-25, T438 and T441), app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251:
+
+- Each T438 case at 150% and at 225% text is green, and its `RECORD` line matches the Text size.
+- `revert-packaged.test.ts` "SC-009" is green at both sizes. Its `RECORD` lines show `registry=150 css=1.5` and `registry=225 css=2.25`.
+- N4 gives a field `clientHeight` of 62 at 150% and 89 at 225% (T439).
+- `submodule-tree-packaged.test.ts` ran only at 225% text.
+
 Sources: [Text scaling](https://learn.microsoft.com/windows/apps/develop/input/text-scaling), [Accessible text requirements](https://learn.microsoft.com/windows/apps/design/accessibility/accessible-text-requirements#text-font-size-and-scale), [UISettings.TextScaleFactor](https://learn.microsoft.com/uwp/api/windows.ui.viewmanagement.uisettings.textscalefactor), [ICoreWebView2Controller3](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2controller3), [ShouldDetectMonitorScaleChanges](https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2controller.shoulddetectmonitorscalechanges), [wry webview2 module](https://github.com/tauri-apps/wry/blob/wry-v0.57.1/src/webview2/mod.rs), [Edge 138 notes](https://learn.microsoft.com/microsoft-edge/web-platform/release-notes/138#web-platform-features), [Edge 145 notes](https://learn.microsoft.com/microsoft-edge/web-platform/release-notes/145#web-apis), [CSS Fonts 5 text-scale meta](https://drafts.csswg.org/css-fonts-5/#text-scale-meta), [preferred-text-scale explainer](https://github.com/w3c/csswg-drafts/blob/main/css-env-1/explainers/env-preferred-text-scale.md#windows-11). Document review and a source scan only; no WebView2 run.
 
 ### Signing and deferred authenticated updates

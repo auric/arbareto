@@ -268,7 +268,7 @@
 
 ## Phase 9: Packaged Windows tests and budgets
 
-- [ ] T040 Write `tests/windows/submodule-manage-packaged.test.ts` with a fixture in `tests/windows/submodule-manage-fixture.ts`: through UIA and CDP on the app-folder copy, run Add, Remove, Sync, Initialize, and Remove leftovers (Recycle Bin per-item report); check focus order, Cancel first focus, Esc, visible focus, forced colors, contrast; IME evidence on the URL and Path fields (editable targets, full rule of constitution VI). Depends on T003, T022, T029, T033, T037.
+- [x] T040 Write `tests/windows/submodule-manage-packaged.test.ts` with a fixture in `tests/windows/submodule-manage-fixture.ts`: through UIA and CDP on the app-folder copy, run Add, Remove, Sync, Initialize, and Remove leftovers (Recycle Bin per-item report); check focus order, Cancel first focus, Esc, visible focus, forced colors, contrast; IME evidence on the URL and Path fields (editable targets, full rule of constitution VI). Depends on T003, T022, T029, T033, T037.
   - Open 2026-12-11: needs packaged runs (`tests/windows`) and the T003 review.
   - Note 2026-12-11 (late batch): T003 is done. T040 still needs T022, T029, T033, and T037.
   - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/submodule-manage-packaged.test.ts` passes Add, Synchronize URL, Initialize, and Remove by keyboard. Its control build (Remove submodule runs Cancel) fails at its own step. Update 2026-12-15: commit 7b208a7d (merged as dd25b103) lists an app-added submodule at once. Commit 341aa483 removes the restart from the suite. The suite now waits until a menu item is available before Enter. On an app copy built from 7b208a7d, the suite without the restart gives 1 of 1 pass. On a control copy with the five fixed files reverted, the suite fails at "the sub row after Add". Not yet run on a build of the merged trunk.
@@ -279,6 +279,7 @@
   - Status (2026-12-22): open. Remove leftovers is built (T017, T020 to T022), but it has no packaged case and no run with the real Recycle Bin.
   - Status 2026-12-24: four access cases exist (527f46ee), Remove leftovers with the real Recycle Bin included. All four are green in the Windows Sandbox, app copy of 1d5cdbef. In a later run there, with changed test helpers, the leftovers case is red. Open: the cause, and a stable green run.
   - Status 2026-12-25: the submodule files are green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
+  - Done 2026-12-25: the submodule file (3 pass) and the access file (4 pass) are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The leftovers case moved 30 files to the real Recycle Bin.
 - [ ] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. 0.1.8 shipped 025 without the SC-004 and SC-005 measurements. Target: 0.1.9 (user decision 2026-12-20).
@@ -287,6 +288,7 @@
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-25: the submodule files are green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, T041, and the control.
+  - Status 2026-12-25: the packaged file is green on the app copy of 0795ae82. The first-focus control turned its case red. Open: T041, and the records in plan.md "Budgets".
 
 ---
 

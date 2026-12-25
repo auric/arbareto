@@ -268,15 +268,17 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: `tests/windows/tools-packaged.test.ts` holds the cases (22f79e0d). PowerShell and Git Bash are green in the Windows Sandbox, app copy of 1d5cdbef. The missing-program case is red. Open: that case, Windows Terminal, and PowerShell 7. The Sandbox does not have the last two programs.
   - Status 2026-12-25: the PowerShell, Git Bash, and missing-program cases are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, Windows Terminal, and PowerShell 7.
+  - Status 2026-12-25: the PowerShell, Git Bash, and missing-program cases are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The missing program showed after 78 ms. Open: Windows Terminal, PowerShell 7, and T030.
 - [ ] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the case is in `tests/windows/tools-packaged.test.ts` (22f79e0d). It skips in the Windows Sandbox, because the desktop shell belongs to another user. Open: an attended run.
-- [ ] T054 [US3] Packaged font cases through CDP `getComputedStyle`: message box, diff line, ID cell, after Apply and after a restart (SC-005). Add the full IME evidence of constitution VI for the font name field: an `Input.imeSetComposition` composition with Enter applies nothing until the composition ends. Control mutation: apply on any Enter keydown. Depends on T034.
+- [x] T054 [US3] Packaged font cases through CDP `getComputedStyle`: message box, diff line, ID cell, after Apply and after a restart (SC-005). Add the full IME evidence of constitution VI for the font name field: an `Input.imeSetComposition` composition with Enter applies nothing until the composition ends. Control mutation: apply on any Enter keydown. Depends on T034.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): the IME evidence for the font name field. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The font cases stay open.
   - Correction 2026-12-20: no 0.1.8 waiver is needed for the font name field. US3 is 0.1.9, so the field does not ship in 0.1.8. The waiver under T055 covers the shipped panel. Target: 0.1.9.
   - Status 2026-12-24: the cases are in `tests/windows/tools-packaged.test.ts` (22f79e0d). The font case is red in the Windows Sandbox, app copy of 1d5cdbef. The cause has no record here. Open: the cause, a green run, and the control.
   - Status 2026-12-25: the font case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the control.
+  - Done 2026-12-25: the font case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. The control applies the name on each Enter, and it turned the case red (2026-12-25).
 - [ ] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
   - Open 2026-12-11: needs a packaged run.
   - Note 2026-12-11 (save size): add a packaged Save as… of a 2 to 8 MiB text. Compare the saved file bytes with the sent UTF-8 bytes, and measure the time from Save to the done text. Depends on the T020 request bound.
@@ -285,15 +287,18 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Gate (2026-12-16/17): the smoke part passed on the 0.1.8 release gate G1 app copy 229d62ca (freeze 6660f454): 1 pass, 0 fail, 0 skip. The open parts stay open.
   - Status 2026-12-20: the 1,000-record panel, the first paint budget, the status refresh, and Save as… did not run before the 0.1.8 release. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-25: the command log case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
+  - Status 2026-12-25: correction. `command-log-packaged.test.ts` is green (1 pass) on the app copy of 0795ae82, but it covers only the keys, the copy, and Clear. Open: the 1,000 records with the paint budget, the status refresh, Save as…, and the profile folder check. These parts have no packaged case.
 - [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the T051 test is green in the Windows Sandbox on an app copy. This task waits for T050.
+  - Status 2026-12-25: the T051 case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. This task waits only for T050.
 - [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes. Keyboard and names stay open.
   - Status 2026-12-20: the moved checks follow the user decision 2026-12-16, commit 8a773c2d (forced colors, themes, densities, contrast for 016 to 027). Keyboard and names did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the access case of `tests/windows/tools-packaged.test.ts` (22f79e0d) is green in the Windows Sandbox, app copy of 1d5cdbef. This task waits for T030, T044, and T050.
   - Status 2026-12-25: the access case is green again in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
+  - Status 2026-12-25: the access case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. This task waits only for T030, T044, and T050.
 - [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
   - Open 2026-12-11: needs a packaged run.
   - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.
@@ -311,9 +316,11 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 - [ ] T060 Update README "Features" and CHANGELOG with the user-visible changes only. Depends on T058, T059.
   - Open 2026-12-11: needs T058 and T059.
   - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 line 21 and README.md line 55 list the command log. The 0.1.9 part is open.
+  - Status 2026-12-25: CHANGELOG.md 0.1.9 and README.md name the 0.1.9 tools, the text settings, and the update check. Open: T058.
 - [ ] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
   - Open 2026-12-11: needs T060.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T060.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T060, only this record closes.
 - [x] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran on the 018 code (research.md R11; report in local scratch review-0118/018-027.md). It did not check the `update-check.ts` body beyond the early review, the test bodies, or the `DockedPanel` focus return. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).

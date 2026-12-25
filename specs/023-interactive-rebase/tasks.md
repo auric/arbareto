@@ -214,20 +214,25 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
 
 **Agent**: implementer for T045 to T049, scout for T050. Each run is alone, in the foreground, on an app copy.
 
-- [ ] T045 Write and run `tests/windows/interactive-rebase-packaged.test.ts`: the menu item, the editor keys and announcements, drag, Start with the trust prompt and the published check box, the band at each stop kind, the Commit view at an Edit stop, Cancel, and the close prompt of a started action. Control: remove the live region. Requirements: FR-001, FR-012, FR-020, FR-035, FR-037, FR-040 to FR-043, FR-063, SC-009. Agent: implementer. Local: package. Depends on T024, T028, T030, T034, T038, T042. Open 2026-12-11: needs the packaged build (Local: package).
+- [x] T045 Write and run `tests/windows/interactive-rebase-packaged.test.ts`: the menu item, the editor keys and announcements, drag, Start with the trust prompt and the published check box, the band at each stop kind, the Commit view at an Edit stop, Cancel, and the close prompt of a started action. Control: remove the live region. Requirements: FR-001, FR-012, FR-020, FR-035, FR-037, FR-040 to FR-043, FR-063, SC-009. Agent: implementer. Local: package. Depends on T024, T028, T030, T034, T038, T042. Open 2026-12-11: needs the packaged build (Local: package).
   - Status 2026-12-24: `tests/windows/interactive-rebase-packaged.test.ts` exists (14a730c3). Its five T045 cases are green in the Windows Sandbox on the app copy of 463e877d. Open: the named control (no live region) on an app copy.
   - Status 2026-12-25: `interactive-rebase-packaged.test.ts` is green (9 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the named control.
-- [ ] T046 Record the constitution VI CDP evidence for the non-editable list focus (plan.md "Constitution Check"). Requirements: FR-012, FR-063. Agent: implementer. Local: package. Depends on T045. Open 2026-12-11: needs the packaged build (Local: package). Amended (2026-12-22): the evidence also covers Ctrl+Enter on the list (FR-012).
+  - Done 2026-12-25: `interactive-rebase-packaged.test.ts` is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 9 pass, 0 fail. The control without the live region turned the T045 case red (2026-12-25).
+- [x] T046 Record the constitution VI CDP evidence for the non-editable list focus (plan.md "Constitution Check"). Requirements: FR-012, FR-063. Agent: implementer. Local: package. Depends on T045. Open 2026-12-11: needs the packaged build (Local: package). Amended (2026-12-22): the evidence also covers Ctrl+Enter on the list (FR-012).
   - Status 2026-12-24: the case is red in the Windows Sandbox on the app copy of 463e877d. `Input.imeSetComposition` starts a composition on the todo list, and E arrives with `isComposing` true. The cause is not known. Open: the cause, the fix, and a green run.
   - Status 2026-12-24: the red case was a test fault. The page caret stayed in the History filter, and the test composed at that caret. The fix clears the caret first (merge 1d5cdbef). With this fix, the case is green in the Windows Sandbox on an app copy. This task waits for T045.
-- [ ] T047 Record the full IME evidence for the Reword and group message fields. Requirements: FR-013, FR-014, FR-063. Agent: implementer. Local: package. Depends on T045. Open 2026-12-11: needs the packaged build (Local: package). Amended (2026-12-22): the evidence also covers Ctrl+Enter in a field. It starts the rebase, but not during a composition.
+  - Done 2026-12-25: the list case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). No composition starts on the list. E, Alt+Down, and Ctrl+Enter arrive with `isComposing` false and act.
+- [x] T047 Record the full IME evidence for the Reword and group message fields. Requirements: FR-013, FR-014, FR-063. Agent: implementer. Local: package. Depends on T045. Open 2026-12-11: needs the packaged build (Local: package). Amended (2026-12-22): the evidence also covers Ctrl+Enter in a field. It starts the rebase, but not during a composition.
   - Status 2026-12-24: the Reword and group message cases are green in the Windows Sandbox on the app copy of 463e877d. This task waits for T045.
-- [ ] T048 The orchestrator asks the user to confirm budgets B1 to B4 (plan.md "Budgets"). Record the answer in plan.md. No measurement runs before it. Requirements: SC-010. Agent: orchestrator. Depends on T045. Status (2026-12-21): the user approved B1 to B4 on 2026-12-11. plan.md records it. Open: T045.
+  - Done 2026-12-25: the Reword and group message cases are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 2 pass, 0 fail. Ctrl+Enter starts nothing during a composition, and it starts the rebase after it.
+- [x] T048 The orchestrator asks the user to confirm budgets B1 to B4 (plan.md "Budgets"). Record the answer in plan.md. No measurement runs before it. Requirements: SC-010. Agent: orchestrator. Depends on T045. Status (2026-12-21): the user approved B1 to B4 on 2026-12-11. plan.md records it. Open: T045.
+  - Done 2026-12-25: T045 is done. plan.md "Budgets" holds the user approval of 2026-12-11.
 - [ ] T049 Write and run `tests/windows/interactive-rebase-perf.test.ts` for B1 to B4. Record cold and warm timings, input latency, UI stalls, CPU, and complete process-tree memory (constitution VII). Control: add a 500 ms wait to the editor open, which must fail B1. Requirements: SC-010. Agent: implementer. Local: package. Depends on T048. Open 2026-12-11: needs the packaged build and T048.
   - Status 2026-12-24: `tests/windows/interactive-rebase-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC, and the named control on an app copy.
 - [ ] T050 Run the quickstart.md walk-through on the packaged build. Record the build, the OS, the Git versions, and each result in research.md. Requirements: SC-001, SC-009. Agent: scout. Local: package. Depends on T044, T049. Open 2026-12-11: needs the packaged build (Local: package).
   - Status 2026-12-24: the packaged conflict case now also checks Abort (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef. Open: T044, T049, and the walk-through.
   - Status 2026-12-25: the notice band (2 pass) and fixup cases are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: T049, and the walk-through on the final copy.
+  - Status 2026-12-25: the band (2 pass) and fixup (1 pass) cases are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). Open: T049, and the walk-through on this copy.
 
 ---
 
@@ -236,6 +241,7 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
 - [ ] T051 Amend the earlier specs of plan.md D14 with a dated note each: the 001 FR-016 and 003 FR-043 lines, 003 plan D7, 004 FR-025, and 010 FR-011. Then run `/speckit-analyze` on this feature. Requirements: FR-003, FR-043, FR-044. Agent: implementer. Depends on T050. Open 2026-12-11: depends on T050. Note (2026-12-20): the 001 FR-016 note must also record that the 0.1.8 service allows staging at an Edit stop (T028), and that the 0.1.8 renderer blocks it.
   - Status 2026-12-24: the notes are written. Open: T050, and the `/speckit-analyze` run.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T050.
+  - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes the layout of the rebase editor and the dock. It adds no work for this feature. After T050, only this record closes.
 - [ ] T052 Add one README "Features" line for interactive rebase. Requirements: FR-064. Agent: implementer. Depends on T050. Open 2026-12-11: depends on T050.
   - Status 2026-12-24: the README line is written. Open: T050. Its walk-through confirms the line.
 
@@ -249,7 +255,9 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
 - [ ] T054 Run `bun run typecheck`, `bun run export:schemas --check`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, and `bun run test:all` alone, in the foreground. Requirements: SC-001 to SC-011. Agent: scout. Local: Rust, WSL. Depends on T053. Open 2026-12-11: needs the Rust and WSL runs (Local: Rust, WSL).
   - Status 2026-12-24: `cargo test --locked` is green on 463e877d (922 pass, 0 fail, 2026-12-24). One run of `typecheck`, `export:schemas --check`, and `test:all` on one commit closes this task, after T053.
   - Status 2026-12-25: T053 is done. `typecheck` and `export:schemas --check` are green on 7c265d4d. Missing: the full `cargo test` command and `test:all`.
+  - Status 2026-12-25: `typecheck` and the schema check are green on 0795ae82, the release code.
 - [ ] T055 Run `/speckit-converge`. Requirements: all. Agent: orchestrator. Depends on T054. Open 2026-12-11: depends on T054.
+  - Status 2026-12-25: this file has no converge record. Open: T054, then the run.
 
 ---
 

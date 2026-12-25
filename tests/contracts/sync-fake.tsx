@@ -205,7 +205,7 @@ export async function unmountAll() {
 
 /** Mounts the Workbench with a restored registration of `world`. The caller registers the DOM and imports the module first. */
 // `rerender` renders the same Workbench again with changed props, such as a feature 027 `backgroundFetch` event or a new `session`.
-type MountProps = { environment?: Parameters<WorkbenchModule["Workbench"]>[0]["environment"]; textScale?: number; clock?: Clock; backgroundFetch?: unknown; session?: number };
+type MountProps = { environment?: Parameters<WorkbenchModule["Workbench"]>[0]["environment"]; textScale?: number; clock?: Clock; backgroundFetch?: unknown; session?: number; drafts?: Parameters<WorkbenchModule["Workbench"]>[0]["drafts"] };
 export async function mountWorkbench(module: WorkbenchModule, world: World, HistoryView: WorkbenchModule["HistoryViewMount"] = module.HistoryViewMount, props: MountProps = {}) {
   const { createRoot } = await import("react-dom/client");
   const double = createSyncBridge(world);

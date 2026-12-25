@@ -29,7 +29,8 @@ export type Amend = { headOid: string; message: string; text: string };
 /** Feature 020 data-model §1 `author` and `authorText`: the applied author, and the text of the open author field or null. `edited` marks a field text that the user changed after the prefill. */
 export type AuthorState = { applied: { name: string; email: string } | null; field: string | null; edited?: true };
 /** Feature 020 data-model §4 `loadedText`: the template text that went into the editor last, with its path and scope. */
-export type LoadedTemplate = { text: string; path: string; scope: string };
+/** `draft` false: the text went only into the amend text, so the draft shows no template note. */
+export type LoadedTemplate = { text: string; path: string; scope: string; draft?: boolean };
 /** Feature 020 data-model §1 `fixup`. `branch` is the `branchState` of HEAD at the choice: the target holds only for that branch state. */
 export type FixupTarget = { kind: "fixup" | "squash"; oid: string; shortId: string; subject: string; branch: string };
 /** The full ref that HEAD names, or the commit of a detached HEAD. Null for an unborn branch, which contains no commit. */

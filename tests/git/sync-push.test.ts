@@ -162,9 +162,13 @@ describeGit("sync push (T034)", () => {
       const r = await register(service, a.repo);
       const panel = await reviewSync(service, r, { action: "push" });
       expect({ ...outcome(panel), token: panel.result?.syncReviewToken, needs: panel.result?.plan.needsDestination }).toEqual({ ...SUCCEEDED, token: undefined, needs: { remotes: ["origin", "second"], prefill: null, setUpstream: true, upstreamRebase: false } });
-      for (const destination of [{ remote: "origin", branch: "bad..name", setUpstream: true }, { remote: "nowhere", branch: "noup", setUpstream: true }]) {
-        expect((await reviewSync(service, r, { action: "push", destination })).code).toBe("INVALID_REQUEST");
-      }
+      const chosen = async (destination: { remote: string; branch: string; setUpstream: boolean }) => {
+        const { state, code, result } = await reviewSync(service, r, { action: "push", destination });
+        return { state, code, reason: (result as { reason?: string } | undefined)?.reason };
+      };
+      expect(await chosen({ remote: "origin", branch: "bad..name", setUpstream: true })).toEqual({ state: "failed", code: "INVALID_REQUEST", reason: undefined });
+      // A remote that was renamed while the panel was open.
+      expect(await chosen({ remote: "nowhere", branch: "noup", setUpstream: true })).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", reason: "remote-missing" });
       const from = service.runner.calls.length;
       const response = await run(service, r, { action: "push", destination: { remote: "origin", branch: "noup", setUpstream: true } });
       expect(outcome(response)).toEqual(SUCCEEDED);

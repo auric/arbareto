@@ -45,6 +45,7 @@ State changes:
 - States: `unknown` → `unset` | `repositoryScoped(path, scope)` | `loaded(path, scope, text)` | `refused(path, scope, reason)` | `failed(code)`.
 - Read at workspace open, after each commit that empties the box, after a Git settings save, and at Start from template (with `load: true`).
 - `loadedText`: the text that went into the editor last, after LF conversion. FR-027 compares the editor text with it. It stays until the next started commit or the next load. So an edit back to the template text blocks Commit again.
+- Amended (2026-12-25): the stored copy of a draft that equals `loadedText` is blank, so a restart brings back no untouched template. The automatic insert needs a completed read of the stored draft. `draft` false marks a template that went only into the amend text, so the draft shows no note.
 
 ## 5. Insert rule (picker and template)
 
@@ -56,6 +57,7 @@ State changes:
 | any | yes | confirmation when the amend text is not equal; Replace writes the amend text, the draft stays |
 
 Automatic template insert (FR-025) uses only the first row and never asks.
+Amended (2026-12-25): the confirmation and the Earlier messages list belong to the worktree in which they opened. A worktree switch closes them and changes no draft.
 
 ## 6. Commit review binding (service)
 

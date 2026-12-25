@@ -13,10 +13,13 @@ import {
   commitWith,
   describedBy,
   draftText,
+  KEY,
   loadTray,
+  memoryStore,
   mountTray,
   ok,
   openMenu,
+  settle,
   optionItem,
   template,
   text,
@@ -128,6 +131,117 @@ describe("automatic insert (FR-025, FR-026, data-model §4)", () => {
     await openMenu(t);
     expect(unavailable(optionItem(ITEM))).toBe(true);
     expect(describedBy(optionItem(ITEM))).toBe("A fixup commit uses no message.");
+  });
+});
+
+describe("the stored draft and the template (FR-025, FR-027)", () => {
+  /** Closes the tray and opens it on the same store. */
+  const restart = async (setup: TraySetup) => {
+    await unmountTrays();
+    return mountTray(setup);
+  };
+  const blocked = (t: Awaited<ReturnType<typeof mountTray>>) => [commitReason(t), unavailable(button("Commit (Ctrl+Enter)", t.host)), unavailable(button("Commit and push (Ctrl+Shift+Enter)", t.host))];
+
+  test("a stored draft that equals the template blocks Commit and Commit and push, also during a merge", async () => {
+    for (const operationState of ["normal", "merging"]) {
+      const t = await restart({ store: memoryStore(TEXT), operationState, answers: { readCommitTemplate: () => loaded("global") } });
+      expect(t.field().value).toBe(TEXT);
+      expect(blocked(t)).toEqual([UNCHANGED, true, true]);
+      expect(text(t.host)).toContain(note("global"));
+    }
+  });
+
+  test("an untouched template that changed on disk between two starts: the new text shows and blocks Commit", async () => {
+    const store = memoryStore();
+    await mountTray({ store, answers: { readCommitTemplate: () => loaded("global") } });
+    expect(store.records.size).toBe(0);
+    const t = await restart({ store, answers: { readCommitTemplate: () => loaded("global", "New subject\n") } });
+    expect(t.field().value).toBe("New subject\n");
+    expect(blocked(t)).toEqual([UNCHANGED, true, true]);
+  });
+
+  test("an untouched template of Start from template does not come back as a draft; an edit does, and an edit back does not", async () => {
+    const store = memoryStore();
+    const answers: TraySetup["answers"] = { readCommitTemplate: (p) => (p.load === true ? loaded("global") : repositoryScoped("global")) };
+    let t = await mountTray({ store, answers });
+    await openMenu(t);
+    await click(optionItem(ITEM));
+    expect(t.field().value).toBe(TEXT);
+    t = await restart({ store, answers });
+    expect(t.field().value).toBe("");
+    expect(commitReason(t)).toBe("The commit message is empty.");
+    await openMenu(t);
+    await click(optionItem(ITEM));
+    await typeInto(t.field(), `${TEXT}Mine`);
+    expect(store.records.get(KEY)?.message).toBe(`${TEXT}Mine`);
+    await typeInto(t.field(), TEXT);
+    expect(store.records.size).toBe(0);
+    expect(t.field().value).toBe(TEXT);
+  });
+
+  test("a template read that ends before the draft read does not replace the stored draft", async () => {
+    const store = memoryStore("My own words");
+    const read = store.read;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    store.read = (key) => gate.then(() => read(key));
+    const t = await mountTray({ store, answers: { readCommitTemplate: () => loaded("global") } });
+    expect(t.field().value).toBe("");
+    release();
+    await settle();
+    expect(t.field().value).toBe("My own words");
+    expect(store.records.get(KEY)?.message).toBe("My own words");
+  });
+
+  test("a failed draft read inserts no template; the user can type and commit", async () => {
+    const store = memoryStore("My own words");
+    store.read = async () => "failed";
+    const t = await mountTray({ store, answers: { readCommitTemplate: () => loaded("global") } });
+    expect(t.field().value).toBe("");
+    expect(store.records.get(KEY)?.message).toBe("My own words");
+    expect(text(t.host)).toContain("The draft could not be saved.");
+    await typeInto(t.field(), "Fix the parser");
+    await commitWith(t, ok({ commitOid: oid(7) }));
+    expect(t.callsOf("commit").map((c) => c.payload.message)).toEqual(["Fix the parser"]);
+  });
+
+  test("a draft read that fails once and then succeeds restores the stored draft and clears the notice", async () => {
+    const store = memoryStore("My own words");
+    const read = store.read;
+    let reads = 0;
+    store.read = async (key) => (reads++ === 0 ? "failed" : read(key));
+    const t = await mountTray({ store, answers: { readCommitTemplate: () => undefined } });
+    await t.drafts.restore(KEY);
+    await t.reply("readCommitTemplate", loaded("global"));
+    expect(t.field().value).toBe("My own words");
+    expect(text(t.host)).not.toContain("The draft could not be saved.");
+  });
+});
+
+describe("the template note during Amend (FR-026)", () => {
+  const AMEND = { headOid: oid(0x21), message: "Old message", text: "Old message" };
+
+  test("Amend hides the note, and the draft shows it again", async () => {
+    const t = await mountTray({ answers: { readCommitTemplate: () => loaded("global") } });
+    expect(text(t.host)).toContain(note("global"));
+    await t.set({ amend: AMEND });
+    expect(t.field().value).toBe("Old message");
+    expect(text(t.host)).not.toContain(note("global"));
+    await t.set({ amend: null });
+    expect(t.field().value).toBe(TEXT);
+    expect(text(t.host)).toContain(note("global"));
+  });
+
+  test("a template that went into the amend text gives the draft no note", async () => {
+    const t = await mountTray({ draft: "My own words", amend: AMEND, answers: LOCAL });
+    await openMenu(t);
+    await click(optionItem(ITEM));
+    await click(button("Replace", alertDialog()!));
+    expect(t.field().value).toBe(TEXT);
+    expect(commitReason(t)).toBe(UNCHANGED);
+    await t.set({ amend: null });
+    expect(t.field().value).toBe("My own words");
+    expect(text(t.host)).not.toContain(note("local"));
   });
 });
 

@@ -366,7 +366,7 @@ export function CommitTray(props: CommitTrayProps) {
   }
 
   /** Data-model §5. Null: the box took the text at once or holds it already. Else the confirmation, which resolves true after Replace. */
-  function insert(value: string): Promise<boolean> | null {
+  function insert(value: string, stored = value): Promise<boolean> | null {
     const read = () => {
       const now = live.current;
       const amend = now.amend?.value ?? null;
@@ -375,7 +375,7 @@ export function CommitTray(props: CommitTrayProps) {
     const write = () => {
       const { now, amend } = read();
       if (amend !== null) now.amend?.onChange({ ...amend, text: value });
-      else if (now.worktreeKey !== null) void now.drafts.change(now.worktreeKey, value);
+      else if (now.worktreeKey !== null) void now.drafts.change(now.worktreeKey, value, stored);
     };
     const { amend, current } = read();
     if (current === value) return null;
@@ -406,13 +406,19 @@ export function CommitTray(props: CommitTrayProps) {
   async function openTemplate(key: string, reviewed: StagingTarget) {
     setTemplate({ state: "pending" });
     const read = templateOf(await bridge.readCommitTemplate(reviewed, {}));
-    const now = live.current;
-    if (now.worktreeKey !== key || now.target?.repositoryId !== reviewed.repositoryId) return;
+    const left = () => live.current.worktreeKey !== key || live.current.target?.repositoryId !== reviewed.repositoryId;
+    if (left()) return;
     setTemplate(read);
+    // An insert before the draft read ends can replace a stored draft that the user cannot see.
+    if (read.state !== "loaded" || !(await live.current.drafts.restored(key)) || left()) return;
+    const now = live.current;
+    // FR-027: a stored draft can equal the template.
+    if (now.drafts.draft(key)?.text === read.text) return setInserted(key, read);
     // A merge or rebase in progress blocks the insert (FR-025). Each other state but `normal` can also hold one, so it blocks too.
     const quiet = now.amend?.value == null && targetOf(now) === null && (now.operationState === undefined || now.operationState === "normal");
-    if (read.state !== "loaded" || !quiet || !BLANK.test(messageOf(now))) return;
-    void now.drafts.change(key, read.text);
+    if (!quiet || !BLANK.test(messageOf(now))) return;
+    // FR-027: the store keeps no untouched template, because a restart loses the loaded text that blocks Commit.
+    void now.drafts.change(key, read.text, "");
     setInserted(key, read);
   }
 
@@ -426,12 +432,14 @@ export function CommitTray(props: CommitTrayProps) {
     const read = templateOf(response);
     if (live.current.target?.repositoryId !== reviewed.repositoryId || live.current.worktreeKey !== key) return focusField();
     if (read.state === "loaded") {
-      const pending = insert(read.text);
+      const pending = insert(read.text, "");
       // The confirmation returns the focus to the editor when it closes.
       if (pending === null) focusField();
       else if (!(await pending)) return;
       setTemplate(read);
-      setInserted(key, read);
+      const { amend, session } = live.current;
+      const held = session.read(key).loaded;
+      setInserted(key, { ...read, draft: amend?.value == null || (held !== null && held.draft !== false) });
       return;
     }
     if (read.state === "unset" || read.state === "refused") setTemplate(read);
@@ -646,7 +654,8 @@ export function CommitTray(props: CommitTrayProps) {
           : template.state === "refused"
             ? templateRefusal(template.path, template.reason, template.errno)
             : null;
-  const templateLine = inserted !== null ? templateNote(inserted.path, inserted.scope) : template.state === "repositoryScoped" ? templateRepository(template.path, template.scope) : null;
+  // FR-026: during Amend, the editor shows the amend text and not the draft.
+  const templateLine = inserted !== null ? (amending === null && inserted.draft !== false ? templateNote(inserted.path, inserted.scope) : null) : template.state === "repositoryScoped" ? templateRepository(template.path, template.scope) : null;
   const committer = identity?.committer ?? null;
   const signoffText = !signoff || committer === null ? null : "keys" in committer ? signoffNoIdentity(committer.keys[0]!) : signoffLine(committer.name, committer.email);
   // Plan.md D8 "Focus": only Set author… focuses the field. A field that the window session restores takes no focus.
@@ -732,7 +741,7 @@ export function CommitTray(props: CommitTrayProps) {
             onChange={(event) => {
               const value = event.target.value;
               if (amending !== null) props.amend?.onChange({ ...amending, text: value });
-              else if (worktreeKey !== null) void drafts.change(worktreeKey, value);
+              else if (worktreeKey !== null) void drafts.change(worktreeKey, value, value === loadedText ? "" : value);
             }}
             onKeyDown={onKeyDown}
             onContextMenu={noMessage ? undefined : spellMenu.onContextMenu}

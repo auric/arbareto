@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { commitReviewed, fixtureId } from "./bridge-contract";
 import { describedBy, pressKey, typeInto, views } from "./commit-fake";
-import { COMMIT_LABEL, identity, IDENTITY, ok, optionItem, template, unavailable } from "./commit-options-fake";
+import { COMMIT_LABEL, identity, IDENTITY, memoryStore, ok, optionItem, template, unavailable } from "./commit-options-fake";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, createWorld, expectChromiumFocus, mountWorkbench, press, settle, text, unmountAll } from "./sync-fake";
 
@@ -22,6 +22,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+const { createDrafts } = await import("../../src/frontend/state/drafts");
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -101,7 +102,7 @@ describe("the window session keeps the commit options of the Commit view (T049)"
   });
 
   test("B: a template inserted at open still blocks Commit after History and back", async () => {
-    const double = await mountWorkbench(workbench, world(() => template({ state: "loaded", path: ".gitmessage.txt", scope: "global", origin: "file:sample", text: TEXT })));
+    const double = await mountWorkbench(workbench, world(() => template({ state: "loaded", path: ".gitmessage.txt", scope: "global", origin: "file:sample", text: TEXT })), undefined, { drafts: createDrafts(memoryStore()) });
     await click(button("Commit", views()));
     expect(message().value).toBe(TEXT);
     expect(describedBy(commitButton())).toBe(UNCHANGED);
@@ -114,6 +115,16 @@ describe("the window session keeps the commit options of the Commit view (T049)"
     await click(commitButton());
     expect(double.count("readTrust")).toBe(trustReads);
     expect(double.count("reviewCommit")).toBe(0);
+  });
+
+  // The test DOM has no IndexedDB, so the draft read of the default store fails.
+  test("a failed draft read inserts no template, shows the save-failure text, and keeps the box usable (FR-025)", async () => {
+    await mountWorkbench(workbench, world(() => template({ state: "loaded", path: ".gitmessage.txt", scope: "global", origin: "file:sample", text: TEXT })));
+    await click(button("Commit", views()));
+    expect(message().value).toBe("");
+    expect(text()).toContain("The draft could not be saved. It stays until Arbareto closes.");
+    await typeInto(message(), "Fix the parser");
+    expect(unavailable(commitButton())).toBe(false);
   });
 
   test("T049 top-bar Commit icon: the restored author field keeps its text, and the focus goes to the Changes row", async () => {

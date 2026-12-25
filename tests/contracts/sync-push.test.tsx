@@ -121,6 +121,17 @@ describe("push flow (FR-014 to FR-016)", () => {
     expect(text(document.querySelector("footer")!)).toContain("The repository changed before the action started. Arbareto changed nothing.");
   });
 
+  test("a remote renamed while the panel is open: the refusal names the reason, and no push runs", async () => {
+    const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
+    const double = await mountWorkbench(workbench, world);
+    await click(button("Push"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "push", plan: { remotes: ["origin", "backup"], needsDestination: panelPlan() } }));
+    await click(button("Push", panel()!));
+    await answer(double.pending("reviewSync"), { requestId: fixtureId(0x533), state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "remote-missing" } });
+    expect(double.count("sync")).toBe(0);
+    expect(text(document.querySelector("footer")!)).toContain("SYNC_UNAVAILABLE remote-missing");
+  });
+
   test("focus moves into the panel when it opens, and back to the opener when it closes", async () => {
     const world = createWorld({ branches: [NO_UPSTREAM], head: { state: "branch", target: "refs/heads/feature/x", oid: oid(1) }, remotes: [] });
     const double = await mountWorkbench(workbench, world);

@@ -18,6 +18,8 @@ export function createDrafts(store: DraftStore) {
   // Revisions outlive a cleared draft, so a later draft never reuses a submitted revision.
   const revisions = new Map<string, number>();
   const failures = new Set<string>();
+  // The keys with a completed store read.
+  const readKeys = new Set<string>();
   // Only the result of the latest store call for a key sets its failure state.
   const latest = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -43,6 +45,20 @@ export function createDrafts(store: DraftStore) {
     notify();
   };
 
+  /** Runs after each `restoreWorkspace` or registration result. A memory draft that already exists wins. */
+  async function restore(worktreeKey: string): Promise<void> {
+    // A read must not drop the result of a write that started before it.
+    const call = latest.get(worktreeKey) ?? begin(worktreeKey);
+    const record = await store.read(worktreeKey);
+    if (record === "failed") return report(worktreeKey, call, true);
+    readKeys.add(worktreeKey);
+    if (record === null || drafts.has(worktreeKey)) return;
+    drafts.set(worktreeKey, { text: record.message, revision: record.draftRevision });
+    revisions.set(worktreeKey, Math.max(revisions.get(worktreeKey) ?? 0, record.draftRevision));
+    failures.delete(worktreeKey);
+    notify();
+  }
+
   return {
     draft(worktreeKey: string): Draft | null {
       return drafts.get(worktreeKey) ?? null;
@@ -55,13 +71,14 @@ export function createDrafts(store: DraftStore) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async change(worktreeKey: string, text: string): Promise<void> {
+    /** `stored` is the text of the stored copy. A blank one deletes the record. */
+    async change(worktreeKey: string, text: string, stored = text): Promise<void> {
       const revision = (revisions.get(worktreeKey) ?? 0) + 1;
       revisions.set(worktreeKey, revision);
       drafts.set(worktreeKey, { text, revision });
       const call = begin(worktreeKey);
       notify();
-      report(worktreeKey, call, (await store.write(worktreeKey, text, revision)) !== "saved");
+      report(worktreeKey, call, (await store.write(worktreeKey, stored, revision)) !== "saved");
     },
     submit(worktreeKey: string): Submission | null {
       const draft = drafts.get(worktreeKey);
@@ -78,16 +95,11 @@ export function createDrafts(store: DraftStore) {
       forget(worktreeKey);
       await store.remove(worktreeKey);
     },
-    /** Runs after each `restoreWorkspace` or registration result. A memory draft that already exists wins. */
-    async restore(worktreeKey: string): Promise<void> {
-      // A read must not drop the result of a write that started before it.
-      const call = latest.get(worktreeKey) ?? begin(worktreeKey);
-      const record = await store.read(worktreeKey);
-      if (record === "failed") return report(worktreeKey, call, true);
-      if (record === null || drafts.has(worktreeKey)) return;
-      drafts.set(worktreeKey, { text: record.message, revision: record.draftRevision });
-      revisions.set(worktreeKey, Math.max(revisions.get(worktreeKey) ?? 0, record.draftRevision));
-      notify();
+    restore,
+    /** True after a completed read of the stored draft. After none, it reads once more. */
+    async restored(worktreeKey: string): Promise<boolean> {
+      if (!readKeys.has(worktreeKey)) await restore(worktreeKey);
+      return readKeys.has(worktreeKey);
     },
   };
 }

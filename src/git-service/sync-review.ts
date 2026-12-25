@@ -959,7 +959,7 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
   const branch = head.state !== "detached" && head.target.startsWith(HEADS) ? head.target.slice(HEADS.length) : null;
 
   if (payload.action === "fetch") {
-    if (payload.remote !== undefined) return remotes.value.includes(payload.remote) ? bound({ remotes: [payload.remote], destination: null, lease: null }) : { refused: "INVALID_REQUEST" };
+    if (payload.remote !== undefined) return remotes.value.includes(payload.remote) ? bound({ remotes: [payload.remote], destination: null, lease: null }) : unavailable("remote-missing");
     // Plan.md D3: builtin/fetch.c without a remote takes `remote_get(NULL)`, so the default of `defaultRemote` applies, also on a detached HEAD.
     const configured = branch === null ? undefined : lastValue(entries, `branch.${branch}.remote`);
     if (configured === null) return unavailable("invalid-config");
@@ -1001,7 +1001,8 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
   const choice = payload.action === "push" ? payload.destination : undefined;
   if (choice !== undefined) {
     const ref = `${HEADS}${choice.branch}`;
-    if (!remotes.value.includes(choice.remote) || !isRefName(ref)) return { refused: "INVALID_REQUEST" };
+    if (!isRefName(ref)) return { refused: "INVALID_REQUEST" };
+    if (!remotes.value.includes(choice.remote)) return unavailable("remote-missing");
     if (mirrored(entries, choice.remote)) return unavailable("mirror");
     destination = { remote: choice.remote, ref, trackingRef: null, setUpstream: choice.setUpstream, upstreamRebase: choice.setUpstream && rebase, source: "panel" };
   } else {

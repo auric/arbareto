@@ -114,14 +114,14 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
         const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust, () => mine === seq.current);
         if (response === null || mine !== seq.current) return;
         const reviewed = deleteReviewedOf(response);
-        if (reviewed === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
+        if (reviewed === null) return onNotice(tagRefusal(response, entry.name) ?? refusalText(response, entry.name));
         return setOverlay({ kind: "delete", entry, anchor, ...reviewed });
       }
       const kind = SYNC_ACTIONS[action];
       const response = await sync.review({ action: kind, ref: tagRef(entry) }, () => mine === seq.current);
       if (response === null || mine !== seq.current) return;
       const choice = choiceOf(response);
-      if (choice === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
+      if (choice === null) return onNotice(tagRefusal(response, entry.name) ?? refusalText(response, entry.name));
       // Spec FR-012: a preselected remote is reviewed at once. Without one, no remote is chosen.
       setOverlay({ kind, entry, anchor, pick: { tag: choice.tag, remotes: choice.remotes, remote: null, ready: false, error: null }, plan: null, token: null });
       if (choice.preselected !== null) void pick(kind, entry, choice.preselected);
@@ -136,7 +136,7 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
     const response = await sync.review({ action: kind, ref: tagRef(entry), remote }, () => mine === seq.current);
     if (response === null || mine !== seq.current) return;
     const reviewed = syncReviewedOf(response);
-    const error = reviewed === null ? (remoteRefusal(response, remote) ?? tagRefusal(response) ?? refusalText(response, entry.name)) : null;
+    const error = reviewed === null ? (remoteRefusal(response, remote) ?? tagRefusal(response, entry.name) ?? refusalText(response, entry.name)) : null;
     setOverlay((o) => (chosen(o) && o.pick.remote === remote ? { ...o, pick: { ...o.pick, tag: reviewed?.plan.tag ?? o.pick.tag, ready: reviewed !== null, error }, plan: reviewed?.plan ?? null, token: reviewed?.token ?? null } : o));
   }
 

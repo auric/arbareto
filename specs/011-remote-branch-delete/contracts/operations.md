@@ -23,7 +23,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - `PushDestination.source` gains `"tracking-ref"` (`envelope.ts:1273`).
 - `SyncPlan` gains `local: { ref: FullRef, oid: ObjectId, reflogKeeps: boolean }`, optional (`envelope.ts:1307`).
 - `ReviewSyncResult` (`envelope.ts:1322`): the reviewed refine adds two rules. `delete-remote-branch` needs `destination`, `lease`, and a token. `local` needs that action.
-- `SyncRefused.reason` gains the new sync reasons of Δ9 and the workbench reasons `current-branch`, `other-worktree`, `head-unresolved`, and `config-in-include`. `SyncRefused` gains `worktree: ChannelPath.optional()`. 0.1.9 adds `operation: "rebase" | "bisect"`, optional and only with `other-worktree` (004 "Rebase and bisect"), and the reason `letter-case` (017 "Shared ref file").
+- `SyncRefused.reason` gains the new sync reasons of Δ9 and the workbench reasons `current-branch`, `other-worktree`, `head-unresolved`, and `config-in-include`. `SyncRefused` gains `worktree: ChannelPath.optional()`. 0.1.9 adds `operation: "rebase" | "bisect"`, optional and only with `other-worktree` (004 "Rebase and bisect"), and the reason `letter-case` for the local branch or the tracking branch (017 "Shared ref file").
 - `SyncRefused` gains `remote: RemoteName.optional()`. It is present exactly with the reasons `default-branch` and `default-unknown`. It names the remote that the review resolved, as `git remote` lists it. The texts X13 and X14 take it, so the renderer never splits a tracking name.
 - Reads, in order (plan D4):
   0. The payload rule, with no Git process.

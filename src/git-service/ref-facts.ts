@@ -5,7 +5,7 @@
 // This module registers nothing at load time, so `sync-review.ts` can import it without the load order of `branch-ops.ts`.
 
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ErrorCode, WorkbenchUnavailableReason } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REFLOG_SCAN_ENTRIES, SYNC_REBASE_TODO_BYTES, TRUST_INPUT_BYTES, WORKTREE_LISTING_BYTES, WORKTREE_RECORDS } from "../contracts/limits";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -68,10 +68,11 @@ const LISTED = new WeakMap<WorktreeRecord, string | null>();
 // On a case-insensitive file system, Git opens the file of `main` for `refs/heads/MAIN`, and its listing gives the name of the file, `main`. The real path gives the same name.
 // Undefined: the listing has this exact name, or the ref has no file. Git finds a packed ref and a reftable ref by its exact name only. Null: unreadable.
 // The folder `Topic` of `Topic/x` is no ref file. `refs` can be a link to another repository, so both paths start there.
+// Git reads the target of a link, so a link to the file of `main` gives `main`.
 async function listedKey(common: string, key: string): Promise<string | null | undefined> {
   try {
     const path = join(common, refText(key));
-    if (!(await lstat(path)).isFile()) return undefined;
+    if (!(await stat(path)).isFile()) return undefined;
     const [root, file] = await Promise.all([realpath(join(common, "refs")), realpath(path)]);
     const listed = refKey(`refs/${relative(root, file).replaceAll(sep, "/")}`);
     return listed === key ? undefined : listed;
@@ -215,8 +216,12 @@ export function heldElsewhere(records: readonly WorktreeRecord[], ref: string, h
   return (own && use === "switch" ? null : listedElsewhere(records, ref)) ?? unresolvedRefusal(records) ?? operationRefusal(records, ref, use);
 }
 
-// refs/files-backend.c opens the file of `Topic` for a packed `topic`, so a delete or a rename of the listed `topic` removes both branches.
+// refs/files-backend.c opens the file of `Topic` for a packed `topic`, so a delete or a rename of the listed `topic` removes both branches. Tags and tracking branches are the same.
+// Git removes a link and keeps its target, so a link with this exact name shares nothing.
 export async function fileCheck(ctx: ObserveContext, ref: string): Promise<Fact<null> | Refused> {
+  const path = join(ctx.workspace.commonDirectory, ref);
+  const link = await lstat(path).then((s) => s.isSymbolicLink(), () => false);
+  if (link && (await readdir(dirname(path)).catch((): string[] => [])).includes(basename(path))) return { value: null };
   const listed = await listedKey(ctx.workspace.commonDirectory, refKey(ref));
   return listed === undefined ? { value: null } : listed === null ? { code: "REPOSITORY_UNAVAILABLE" } : unavailable("letter-case");
 }

@@ -20,6 +20,8 @@ export type PatchViewProps = {
   selected: Hunk | null;
   /** The mapped Pierre hunk that an own hunk action or a History hunk step anchors the viewport to. Anchoring selects nothing and shows no notice. */
   anchor?: Hunk | null;
+  /** Feature 026 spec FR-024: a new-side line of the anchor hunk. The viewport then goes to this line, not to the hunk start. */
+  line?: number | null;
   /** Feature 004 plan.md D15 "Line selection": the controlled line selection. It replaces the hunk mark while it holds lines. */
   lines?: SelectedLineRange | null;
   /** A pointer selection over the line numbers ends. */
@@ -146,7 +148,7 @@ function PoolReady({ children }: { children: ReactNode }) {
 
 type Mark = "selected" | { hunk: number; selected: boolean };
 
-export default function PatchView({ patch, selected, anchor = null, lines = null, onLines, hunkAction, keeper }: PatchViewProps) {
+export default function PatchView({ patch, selected, anchor = null, line = null, lines = null, onLines, hunkAction, keeper }: PatchViewProps) {
   // FileDiff takes the parsed file, so the language override can apply.
   const fileDiff = useMemo(() => {
     const file = singularPatch(patch);
@@ -157,7 +159,7 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
   const lineHeight = useDiffLine();
   const range = selected ? hunkRange(selected) : null;
   // The anchor of an own hunk action stays set, so a later hunk step wins over it.
-  const step = range ?? (anchor ? hunkRange(anchor) : null);
+  const step = anchor !== null && line !== null ? { start: line, side: "additions" as const, end: line, endSide: "additions" as const } : (range ?? (anchor ? hunkRange(anchor) : null));
   // Only an anchor scrolls a new view: the hunk selection can return with an external change, and the diff then shows its top.
   const afterRender = useLinePlace(patch, keeper, step && { start: { lineNumber: step.start, side: step.side! }, end: { lineNumber: step.end, side: step.endSide! }, selected: range !== null }, anchor !== null);
   // Each hunk start carries its hunk button. The selected hunk adds its label there.

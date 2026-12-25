@@ -2020,6 +2020,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
   async function detailsOf(oid: string): Promise<string | null> {
     // Feature 019 FR-014: a commit that the shown list does not hold gets the Go to commit notice.
     if (historyView.readView(oid, false) === null && (await historyView.goToOid(oid)) !== "found") return null;
+    // An already selected row reports no selection, so the comparison and the stash details end here too.
+    setStashShown(null);
+    setComparison(null);
     setDetailsTab("changes");
     return historyView.readView(oid, false);
   }
@@ -2065,7 +2068,9 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
       await commitTree.open(viewId, oid, path, { line: m.line });
       commitTree.setTab("tree");
     }
-    if (!treeShows(oid, path)) return;
+    // The user can leave the search view during the reads.
+    const searchLeft = !fileSearch.getState().open || live.current.view !== "history";
+    if (searchLeft || !treeShows(oid, path)) return;
     blameReturn.current = null;
     commitTree.blame(inspection, m.line);
   }

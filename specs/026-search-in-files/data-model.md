@@ -59,7 +59,8 @@ Bound order for one search: (1) `SEARCH_OUTPUT_BYTES`, (2) `SEARCH_MATCHES`, (3)
 
 ## §5 GrepProbeResult
 
-`{installationId, fixed: "pass" | "fail", regex: "pass" | "fail"}`. One per Git installation per service session. `fixed: "fail"` refuses every search with `SEARCH_UNSUPPORTED` reason `matching`, as 002 does.
+`{installationId, fixed: "pass" | "fail", regex: "pass" | "fail" | "unknown"}`. One per Git installation per service session. `fixed: "fail"` refuses every search with `SEARCH_UNSUPPORTED` reason `matching`, as 002 does.
+Changed 2026-12-25: `regex: "unknown"` means that the regex run did not complete. The service does not keep this answer (contract Δ3).
 
 A WSL repository runs no probe yet. The probe and every search give `WSL_UNSUPPORTED` without a result value (contract Δ3, task T024).
 Note 2026-12-24: T024 is built. A WSL repository runs the probe and the search. No request gives `WSL_UNSUPPORTED` now.

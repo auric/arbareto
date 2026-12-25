@@ -275,6 +275,59 @@ describe("026 commit match targets (spec FR-020 to FR-022, FR-024; plan.md D5)",
     expect(document.activeElement).toBe(matchRow(0));
   });
 
+  // Control: restore the early return for each match in `select`, and this case turns red.
+  test("D, then Enter or a click on the same match: the File tree comes back at the match", async () => {
+    const m = await searched([B_MATCH]);
+    await select(0);
+    await m.answer(m.pending("readTree"), succeeded(revealed("b.txt")));
+    for (const again of [() => key(matchRow(0), "Enter"), () => clickWith(matchRow(0))]) {
+      await key(matchRow(0), "d");
+      await m.serve();
+      expect(tabSelected("Files of the commit")).toStartWith("Changed files");
+      const sent = m.sent("readTree").length;
+      await again();
+      expect(tabSelected("Files of the commit")).toBe("File tree");
+      expect(m.sent("readTree")).toHaveLength(sent + 1);
+      await m.answer(m.pending("readTree"), succeeded(revealed("b.txt")));
+    }
+  });
+
+  // Control: drop the `searchLeft` check of `openMatch`, and this case turns red.
+  test("B, then Back to History before the tree arrives: Blame does not open", async () => {
+    const m = await searched([A_MATCH]);
+    await select(0);
+    await key(matchRow(0), "b");
+    await key(matchRow(0), "Escape");
+    expect(searchShown()).toBe(false);
+    await m.answer(m.pending("readTree"), succeeded(revealed("a.txt")));
+    await settle();
+    expect(m.sent("readBlame")).toEqual([]);
+    expect(document.querySelector('[data-slot="blame-view"]')).toBeNull();
+  });
+
+  // Control: drop `setComparison(null)` in `detailsOf`, and this case turns red.
+  test("a comparison of the same commit closes when a match or D shows the commit", async () => {
+    const m = await searched([B_MATCH]);
+    const pane = () => document.querySelector('[data-slot="comparison-pane"]');
+    async function compare() {
+      await act(async () => void document.querySelector<HTMLElement>(`section[aria-label="History"] [role="option"][data-row-id="${HEAD}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+      await settle();
+      await clickWith(menuItems().find((i) => i.textContent?.includes("Compare with working tree"))!);
+      await settle();
+      expect(pane()).not.toBeNull();
+    }
+    await compare();
+    await select(0);
+    expect(pane()).toBeNull();
+    expect(tabSelected("Files of the commit")).toBe("File tree");
+    await m.answer(m.pending("readTree"), succeeded(revealed("b.txt")));
+    await compare();
+    await key(matchRow(0), "d");
+    await m.serve();
+    expect(pane()).toBeNull();
+    expect(marked()).toEqual(["b.txt"]);
+  });
+
   // Control: drop `onUsed` in `CommitChanges`, and this case turns red.
   test("D, then another file, then Blame and Back: the chosen file stays", async () => {
     const m = await searched([B_MATCH]);

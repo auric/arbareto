@@ -3719,7 +3719,7 @@ export const SearchResult = z
   })
   .refine((r) => Array.isArray(r.groups) && r.groups.length === r.fileCount && r.groups.reduce((n, g) => n + (g?.matches?.length ?? 0), 0) === r.matchCount && (r.state?.kind === "noMatches") === (r.matchCount === 0))
   .meta({ title: "SearchResult" });
-export const GrepProbeResult = z.strictObject({ installationId: Identifier, fixed: z.enum(["pass", "fail"]), regex: z.enum(["pass", "fail"]) }).meta({ title: "GrepProbeResult" });
+export const GrepProbeResult = z.strictObject({ installationId: Identifier, fixed: z.enum(["pass", "fail"]), regex: z.enum(["pass", "fail", "unknown"]) }).meta({ title: "GrepProbeResult" });
 // A failed search: GIT_FAILED carries Git's stderr as plain text. A refusal carries its reason. `regex`: the grep probe regex case failed (data-model §5).
 const SearchFailed = z.strictObject({ stderrText: StderrText }).meta({ title: "SearchFailed" });
 const SearchRefused = z.strictObject({ reason: z.enum(["line-break", "nul", "quote-end", "length", ...SEARCH_UNSUPPORTED_REASONS, "regex"]) }).meta({ title: "SearchRefused" });

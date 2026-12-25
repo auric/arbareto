@@ -102,7 +102,7 @@ describe("feature 017 contract", () => {
     expect(ok(R, merged([row], id()))).toBe(true);
     expect(ok(R, merged([{ ...row, available: false, reason: "other-worktree", worktree: "C:/wt", checked: false }]))).toBe(true);
     // Contract Δ6: every MergedRow reason, and no other reason.
-    for (const reason of ["other-worktree", "head-unresolved", "config-in-include", "invalid-name"]) {
+    for (const reason of ["other-worktree", "head-unresolved", "config-in-include", "letter-case", "invalid-name"]) {
       const held = { ...row, available: false, reason, checked: false };
       expect({ reason, ok: ok(R, merged([held])) }).toEqual({ reason, ok: true });
       expect({ reason, ok: ok(R, merged([{ ...held, available: true }])) }).toEqual({ reason, ok: false });

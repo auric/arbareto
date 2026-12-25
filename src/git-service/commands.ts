@@ -843,7 +843,7 @@ export function submoduleCommitExistsArgs(location: SubmoduleLocation, oid: stri
 
 // git-rev-list(1) `--left-right --count`: the commits only in `old`, a TAB, the commits only in `new`.
 export function submoduleCountArgs(location: SubmoduleLocation, old: string, next: string, objectFormat: ObjectFormat): string[] {
-  return submoduleRead(location, "rev-list", "--left-right", "--count", `${treeItem(old, objectFormat)}...${treeItem(next, objectFormat)}`);
+  return submoduleRead(location, "rev-list", "--left-right", "--count", `${treeItem(old, objectFormat)}...${treeItem(next, objectFormat)}`, "--");
 }
 
 // The commits of `include` that `exclude` does not reach. `--no-show-signature` overrides `log.showSignature`, so no signature program runs.

@@ -71,13 +71,15 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 
 - Limits: `MERGED_BATCH_ROWS` 1,000; `PICK_COMMITS` 100.
 - Progress (note 2026-12-11, main session, T029): phase `delete-merged-branches` carries only `branchIndex` and `branchCount` (plan.md D5 G34a). One event follows each branch whose steps all exit 0.
+- Current branch in another letter case (2026-12-25, 0.1.9, spec FR-031): on a case-insensitive file system, `git checkout MAIN` leaves HEAD on `refs/heads/MAIN` while Git lists `refs/heads/main`. The service reads the real path of the ref file, which gives the listed name. The list then leaves out `main`, `delete-branch` refuses with `current-branch`, and a branch that another worktree or a stopped operation names so refuses with `other-worktree`. `rename-branch` also refuses, because Git would leave that HEAD without a commit. A packed ref and a reftable ref have one exact name.
+- Shared ref file (2026-12-25, 0.1.9): Git creates `Topic` beside a packed `topic`, and lists both. Git then opens the file of `Topic` for `topic`, so a delete or a rename of `topic` removes both. The service compares the name of the file with the name of the branch. `delete-branch`, `rename-branch`, the merged row, the combined remote delete, and `worktree-remove` with the branch refuse with `letter-case`. An unreadable file refuses with `REPOSITORY_UNAVAILABLE`. After `git pack-refs --all`, no file is shared, and the action is free.
 - `WORKBENCH_UNAVAILABLE` reasons: `merge-in-selection` (widened `cherry-pick`), `no-remote-branch` (spec FR-041), `no-upstream` (spec FR-043).
 - `WORKBENCH_UNAVAILABLE` `already-on-branch` names the first commit that HEAD holds in the field `commit`. Only that reason has the field (research.md D-3).
 - `WORKBENCH_UNAVAILABLE` `config-in-include` (004 reason) also refuses `set-upstream` and `unset-upstream`. It applies when a `branch.<name>.remote` or `branch.<name>.merge` key is outside the local file (research.md P7).
 - `STALE_REVIEW` reason: `tag-changed` (`delete-tag`).
 - `SYNC_UNAVAILABLE` reasons: `no-remote-choice` (the chosen remote is not in the `git remote` listing), `tag-fetch-refspec` (research.md G-1: a fetch refspec maps the remote tag to a local ref, spec FR-023).
 - `PUSH_REJECTED` reasons: `remote-tag-differs`, `remote-tag-absent` (the follow-up read of Δ2).
-- `MergedRow` reasons: `other-worktree`, `head-unresolved`, `config-in-include` (004 rules), `invalid-name` (the ref or its remote name is no valid UTF-8). 0.1.9 adds the optional `operation: "rebase" | "bisect"` for `other-worktree` (004 "Rebase and bisect").
+- `MergedRow` reasons: `other-worktree`, `head-unresolved`, `config-in-include` (004 rules), `letter-case` (0.1.9, "Shared ref file"), `invalid-name` (the ref or its remote name is no valid UTF-8). 0.1.9 adds the optional `operation: "rebase" | "bisect"` for `other-worktree` (004 "Rebase and bisect").
 - `DeleteMergedBranchesRun.failed` reasons: `moved`, `step-failed`. A section step that fails after its ref delete lists the ref in `deleted` and in `failed`.
 
 ## Δ7 Contract gaps

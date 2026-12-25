@@ -9,7 +9,7 @@ import { deleteSteps } from "./branch-ops";
 import { isObjectId, isRefName } from "./commands";
 import { createCollector } from "./git-runner";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
-import { heldElsewhere, readWorktrees, refTarget, unavailable } from "./ref-facts";
+import { fileCheck, heldElsewhere, isHeadBranch, readWorktrees, refTarget, unavailable } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { changedRefs, changes } from "./sync";
 import { remoteHeadArgs } from "./sync-commands";
@@ -22,7 +22,7 @@ import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workb
 
 const HEADS = "refs/heads/";
 type Operation = "rebase" | "bisect";
-type Reason = "other-worktree" | "head-unresolved" | "config-in-include" | "invalid-name";
+type Reason = "other-worktree" | "head-unresolved" | "config-in-include" | "letter-case" | "invalid-name";
 
 interface Row {
   ref: string;
@@ -102,29 +102,32 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
     const parsed = parseMerged(listing.value, of);
     if (parsed === null) return { code: "MALFORMED_GIT_OUTPUT" };
     // Spec FR-031: the current branch and the target are not listed.
-    const current = head.state === "detached" ? null : refKey(head.target);
-    const listed = parsed.filter((l) => l.key !== current && l.key !== refKey(p.target));
+    const { records } = worktrees.value;
+    const listed = parsed.filter((l) => !isHeadBranch(records, head, l.key) && l.key !== refKey(p.target));
     // Spec FR-033: `mergedArgs` stops the read one row above the bound.
     if (listed.length > MERGED_BATCH_ROWS) return unavailable("limit");
 
     const valid = listed.filter((l) => named(l.key) && (l.remote === "" || named(l.remote)));
     const remotes = [...new Set(valid.filter((l) => l.upstream !== "" && l.remote !== "" && l.remote !== ".").map((l) => refText(l.remote)))];
     const names = valid.map((l) => refText(l.key).slice(HEADS.length));
-    const second = await readWave([Promise.all(remotes.map((remote) => defaultRef(ctx, remote))), sections(ctx, names, common.listing.entries)]);
+    const second = await readWave([Promise.all(remotes.map((remote) => defaultRef(ctx, remote))), sections(ctx, names, common.listing.entries), Promise.all(names.map((name) => fileCheck(ctx, `${HEADS}${name}`)))]);
     if (isStop(second)) return second;
-    const [defaults, counts] = second;
+    const [defaults, counts, files] = second;
     const failed = defaults.find((d) => !("value" in d));
     if (failed !== undefined && !("value" in failed)) return failed;
     if (!("value" in counts)) return counts;
+    const unreadable = files.find((f) => !("value" in f) && !("refused" in f));
+    if (unreadable !== undefined && !("value" in unreadable)) return unreadable;
+    const twins = new Set(names.filter((_, i) => "refused" in files[i]!));
     const defaultKeys = new Map(remotes.map((remote, i) => [remote, (defaults[i] as { value: string | null }).value]));
 
     const rows: Row[] = listed.map((l) => {
       const ref = refText(l.key);
       const remote = l.remote === "" ? null : refText(l.remote);
       if (!named(l.key) || (l.remote !== "" && !named(l.remote))) return { ref, oid: l.oid, section: false, reason: "invalid-name", worktree: null, defaultOf: null };
-      const held = heldElsewhere(worktrees.value.records, ref, head);
+      const held = heldElsewhere(records, ref, head);
       const count = counts.value.get(ref.slice(HEADS.length))!;
-      const reason = (held?.result?.reason as Reason | undefined) ?? (count.own < count.listed ? "config-in-include" : null);
+      const reason = (held?.result?.reason as Reason | undefined) ?? (twins.has(ref.slice(HEADS.length)) ? "letter-case" : count.own < count.listed ? "config-in-include" : null);
       const worktree = typeof held?.result?.worktree === "string" ? held.result.worktree : null;
       const operation = held?.result?.operation as Operation | undefined;
       const defaultOf = remote !== null && l.upstream !== "" && defaultKeys.get(remote) === l.upstream ? remote : null;

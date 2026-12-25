@@ -57,6 +57,7 @@ Validation:
 - A tag that ends at a tree or a blob has no `commitId`. It adds no start point and no label.
 - A symbolic ref adds no label (spec FR-050).
 - The current scope keeps all FR-047 records for labels. Only its `startPoints` differ (spec FR-048).
+- Known limit (2026-12-25): when HEAD names its branch in another letter case (017 contract, `git checkout MAIN`), a row shows the label `main` without the current mark. `checkout` stays correct, because it compares object IDs.
 
 ## 3. Topology table
 

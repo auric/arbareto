@@ -5,7 +5,7 @@
 // The oracle is Git's own refusal of the same command.
 
 import { expect } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { approved, review } from "./bisect-harness";
@@ -173,5 +173,148 @@ caseTest("W74", "The combined remote and local delete refuses the start branch o
     const r = await register(service, c.repo);
     const response = await reviewSync(service, r, payloadOf("refs/remotes/origin/feature", "refs/heads/feature"));
     expect<unknown>(refusalOf(response)).toEqual(held(gitRun(c.h, c.repo, ["rev-parse", "--show-toplevel"]).stdout.toString("utf8").trim(), "bisect"));
+  });
+}, TIMEOUT_MS);
+
+// `git checkout MAIN` with the loose branch `main` on a case-insensitive file system: HEAD names `refs/heads/MAIN`, Git opens the file of `main`, and lists only `main`.
+// Git v2.56.0 compares the names as text, so `branch -D main` and `branch -m main new` run and leave HEAD without a commit.
+caseTest("W89", "A branch that a HEAD or a rebase names in another letter case is the held branch: Delete, the merged list, Rename, Switch, and Add worktree do not take it", SHELL, async () => {
+  const t = twin("held-case", FILES);
+  const app = t.app;
+  git(app, ["checkout", "-q", "main"]);
+  if (!existsSync(join(app, ".git", "refs", "heads", "MAIN"))) return console.log("SKIP: the file system is case-sensitive");
+  for (const branch of ["same", "side", "topic", "all"]) git(app, ["branch", branch]);
+  const add = (branch: string) => {
+    const path = join(app, "..", `wt-${branch}`);
+    git(app, ["worktree", "add", "-q", "--detach", path]);
+    git(path, ["checkout", "-q", branch.toUpperCase()]);
+    return gitText(path, ["rev-parse", "--show-toplevel"]).trim();
+  };
+  const at = { side: add("side"), topic: add("topic") };
+  git(at.topic, ["rebase", "-q", "-i", t.base], { env: { GIT_SEQUENCE_EDITOR: "sed -i '1s/^pick/edit/'" } });
+  git(app, ["checkout", "-q", "MAIN"]);
+  // The fixture proof.
+  expect(gitText(app, ["symbolic-ref", "HEAD"])).toBe("refs/heads/MAIN\n");
+  expect(gitText(app, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n")).toEqual(expect.arrayContaining(["main", "side", "topic"]));
+  const holder = (worktree: string) => ({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "other-worktree", worktree } });
+  const root = gitText(app, ["rev-parse", "--show-toplevel"]).trim();
+  await withService({ name: "held-case" }, async (service) => {
+    const of = (action: string, branch: string, more: object = {}) => answer(service, app, { action, ref: `refs/heads/${branch}`, ...more });
+    expect(await of("delete-branch", "main")).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "current-branch" } });
+    expect(await of("delete-branch", "side")).toEqual(holder(at.side));
+    expect(await of("delete-branch", "topic")).toEqual(held(at.topic, "rebase"));
+    // Another branch at the same commit stays free.
+    expect(await of("delete-branch", "same")).toEqual(PLAN);
+    const { plan } = await ask(service, app, { action: "delete-merged-branches", target: "refs/heads/all" });
+    expect((plan as { rows: { ref: string; checked: boolean }[] }).rows.map(({ ref, checked }) => ({ ref, checked }))).toEqual([
+      { ref: "refs/heads/same", checked: true },
+      { ref: "refs/heads/side", checked: false },
+      { ref: "refs/heads/topic", checked: false },
+    ]);
+    expect(await of("rename-branch", "main", { name: "new" })).toEqual(holder(root));
+    expect(await of("rename-branch", "side", { name: "new" })).toEqual(holder(at.side));
+    expect(await answer(service, app, { action: "switch", target: { ref: "refs/heads/side" }, choice: "keep" })).toEqual(holder(at.side));
+    // Switch to the listed name repairs HEAD.
+    expect(await answer(service, app, { action: "switch", target: { ref: "refs/heads/main" }, choice: "keep" })).toEqual(PLAN);
+    // The oracle: Git deletes the branch of its own HEAD.
+    expect(gitRuns(app, ["branch", "-D", "main"], [1])).toBe(true);
+    expect(gitRuns(app, ["rev-parse", "-q", "--verify", "HEAD"], [1])).toBe(false);
+  });
+}, TIMEOUT_MS);
+
+const TWIN = { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "letter-case" } };
+const rowsOf = async (service: Service, repo: string) => {
+  const { plan } = await ask(service, repo, { action: "delete-merged-branches", target: "refs/heads/all" });
+  return (plan as { rows: { ref: string; checked: boolean; reason: string | null }[] }).rows.map(({ ref, checked, reason }) => ({ ref: ref.slice("refs/heads/".length), checked, reason }));
+};
+const refsOf = (repo: string) => gitText(repo, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).trimEnd().split("\n");
+
+// refs/files-backend.c: Git creates `Topic` beside a packed `topic`, and then opens the file of `Topic` for both names. A delete or a rename of `topic` takes that file and the packed entry.
+caseTest("W89", "A packed branch that shares the file of a branch in other letter case refuses Delete, the merged list, and Rename until git pack-refs", SHELL, async () => {
+  const t = twin("case-twin", FILES);
+  const app = t.app;
+  // The reflog folder of `Folder/x` would stop the creation of `folder`.
+  git(app, ["config", "core.logAllRefUpdates", "false"]);
+  git(app, ["branch", "topic", t.base]);
+  git(app, ["branch", "Folder/x", t.base]);
+  git(app, ["pack-refs", "--all"]);
+  for (const branch of ["all", "both", "folder", "plain"]) git(app, ["branch", branch, branch === "all" ? "main" : t.base]);
+  git(app, ["pack-refs", "--all"]);
+  git(app, ["branch", "Topic", t.base]);
+  if (!existsSync(join(app, ".git", "refs", "heads", "topic"))) return console.log("SKIP: the file system is case-sensitive");
+  // `both` has a file and a packed entry. `folder` has a packed entry beside the folder of `Folder/x`.
+  for (const branch of ["both", "Folder/x"]) git(app, ["update-ref", `refs/heads/${branch}`, t.ids[0]!]);
+  expect(refsOf(app)).toEqual(["Folder/x", "Topic", "all", "both", "folder", "main", "plain", "topic"]);
+  const free = (ref: string) => ({ ref, checked: true, reason: null });
+  await withService({ name: "case-twin" }, async (service) => {
+    const of = (action: string, branch: string, more: object = {}) => answer(service, app, { action, ref: `refs/heads/${branch}`, ...more });
+    expect(await rowsOf(service, app)).toEqual([free("Folder/x"), free("Topic"), free("both"), free("folder"), free("plain"), { ref: "topic", checked: false, reason: "letter-case" }]);
+    expect(await of("delete-branch", "topic")).toEqual(TWIN);
+    expect(await of("rename-branch", "topic", { name: "new" })).toEqual(TWIN);
+    for (const branch of ["Folder/x", "Topic", "both", "folder", "plain"]) {
+      expect({ branch, answer: await of("delete-branch", branch) }).toEqual({ branch, answer: PLAN });
+      expect({ branch, answer: await of("rename-branch", branch, { name: "new" }) }).toEqual({ branch, answer: PLAN });
+    }
+    // The advice of the refusal: two packed names share no file.
+    git(app, ["pack-refs", "--all"]);
+    expect(await of("delete-branch", "topic")).toEqual(PLAN);
+    expect(await of("rename-branch", "topic", { name: "new" })).toEqual(PLAN);
+  });
+  // The oracle: Git removes both names.
+  git(app, ["branch", "-D", "Topic"]);
+  git(app, ["branch", "Topic", "topic"]);
+  git(app, ["branch", "-D", "topic"]);
+  expect(refsOf(app).filter((ref) => ref.toLowerCase() === "topic")).toEqual([]);
+}, TIMEOUT_MS);
+
+caseTest("W89", "HEAD on MAIN with a packed main at the same commit: Delete, the merged list, and Rename do not take main", SHELL, async () => {
+  const t = twin("case-head", FILES);
+  const app = t.app;
+  git(app, ["branch", "all"]);
+  git(app, ["checkout", "-q", "main"]);
+  if (!existsSync(join(app, ".git", "refs", "heads", "MAIN"))) return console.log("SKIP: the file system is case-sensitive");
+  git(app, ["checkout", "-q", "MAIN"]);
+  // `git gc` runs this step. It leaves HEAD without a commit, and the reset writes the file `MAIN`.
+  git(app, ["pack-refs", "--all"]);
+  expect(gitRuns(app, ["rev-parse", "-q", "--verify", "HEAD"], [1])).toBe(false);
+  git(app, ["reset", "-q", "--hard", t.ids.at(-1)!]);
+  expect(refsOf(app)).toEqual(["MAIN", "all", "main"]);
+  await withService({ name: "case-head" }, async (service) => {
+    const of = (action: string, branch: string, more: object = {}) => answer(service, app, { action, ref: `refs/heads/${branch}`, ...more });
+    expect(await rowsOf(service, app)).toEqual([{ ref: "main", checked: false, reason: "letter-case" }]);
+    expect(await of("delete-branch", "main")).toEqual(TWIN);
+    expect(await of("rename-branch", "main", { name: "new" })).toEqual(TWIN);
+  });
+  // The oracle: Git deletes the branch of its own HEAD.
+  git(app, ["branch", "-D", "main"]);
+  expect(gitRuns(app, ["rev-parse", "-q", "--verify", "HEAD"], [1])).toBe(false);
+}, TIMEOUT_MS);
+
+caseTest("W89", "A reftable repository keeps topic and Topic apart, so both stay free for Delete, the merged list, and Rename", SHELL, async () => {
+  const t = twin("case-reftable", FILES);
+  const app = t.app;
+  if (!gitRuns(app, ["refs", "migrate", "--ref-format=reftable"], [1, 129])) return console.log("SKIP: this Git has no reftable migration");
+  for (const branch of ["all", "topic", "Topic"]) git(app, ["branch", branch]);
+  expect(gitText(app, ["rev-parse", "--show-ref-format"])).toBe("reftable\n");
+  await withService({ name: "case-reftable" }, async (service) => {
+    expect(await rowsOf(service, app)).toEqual(["Topic", "topic"].map((ref) => ({ ref, checked: true, reason: null })));
+    expect(await answer(service, app, { action: "delete-branch", ref: "refs/heads/topic" })).toEqual(PLAN);
+    expect(await answer(service, app, { action: "rename-branch", ref: "refs/heads/topic", name: "new" })).toEqual(PLAN);
+  });
+  git(app, ["branch", "-D", "topic"]);
+  expect(refsOf(app)).toEqual(["Topic", "all", "main"]);
+}, TIMEOUT_MS);
+
+caseTest("W89", "The combined remote and local delete refuses a packed local branch that shares its file", SHELL, async () => {
+  const c = copyOf(buildBase("case-remote"));
+  gitRun(c.h, c.repo, ["branch", "-q", "--track", "feature", "origin/feature"]);
+  gitRun(c.h, c.repo, ["pack-refs", "--all"]);
+  gitRun(c.h, c.repo, ["branch", "-q", "--no-track", "Feature", "feature"]);
+  if (gitRun(c.h, c.repo, ["config", "--bool", "core.ignorecase"]).stdout.toString("utf8").trim() !== "true") return console.log("SKIP: the file system is case-sensitive");
+  await withService({ name: "case-remote" }, async (service) => {
+    const r = await register(service, c.repo);
+    expect<unknown>(refusalOf(await reviewSync(service, r, payloadOf("refs/remotes/origin/feature", "refs/heads/feature")))).toEqual(TWIN);
+    gitRun(c.h, c.repo, ["pack-refs", "--all"]);
+    expect((await reviewSync(service, r, payloadOf("refs/remotes/origin/feature", "refs/heads/feature"))).state).toBe("succeeded");
   });
 }, TIMEOUT_MS);

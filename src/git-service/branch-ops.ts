@@ -10,7 +10,7 @@ import { EMPTY_TREE, headRefExistsArgs, isObjectId, isRefName } from "./commands
 import { createCollector } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import { asks, ignoredPlan, keepCheck, NONE_IGNORED, type Ignored } from "./in-the-way";
-import { deleteFacts, heldElsewhere, operationRefusal, readWorktrees, refTarget, unavailable, unresolvedRefusal, type DeleteFacts, type Refused } from "./ref-facts";
+import { deleteFacts, fileCheck, heldElsewhere, listedElsewhere, operationRefusal, readWorktrees, refTarget, unavailable, unresolvedRefusal, type DeleteFacts, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
@@ -120,6 +120,10 @@ registerWorkbenchAction("rename-branch", {
     // builtin/branch.c `reject_rebase_or_bisect_branch`. A branch that another worktree has checked out stays free, because Git moves that HEAD too.
     const used = operationRefusal(worktrees.value.records, p.ref, "checkout");
     if (used !== null) return used;
+    const named = listedElsewhere(worktrees.value.records, p.ref);
+    if (named !== null) return named;
+    const file = await fileCheck(ctx, p.ref);
+    if (!("value" in file)) return file;
     return { bound: { oid: oid.value }, plan: { ref: p.ref, oid: oid.value, name: p.name } };
   },
   started: () => "rename-branch",

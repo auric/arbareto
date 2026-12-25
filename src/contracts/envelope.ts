@@ -1966,7 +1966,7 @@ const PICK_STOPS: readonly string[] = ["cherry-picking", "reverting"];
 // The rebase or the bisect in `worktree` that uses the branch of an `other-worktree` refusal. Absent: that worktree has the branch checked out.
 const HoldOperation = z.enum(["rebase", "bisect"]);
 // Feature 011 data-model §6: the WORKBENCH_UNAVAILABLE reasons of the local branch in a combined delete review.
-const DELETE_LOCAL_REASONS = ["current-branch", "other-worktree", "head-unresolved", "config-in-include"] as const satisfies readonly (typeof WORKBENCH_UNAVAILABLE_REASONS)[number][];
+const DELETE_LOCAL_REASONS = ["current-branch", "other-worktree", "head-unresolved", "config-in-include", "letter-case"] as const satisfies readonly (typeof WORKBENCH_UNAVAILABLE_REASONS)[number][];
 // Feature 017 data-model §1: `type` is the `cat-file -t` value, and `commit` the peeled commit. A tag of a tree or a blob has no commit.
 const TagTarget = z
   .strictObject({ ref: Text.min(1), oid: ObjectId, type: z.enum(["tag", "commit", "tree", "blob"]), commit: ObjectId.nullable(), subject: z.string().nullable() })
@@ -2602,7 +2602,7 @@ const MergedRow = z
     ref: FullRef,
     oid: ObjectId,
     available: z.boolean(),
-    reason: z.enum(["other-worktree", "head-unresolved", "config-in-include", "invalid-name"]).nullable(),
+    reason: z.enum(["other-worktree", "head-unresolved", "config-in-include", "letter-case", "invalid-name"]).nullable(),
     worktree: Text.min(1).nullable(),
     operation: HoldOperation.optional(),
     checked: z.boolean(),

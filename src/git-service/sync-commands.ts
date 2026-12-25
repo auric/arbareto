@@ -75,7 +75,7 @@ export function syncRefsArgs(): string[] {
 
 // git-rev-list(1) `--left-right --count`: "left TAB right", so the HEAD side is ahead.
 export function aheadBehindArgs(head: string, upstream: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--left-right", "--count", `${oid(head, objectFormat)}...${oid(upstream, objectFormat)}`);
+  return read("rev-list", "--left-right", "--count", `${oid(head, objectFormat)}...${oid(upstream, objectFormat)}`, "--");
 }
 
 // FR-011: no prune or tag option.

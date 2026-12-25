@@ -41,7 +41,7 @@ Refusals: `several-push-urls`, `mirror`, `remote-helper`, `UNKNOWN_TARGET` (011)
 
 Row: `{ ref, oid, available: boolean, reason, worktree: string | null, checked: boolean, defaultOf: remote | null }`. `available` is true exactly when `reason` is null.
 
-Row reasons: `other-worktree` and `head-unresolved` (004 worktree check), `config-in-include` (an included file sets a `branch.<name>` key, 004 rule), and `invalid-name` (the ref or its remote name is no valid UTF-8). `defaultOf` names the remote whose `HEAD` names the upstream of the row.
+Row reasons: `other-worktree` and `head-unresolved` (004 worktree check), `config-in-include` (an included file sets a `branch.<name>` key, 004 rule), `letter-case` (0.1.9, contract "Shared ref file"), and `invalid-name` (the ref or its remote name is no valid UTF-8). `defaultOf` names the remote whose `HEAD` names the upstream of the row.
 
 Run result: `{ deleted: ref[], failed: { ref, reason: "moved" | "step-failed" } | null, untouched: ref[] }`. The fresh read gives the lists. A section step that fails after its ref delete puts the ref in `deleted` and in `failed` with `step-failed`.
 

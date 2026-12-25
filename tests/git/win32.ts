@@ -976,6 +976,7 @@ if (import.meta.main) {
   const [records, holdMs, ready] = process.argv.slice(2);
   recordProcess(records);
   writeFileSync(ready, "");
-  await Bun.sleep(Number(holdMs));
+  // Other files load this module with `require`, which refuses a module with a top-level await.
+  Bun.sleepSync(Number(holdMs));
   process.stderr.write("late\n");
 }

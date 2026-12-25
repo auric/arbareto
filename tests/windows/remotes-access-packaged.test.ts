@@ -17,7 +17,7 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { makeKeyPair, sshTools } from "../support/ssh-server";
 import { ACTION_WAIT_MS, appGate, commandLog, END_MS, js, START_MS, STEP_MS, uia, until, useApps, type Session } from "./autofetch-app";
-import { MOD, type Cdp } from "./cdp";
+import { keyEvents, MOD, type Cdp } from "./cdp";
 import { PROBE_TIMEOUT_MS, processRecords, SETTLED, type ProcessRecord } from "./installed-app";
 import { chooseItem, contrast, DENSITIES, density, emulate, focusOn, focusShows, keyboardWalk, openSettings, press, SCHEMES, settle, themeSkip, typeInto, unnamed, type Scheme } from "./packaged-access";
 import { ControlType, invoke } from "./uia";
@@ -383,7 +383,8 @@ describe("feature 022 Remotes page, access and output", () => {
         await s.c.evaluate("(" + field(label) + ").select(); window.__t030.length = 0; true");
         const before = { config: remoteConfig(repo), reviews: reviews() };
         await s.c.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
-        await press(s.c, "Enter");
+        // An input method consumes this Enter: the page gets the key down, and no character event.
+        for (const params of keyEvents("Enter")) await s.c.send("Input.dispatchKeyEvent", params);
         await settle(s.c);
         const events = await s.c.evaluate<{ type: string; key: string | null; isComposing: boolean | null }[]>("window.__t030");
         console.log("OBSERVATION " + TASK + " T030 " + label + ": " + js(events));

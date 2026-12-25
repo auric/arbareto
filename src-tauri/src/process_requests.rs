@@ -9501,7 +9501,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Contract §11: a WSL repository never runs Git for Windows. No distro has this name, so no process reaches WSL.
     /// Contract §6 "Repository binding": each registered run needs the registered Git directory, and its Git never looks above the worktree.
     #[test]
     fn a_registered_run_gets_the_ceiling_and_refuses_another_git_directory() {
@@ -9533,6 +9532,7 @@ pub(crate) mod tests {
         );
     }
 
+    /// Contract §11: a WSL repository never runs Git for Windows. No distro has this name, so no process reaches WSL.
     #[test]
     fn a_windows_git_never_runs_in_a_registered_wsl_repository() {
         let harness = Harness::child();

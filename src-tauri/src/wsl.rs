@@ -6798,7 +6798,7 @@ mod tests {
     }
 
     /// One real WSL mutation in a supervised Job: the anchor, one wrapped `/bin/sh -c <script>`, and the anchor count.
-    /// Returns the image names in the Job while the anchor runs.
+    /// Returns the image names in the Job after the mutation exit. The `wslhost.exe` of the anchor can join later.
     fn real_mutation(
         supervisor: &Arc<Supervisor>,
         reference: &Reference,
@@ -6841,12 +6841,17 @@ mod tests {
             "mutation exit: deadline {deadline} stdout {:?}",
             String::from_utf8_lossy(&out.stdout)
         );
-        let images = supervisor
+        let images = job_images(supervisor, operation);
+        (images, supervisor.active_descendants(operation, None))
+    }
+
+    /// The image names in the Job of an operation now.
+    fn job_images(supervisor: &Supervisor, operation: &str) -> Vec<String> {
+        supervisor
             .process_ids(operation)
             .into_iter()
             .filter_map(crate::spawn::tests::image_name)
-            .collect();
-        (images, supervisor.active_descendants(operation, None))
+            .collect()
     }
 
     /// T387, contract §11 "Process ownership": `wslhost.exe` joins the Job of each `wsl.exe`.
@@ -6864,14 +6869,16 @@ mod tests {
             .map(|n| format!("0f0f0f0f-0000-4000-8002-{:08x}{n:04x}", std::process::id()))
             .collect();
         for operation in &operations {
-            let (images, count) =
+            let (mut images, count) =
                 real_mutation(&supervisor, &reference, &inst, operation, "exec /bin/true");
-            assert!(
+            // `wsl.exe` starts `wslhost.exe` after the Linux process. The one of the anchor stays until the anchor ends.
+            let joined = eventually(WAIT, || {
+                images = job_images(&supervisor, operation);
                 images
                     .iter()
-                    .any(|image| image.eq_ignore_ascii_case("wslhost.exe")),
-                "wslhost.exe in the Job while the anchor runs: {images:?}"
-            );
+                    .any(|image| image.eq_ignore_ascii_case("wslhost.exe"))
+            });
+            assert!(joined, "wslhost.exe in the Job while the anchor runs: {images:?}");
             assert_eq!(count, Some(0), "no Linux descendant");
             supervisor.ended(operation, false);
         }

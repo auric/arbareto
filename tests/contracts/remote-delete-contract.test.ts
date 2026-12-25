@@ -28,7 +28,7 @@ const TRACKING = "refs/remotes/origin/feature";
 const LOCAL = "refs/heads/feature";
 const WORKTREE = "//host/repo-feature";
 const NEW_SYNC_REASONS = ["default-branch", "default-unknown", "no-remote-branch", "not-upstream"];
-const WORKBENCH_REASONS = ["current-branch", "other-worktree", "head-unresolved", "config-in-include"];
+const WORKBENCH_REASONS = ["current-branch", "other-worktree", "head-unresolved", "config-in-include", "letter-case"];
 const id = () => crypto.randomUUID();
 const ok = (schema: z.ZodType | undefined, value: unknown) => schema?.safeParse(value).success ?? false;
 const check = (payload: unknown, side: "renderer" | "service" = "renderer") => {

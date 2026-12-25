@@ -2350,6 +2350,7 @@
                               "other-worktree",
                               "head-unresolved",
                               "config-in-include",
+                              "letter-case",
                               "invalid-name"
                             ]
                           },
@@ -4886,6 +4887,7 @@
             "merge-in-selection",
             "no-remote-branch",
             "no-upstream",
+            "letter-case",
             "untracked-in-way",
             "not-empty",
             "file",

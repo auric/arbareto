@@ -277,7 +277,7 @@ A payload `ref` lies under `refs/heads/` for a local branch, under `refs/remotes
 
 - `STASH_KEPT` never ends a response. A kept stash is an observed effect, and 001 §9 gives `failed-with-effects` only `FAILED_WITH_EFFECTS`. The result carries data-model §3 `stash.state` `kept-<reason>`.
 - `same-branch` (switch): the target is the current branch. `unborn` (switch): Stash and reapply or Discard changes on an unborn HEAD. `no-tracking-refspec` and `several-tracking-remotes` (switch `track` and `worktree-add` `track`): plan D3 Track rule.
-- `apply-backend` (rebase): without Autosquash, the effective `rebase.backend` is `apply` (plan D6). `config-in-include` (delete-branch): a local `branch.<name>` key comes from an included file (plan D4).
+- `apply-backend` (rebase): without Autosquash, the effective `rebase.backend` is `apply` (plan D6). `config-in-include` (delete-branch): a local `branch.<name>` key comes from an included file (plan D4). `letter-case` (delete-branch, rename-branch, worktree-remove, 0.1.9): 017 "Shared ref file".
 - `prunable` (worktree-remove): the list marks the record `prunable`, so its folder is missing. Prune removes the record (plan D10, spec FR-057).
 - `included` (config-save): the one entry of the key in the scope comes from a file that the scope file includes, so a write of the scope file cannot change the effective value (plan D11). `unreadable-value` (config-save): the one entry of a boolean key holds a value that Git cannot read as on or off (plan D11).
 - git-config(1) exits 3 and 4 are not reachable with Git 2.56: Git reads every configuration file before `config set` and exits 128 for a bad file, and a held `config.lock` gives the undocumented 255. The T050 cases for 3 and 4 replace the process in the test double.

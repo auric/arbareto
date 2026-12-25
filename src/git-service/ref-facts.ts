@@ -4,7 +4,7 @@
 // Feature 011 plan.md D15 "Side-effect-free fact module": the ref, worktree, and local branch reads of the workbench and the remote branch delete.
 // This module registers nothing at load time, so `sync-review.ts` can import it without the load order of `branch-ops.ts`.
 
-import { readdir, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ErrorCode, WorkbenchUnavailableReason } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REFLOG_SCAN_ENTRIES, SYNC_REBASE_TODO_BYTES, TRUST_INPUT_BYTES, WORKTREE_LISTING_BYTES, WORKTREE_RECORDS } from "../contracts/limits";
@@ -67,10 +67,13 @@ const LISTED = new WeakMap<WorktreeRecord, string | null>();
 
 // On a case-insensitive file system, Git opens the file of `main` for `refs/heads/MAIN`, and its listing gives the name of the file, `main`. The real path gives the same name.
 // Undefined: the listing has this exact name, or the ref has no file. Git finds a packed ref and a reftable ref by its exact name only. Null: unreadable.
+// The folder `Topic` of `Topic/x` is no ref file. `refs` can be a link to another repository, so both paths start there.
 async function listedKey(common: string, key: string): Promise<string | null | undefined> {
   try {
-    const [root, file] = await Promise.all([realpath(common), realpath(join(common, refText(key)))]);
-    const listed = refKey(relative(root, file).replaceAll(sep, "/"));
+    const path = join(common, refText(key));
+    if (!(await lstat(path)).isFile()) return undefined;
+    const [root, file] = await Promise.all([realpath(join(common, "refs")), realpath(path)]);
+    const listed = refKey(`refs/${relative(root, file).replaceAll(sep, "/")}`);
     return listed === key ? undefined : listed;
   } catch (error) {
     return isMissing(error) ? undefined : null;
@@ -212,6 +215,12 @@ export function heldElsewhere(records: readonly WorktreeRecord[], ref: string, h
   return (own && use === "switch" ? null : listedElsewhere(records, ref)) ?? unresolvedRefusal(records) ?? operationRefusal(records, ref, use);
 }
 
+// refs/files-backend.c opens the file of `Topic` for a packed `topic`, so a delete or a rename of the listed `topic` removes both branches.
+export async function fileCheck(ctx: ObserveContext, ref: string): Promise<Fact<null> | Refused> {
+  const listed = await listedKey(ctx.workspace.commonDirectory, refKey(ref));
+  return listed === undefined ? { value: null } : listed === null ? { code: "REPOSITORY_UNAVAILABLE" } : unavailable("letter-case");
+}
+
 // Data-model §4 `reflogKeeps`: the entries of the HEAD reflog. builtin/reflog.c `cmd_reflog_exists`: exit 0 when the reflog exists, 1 when it does not.
 async function headReflog(ctx: ObserveContext): Promise<Fact<string[]>> {
   const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
@@ -257,10 +266,12 @@ export async function deleteFacts(ctx: ObserveContext, ref: string, listing: Pic
     tipRead.then<Fact<number> | Refused>((t) => ("value" in t ? revCount(ctx, unmergedCountArgs(t.value, short(ref), ctx.workspace.objectFormat)) : t)),
     headReflog(ctx),
     listed === 0 ? { value: 0 } : localSectionKeys(ctx, inSection),
+    fileCheck(ctx, ref),
   ]);
   if (isStop(reads)) return reads;
-  const [tip, count, reflog, own] = reads;
+  const [tip, count, reflog, own, file] = reads;
   if (!("value" in tip)) return tip;
+  if (!("value" in file)) return file;
   if (!("value" in count)) return count;
   if (!("value" in reflog)) return reflog;
   if (!("value" in own)) return own;

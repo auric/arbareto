@@ -313,6 +313,8 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "merge-in-selection",
   "no-remote-branch",
   "no-upstream",
+  // 0.1.9: the branch shares its ref file with a branch whose name differs in letter case.
+  "letter-case",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;

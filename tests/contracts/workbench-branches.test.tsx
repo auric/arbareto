@@ -1032,6 +1032,7 @@ describe("refusal texts (contract Δ9, plan D3, D4, D15)", () => {
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "reserved-name" })).toBe("Git reads @ as HEAD. Use another branch name.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "invalid-name" })).toBe("Git does not accept this branch name.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "config-in-include" })).toBe("An included configuration file sets branch.login-form. Git cannot remove that setting here, so delete the branch in a terminal.");
+    expect(refused("WORKBENCH_UNAVAILABLE", { reason: "letter-case" })).toBe("Another branch has the name login-form in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "current-branch" })).toBe("You cannot delete the current branch. Switch to another branch first.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "other-worktree", worktree: "C:\\wt\\x" })).toBe("The worktree C:\\wt\\x holds this branch. Open that worktree, or remove it first.");
     expect(refused("WORKBENCH_UNAVAILABLE", { reason: "other-worktree", worktree: "C:\\wt\\x", operation: "bisect" })).toBe("A bisect in the worktree C:\\wt\\x uses this branch. End the bisect first.");

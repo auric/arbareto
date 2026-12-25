@@ -303,7 +303,7 @@ describe("golden vectors", () => {
       expect(payloads(kind).some((p) => p.action === "cherry-pick" && (p.commits?.length ?? 0) > 1)).toBe(true);
     }
     const rows = texts("valid", "review-workbench-result").filter((t) => t.action === "delete-merged-branches").flatMap((t) => (t.plan as { rows: { reason: string | null }[] }).rows);
-    expect(rows.map((r) => r.reason)).toEqual(expect.arrayContaining(["other-worktree", "head-unresolved", "config-in-include", "invalid-name"]));
+    expect(rows.map((r) => r.reason)).toEqual(expect.arrayContaining(["other-worktree", "head-unresolved", "config-in-include", "letter-case", "invalid-name"]));
   });
 
   const faulted = vectors.filter(({ kind, vector }) => kind === "invalid" && FAULT_SCHEMAS.includes(vector.schema));

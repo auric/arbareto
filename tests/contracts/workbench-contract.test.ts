@@ -370,6 +370,8 @@ describe("contract Δ9 codes", () => {
       "merge-in-selection",
       "no-remote-branch",
       "no-upstream",
+      // 0.1.9: a shared ref file.
+      "letter-case",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);

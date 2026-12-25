@@ -147,6 +147,7 @@ export const REASONS: Record<string, (r: Record<string, unknown>, branch: string
   "invalid-name": () => "Git does not accept this branch name.",
   "name-exists": (r) => `The branch ${shortRef(String(r.ref))} exists. Use another name.`,
   "config-in-include": (_, branch) => `An included configuration file sets branch.${branch}. Git cannot remove that setting here, so delete the branch in a terminal.`,
+  "letter-case": (_, branch) => `Another branch has the name ${branch} in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again.`,
   "current-branch": () => T.deleteCurrent,
   "other-worktree": (r) => (typeof r.operation === "string" ? T.operationHolds(String(r.worktree), r.operation) : T.otherWorktree(String(r.worktree))),
   "head-unresolved": (r) => `Git cannot read the HEAD of the worktree ${String(r.worktree)}, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.`,

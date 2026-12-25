@@ -164,7 +164,8 @@ describe("017 T045 tag labels and tag rows, access", () => {
     START_MS + 200 * STEP_MS + END_MS,
   );
 
-  // Opens the menu `name` by each way. Down reaches every item, and each focused item lies inside the window. The menu can scroll.
+  // Opens the menu `name` by each way. Down reaches every item, and each focused item lies inside the window and the visible box of the menu. The menu can scroll.
+  // Chromium ScrollIntoView rounds to whole device pixels, so an item edge can pass the menu edge by at most 0.5 device pixel (stash-packaged.test.ts).
   async function menuInside(s: Session, name: string, labels: readonly string[], at: string, back: string, ready: () => Promise<void>): Promise<void> {
     for (const way of ["Shift+F10", "Menu key", "right click"]) {
       await ready();
@@ -181,7 +182,7 @@ describe("017 T045 tag labels and tag rows, access", () => {
       const reached: { label: string | null; inside: boolean }[] = [];
       for (let i = 0; i <= shown.items.length; i++) {
         await settle(s.c);
-        reached.push(await s.c.evaluate("(() => { " + INSIDE_WINDOW + " const e = document.activeElement.closest('[role^=menuitem]'); return { label: e?.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: e !== null && inside(e.getBoundingClientRect()) }; })()"));
+        reached.push(await s.c.evaluate("(() => { " + INSIDE_WINDOW + " const e = document.activeElement.closest('[role^=menuitem]'); if (e === null) return { label: null, inside: false }; const half = 0.5 / devicePixelRatio; const m = (" + menu + ").getBoundingClientRect(); const r = e.getBoundingClientRect(); return { label: e.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(r) && m.top - r.top <= half && r.bottom - m.bottom <= half }; })()"));
         await press(s.c, "ArrowDown");
       }
       console.log("GEOMETRY " + TASK + ": " + name + " by " + way + " " + js({ shown, reached }));
@@ -215,9 +216,11 @@ describe("017 T045 tag labels and tag rows, access", () => {
       async () => {
         const w = build("scale-" + target);
         g(w.repo, ["branch", "feature"]);
+        // The row of c2 has the labels of HEAD, main, and feature. On c1, v1 is the only label, so no large text folds it into "+n".
+        g(w.repo, ["tag", "-f", "v1", w.c1]);
         const s = await apps.start(gate.installed!, "scale-" + target, w.repo);
         await assertTextScale(s.c, TASK + " " + target + "%", target);
-        await selectCommit(s.c, w.c2);
+        await selectCommit(s.c, w.c1);
         await menuInside(s, MENU, ITEMS, CHIP, LIST, () => toLabel(s));
         await dialogInside(s, LIST, () => toLabel(s));
 

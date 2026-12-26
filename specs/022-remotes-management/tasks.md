@@ -251,12 +251,13 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): the batch test queue ran no typecheck, schema check, or groups test.
   - Status (2026-12-20): the 0.1.8 release gate ran on the release tree that holds 022 (007 research.md "v0.1.8 pre-tag verification": G2 `test:all`, T3 R3 groups 1 pass). That record names no typecheck and no schema check for this feature. The tick needs a recorded run of all three. Target: 0.1.9.
   - Done 2026-12-22: on 43911f83 with the new tests: typecheck, `bun run export:schemas --check`, and `groups.test.ts` are green.
-- [ ] T036 [WP8, scout] Full `test:all` run on the branch, alone, with `ORIGIN` lines.
+- [x] T036 [WP8, scout] Full `test:all` run on the branch, alone, with `ORIGIN` lines.
   - Open (2026-12-11): needs a `test:all` run.
   - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran on the 0.1.8 release tree, which holds 022. It had two reds, both test faults in `tests/wsl/autofetch.test.ts`. The user chose a rerun of the changed files only (007 research.md "v0.1.8 pre-tag verification"). That record does not name `ORIGIN` lines, so the task stays open. Target: 0.1.9.
   - Status 2026-12-25: contracts, the serial Git group, and the WSL run are green (020 T038, 016 research.md R7). Open: the parallel Git group on the release code, and the decision about "alone" (016 T036).
   - Status 2026-12-26: the WSL run and the parallel Git group on 2f5b5842 are accepted (020 T038). Open: the serial Git group on 2f5b5842, and the new run of the schema file.
   - Status 2026-12-26: the serial Git group is green on 2f5b5842: 47 files, 876 pass, 0 fail, 22 skip. Later commits change only schema files, comments, tests, and records. Open: the log of the new run of the schema file.
+  - Done 2026-12-26: the split full run is complete (orchestrator decision 2026-12-25). Contracts: 11,562 pass on 0795ae82. The parallel Git group (4,388 pass) and the serial Git group (876 pass) ran on 2f5b5842. WSL: 535 pass on c50c1e81, and its 1 old expectation is repaired in 9f2c8ee7. The schema file gave 20 pass on 27cbd5f4. Each log has `ORIGIN` lines.
 - [x] T037 [P] [WP8, implementer] Add the README "Features" bullet for remote management.
   - Open (2026-12-11): `README.md` has no remotes bullet.
   - Done (0.1.8, 2026-12-20): `README.md` "Features" has the Settings ▸ Remotes bullet. The note above is stale.

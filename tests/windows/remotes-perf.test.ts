@@ -30,6 +30,8 @@ for (const source of ["../../src/git-service/remotes.ts", "../../src/frontend/se
 const TASK = "T029";
 const REMOTES = 20;
 const BRANCHES = 500;
+// History refuses more than 10,000 references (src/frontend/history/HistoryList.tsx `limitText`). The fixture holds 10,000 remote-tracking branches and the local branches of M.
+const HISTORY_LIMIT = "History not shown. This repository has more than 10,000 references. Arbareto reads at most 10,000 references.";
 // plan.md "Budgets" B1 to B10.
 const OPEN_MS = 200;
 const CHANGE_MS = 300;
@@ -101,7 +103,7 @@ describe.skipIf(process.platform !== "win32")("T029 packaged Remotes budgets", (
       for (let i = 1; i <= REMOTES; i++) g(repo, ["remote", "add", name(i), bare]);
       g(repo, ["update-ref", "--stdin"], Array.from({ length: REMOTES * BRANCHES }, (_, n) => "create refs/remotes/" + name(1 + Math.floor(n / BRANCHES)) + "/b" + (n % BRANCHES) + " " + tip + "\n").join(""));
       g(repo, ["pack-refs", "--all"]);
-      const s = await session("t029-m", repo, g(repo, ["rev-parse", "--show-toplevel"]), tip);
+      const s = await session("t029-m", repo, g(repo, ["rev-parse", "--show-toplevel"]), tip, true, { historyLimit: HISTORY_LIMIT });
       const c = s.c;
       const sampler = startSampler(s.app.pid);
       try {
@@ -201,7 +203,7 @@ describe.skipIf(process.platform !== "win32")("T029 packaged Remotes budgets", (
 
         // B3 for B1: the first page open of a new app start by a key step.
         await end(s);
-        const cold = await session("t029-cold", repo, g(repo, ["rev-parse", "--show-toplevel"]), tip);
+        const cold = await session("t029-cold", repo, g(repo, ["rev-parse", "--show-toplevel"]), tip, true, { historyLimit: HISTORY_LIMIT });
         await openSettings(cold, "SSH", "document.querySelector('[role=tabpanel]')");
         await focusOn(cold.c, TAB_BEFORE, "the page before Remotes");
         const first = (await timed(cold.c, "B1 cold", [SHOWN], () => press(cold.c, "ArrowDown")))[0]!;

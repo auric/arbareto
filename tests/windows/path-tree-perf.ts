@@ -394,7 +394,8 @@ export function packaged() {
   let starts = 0;
   // Opens `repo` in History and waits for the row of `first`, the newest commit. `network` false starts no CDP `Network` domain.
   // `prepare` changes the test-owned environment before the start. `onPage` runs before the repository opens.
-  async function session(label: string, repo: string, top: string, first: string, network = true, hooks: { prepare?: (env: AppEnv) => void; onPage?: (c: Cdp, pid: number) => Promise<unknown> } = {}): Promise<Session> {
+  // `historyLimit` is the exact text of a History that refuses the repository. It replaces the row, and no filter warm-up runs.
+  async function session(label: string, repo: string, top: string, first: string, network = true, hooks: { prepare?: (env: AppEnv) => void; onPage?: (c: Cdp, pid: number) => Promise<unknown>; historyLimit?: string } = {}): Promise<Session> {
     if (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${repo}`);
     const left = processEntries().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
@@ -422,7 +423,15 @@ export function packaged() {
     }
     expect(await c.evaluate<boolean>(PAGE)).toBe(true);
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
-    await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && !!document.querySelector('[data-history-list] [role=option][data-row-id="${first}"]')`, (v) => v, OPEN_WAIT_MS);
+    const limit = hooks.historyLimit;
+    const history = limit === undefined ? `!!document.querySelector('[data-history-list] [role=option][data-row-id="${first}"]')` : `[...document.querySelectorAll('[data-view="history"] span')].some((e) => e.textContent === ${js(limit)})`;
+    try {
+      await until<boolean>(c, limit === undefined ? "the History rows" : "the History limit text", `document.querySelector('[data-view="history"]')?.hidden === false && ${history}`, (v) => v, OPEN_WAIT_MS);
+    } catch (e) {
+      console.log(`DIAGNOSIS ${TASK}: ${label}: the visible page text: ${js(await c.evaluate<string>("document.body.innerText.slice(0, 4000)").catch(String))}`);
+      throw e;
+    }
+    if (limit !== undefined) return { app, c, ipc };
     // The first non-empty filter text costs one style and layout pass per session (012 research.md R7 "T046 harness faults"). It must not fall into an SC-005 window.
     await focusOn(c, filterField, "the History filter");
     await press(c, "x");

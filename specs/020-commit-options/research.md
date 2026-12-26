@@ -169,3 +169,4 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
   - Fixed in c4db4593: the Replace question and the Earlier messages list stayed open after a worktree switch.
 - 2026-12-26, T038, the parallel Git group on 2f5b5842: 241 files, 4,388 pass, 0 fail, 8 skip. The same group gave the same counts on 9f2c8ee7.
 - 2026-12-26, T038, contracts on 2f5b5842: 11,569 pass, 1 fail. The fail was the check of the exported schema files. c8536d95 exports them again. That check has no new run yet.
+- 2026-12-26, T041, quiet PC, app copy `ca00c2d8…` of 0795ae82. B1 is met: p95 202.8 ms against 300 ms. B3 is met: p95 37.8 ms against 100 ms. B2 is missed: p95 421.5 ms against 150 ms, median 319.1 ms. No run on a later copy exists.

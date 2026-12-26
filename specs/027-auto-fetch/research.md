@@ -72,6 +72,7 @@ Each entry gives the decision, the authoritative source, and the probes that sti
 - Close: `src-tauri/src/close.rs` names each running mutation in the close confirmation. The background fetch has its own name and does not join the confirmation list (FR-020).
 - 2026-12-26, T044, two app copies, quiet PC, app copy `ca00c2d8…`, night to 2026-12-26: yields 1 to 15 are green. At yield 16, the test saw no matching process sample within 35 s. The test could not tell which step was missing, so yield 16 has no verdict.
 - 2026-12-26, T044, search for that fault with four pairs of the same app copy: all 112 yields stopped the background fetch within 1,308 ms. The last run gave 100 of 100 (median 479 ms). Two earlier runs ended red after 12 yields at the ref listing check. A newer read cancels an older one, and the test read the canceled one. 54b21ff6 repairs that check.
+- 2026-12-26, T044 and T068, quiet PC, app copy `381ff44a26b4…` of 7f713d73. One app gave 20 of 20 yields (median 269 ms, max 322 ms). Two app copies gave 20 of 20 (median 297 ms, max 328 ms). The old red yield 16 did not come back. Its cause stays unknown.
 
 ## R7 Remote selection
 

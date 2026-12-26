@@ -260,10 +260,12 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Status 2026-12-24: `tests/windows/history-nav-perf.test.ts` exists (262164e5). No case ran against an app yet. The two cases of 1,000,000 commits skip until that fixture exists. Open: the fixture, and the run on a quiet PC.
   - Status 2026-12-25: T039 is done. Open: the 1,000,000-commit fixture, and the run on a quiet PC.
   - Status 2026-12-26: the quiet run on the old code missed B1 (11,965 ms against 3,000 ms). 4ff1b033 makes the service part about four times faster, near 3,000 ms (research.md "Observations"). Open: the packaged B1 number on the new app copy, B5 of the find (16 MiB), and the other rows. No waiver exists.
-- [ ] T043 Responsiveness under slow Git: a delayed `rev-parse` and a slow find search keep the window responsive, and Cancel responds within the 001 targets. Depends on T039.
+  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B1 (2,962.8 ms against 3,000 ms), B2, B4, and SC-010 are met. B3 cold (2,607.8 ms against 2,569.6 ms) and B5 are missed. B5: a find adds up to 230.9 MiB against 16 MiB. The first-parent view and the selected scope add up to 221.8 MiB against 128 MiB. Each miss waits for the user's decision. The records are in research.md "Observations".
+- [x] T043 Responsiveness under slow Git: a delayed `rev-parse` and a slow find search keep the window responsive, and Cancel responds within the 001 targets. Depends on T039.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: not run; SC-010 is not verified in 0.1.8. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: the slow-Git cases are in `tests/windows/history-nav-perf.test.ts` (262164e5). No case ran against an app yet.
+  - Done 2026-12-26: quiet PC, app copy `381ff44a26b4…`. A slow `rev-parse` keeps the input p95 at 72 ms and the max at 176 ms. A find over 200,002 rows keeps it at 16 ms and 24 ms. Cancel takes at most 81 ms against 500 ms. The records are in research.md "Observations".
 
 ---
 

@@ -274,6 +274,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Decided 2026-12-11: the user approved the budgets SC-008a to SC-008f as stated (PQ-5). The packaged build is still needed.
   - Status 2026-12-20: `tests/windows/tags-branches-perf.test.ts` does not exist. SC-008a to SC-008d and SC-008f are not verified in 0.1.8 (research.md "Post-release records"). All of T046 moves to 0.1.9. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/tags-branches-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC, and the records in research.md.
+  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: SC-008a and SC-008e are met. SC-008b is missed: up to 2,125.1 ms against 500 ms. SC-008c is missed: 1,244.5 ms against 500 ms. SC-008d is missed: 1,755.5 ms against 1,000 ms, and 6,164.9 ms against 5,000 ms. The SC-008f push is missed: 1,540.3 ms against 1,500 ms. Each miss waits for the user's decision. The records are in research.md.
 - [x] T047 Add the dated notes of plan D14 to specs/010-commit-menu/spec.md, specs/010-commit-menu/plan.md, specs/004-workbench-ux/spec.md, specs/001-desktop-qualification/spec.md, and specs/002-full-history/spec.md.
   - Open 2026-12-11: the notes in the earlier specs are not written.
   - Status 2026-12-20: 017 stories 1 to 5 shipped in 0.1.8, and the notes are still not written. They go into specs outside 017, so the 2026-12-20 record batch did not write them. Target: 0.1.9 (orchestrator default 2026-12-20).

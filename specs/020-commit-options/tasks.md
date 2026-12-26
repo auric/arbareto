@@ -248,6 +248,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-20: the file does not exist. B1 to B3 and SC-002 are not verified in 0.1.8 (research.md "Post-release records"). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/commit-options-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
+  - Status 2026-12-26: quiet PC, app copy `ca00c2d8…`: B1 and B3 are met. B2 is missed: p95 421.5 ms against 150 ms. This miss waits for the user's decision. This task also waits for T040.
 
 ---
 

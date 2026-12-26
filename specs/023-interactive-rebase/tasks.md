@@ -230,6 +230,7 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
   - Done 2026-12-25: T045 is done. plan.md "Budgets" holds the user approval of 2026-12-11.
 - [ ] T049 Write and run `tests/windows/interactive-rebase-perf.test.ts` for B1 to B4. Record cold and warm timings, input latency, UI stalls, CPU, and complete process-tree memory (constitution VII). Control: add a 500 ms wait to the editor open, which must fail B1. Requirements: SC-010. Agent: implementer. Local: package. Depends on T048. Open 2026-12-11: needs the packaged build and T048.
   - Status 2026-12-24: `tests/windows/interactive-rebase-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC, and the named control on an app copy.
+  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B2 and B3 are met. B1 is missed: 609.4 ms cold against 400 ms, and 543.2 ms warm against 250 ms. B4 is missed: 1,444.6 ms against 300 ms. Each miss waits for the user's decision. The control adds its 500 ms to B1. The records are in plan.md "Budgets".
 - [ ] T050 Run the quickstart.md walk-through on the packaged build. Record the build, the OS, the Git versions, and each result in research.md. Requirements: SC-001, SC-009. Agent: scout. Local: package. Depends on T044, T049. Open 2026-12-11: needs the packaged build (Local: package).
   - Status 2026-12-24: the packaged conflict case now also checks Abort (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef. Open: T044, T049, and the walk-through.
   - Status 2026-12-25: the notice band (2 pass) and fixup cases are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: T049, and the walk-through on the final copy.
@@ -260,6 +261,7 @@ Also 0.1.9 (added 2026-12-20, follow-up review F): T060 to T063 (Phase 15). T061
   - Status 2026-12-25: `typecheck` and the schema check are green on 0795ae82, the release code.
   - Status 2026-12-25: `cargo test --locked` is green on 9f2c8ee7 (930 pass, 0 fail). Ignored: 5 Recycle Bin cases, 7 file replace probe entries, 1 load probe, and 3 process entries. Open: the parallel Git group on the release code, and the decision about "alone" (016 T036).
   - Status 2026-12-26: the WSL run and the parallel Git group on 2f5b5842 are accepted (020 T038). Open: the serial Git group on 2f5b5842, and the new run of the schema file.
+  - Status 2026-12-26: the serial Git group is green on 2f5b5842 (022 tasks.md T036). Open: the log of the new run of the schema file.
 - [ ] T055 Run `/speckit-converge`. Requirements: all. Agent: orchestrator. Depends on T054. Open 2026-12-11: depends on T054.
   - Status 2026-12-25: this file has no converge record. Open: T054, then the run.
 

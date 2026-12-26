@@ -213,6 +213,10 @@ Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is
 A missed budget stays a failure unless an explicit product trade-off approves a changed target (constitution VII).
 
 Release 0.1.8 (2026-12-20): 0.1.8 shipped 022 with no packaged measurement of B1 to B11 (T025, T029 open). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
+- 2026-12-26, T025 and T029, quiet PC, app copy `381ff44a26b4…` of 7f713d73, medians of 10. B1 is missed: 226.1 ms against 200 ms. B2 is missed against 300 ms: Add 1,289.6 ms, Change URL 1,220.5 ms, default push remote 1,221.3 ms.
+- 2026-12-26, Same run. B3 is met for the page: 338.6 ms against 400 ms. B3 is missed for the three B2 actions: above 600 ms. B8 is missed: idle p95 593.7 MiB against 500 MiB. B4, recorded only: Rename 6,635.6 ms, Prune check 581.5 ms.
+- 2026-12-26, Same run. B5, B6, B7, and B9 are met. Input p95 at most 16 ms, longest task 50 ms, peak 766.5 MiB, idle CPU 0.20%.
+- 2026-12-26, Limit of the fixture: History refuses to load above 10,000 references. So the first run waited for History rows that cannot show. The test now waits for the limit text (e5b9a09d).
 
 ## Mockup needed
 

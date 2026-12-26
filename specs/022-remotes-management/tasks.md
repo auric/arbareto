@@ -189,6 +189,7 @@ description: "Task list for the Remotes Management feature"
   - Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB (plan.md "Budgets"). The budgets are fixed. Open: T024 and a packaged run.
   - Note (2026-12-13): T025 also records B11 for the sidebar `listRemotes` read on fixture M.
   - Status (2026-12-20): no run. 0.1.8 shipped without the SC-008 baseline. Target: 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-26: the baseline is in plan.md "Budgets" (app copy `381ff44a26b4…`). B1, B2, B3 of B2, and B8 are missed, so the budgets are not confirmed. The limits wait for the user's decision.
 - [x] T026 [WP6, scout, Local: package] Packaged UIA and CDP run in `tests/windows/remotes-packaged.test.ts`: keyboard-only flows, Cancel first focus for Remove and Prune, visible focus, forced colors, contrast, and comfortable density. Control mutation: focus the confirm button first. FR-026, SC-007.
   - Open (2026-12-11): needs a packaged run.
   - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/remotes-packaged.test.ts` passes. Its control build ("Use as default push remote" sends `value: false`) fails at its own step. The named control of this task (focus the confirm button first) did not run. Update 2026-12-15: commit 7b208a7d (merged as dd25b103) fixes the old generation of a fast second action. Commit 341aa483 removes the wait from the suite. On an app copy built from 7b208a7d, the suite without the wait gives 1 of 1 pass. On a control copy with the five fixed files reverted, the suite fails with "The action did not start: STALE_REVIEW.". Not yet run on a build of the merged trunk. Open: the named control, forced colors, and contrast.
@@ -214,6 +215,7 @@ description: "Task list for the Remotes Management feature"
   - Decision 2026-12-11 (main session): the run also measures input latency, UI stalls, CPU, and process-tree memory during each workload against plan.md "Budgets" B5 to B10. A cold run gets at most 2 times the warm budget (B3).
   - Status (2026-12-20): no run. 0.1.8 shipped without the SC-008 measurement. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/remotes-perf.test.ts` exists (86de56b5). No case ran against an app yet. Each counted run must meet its limit (SC-008). Open: the run on a quiet PC.
+  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B1 is missed: 226.1 ms against 200 ms. B2 is missed: up to 1,289.6 ms against 300 ms. B3 of the B2 actions is missed: above 600 ms. B8 is missed: 593.7 MiB against 500 MiB. Each miss waits for the user's decision. The other rows are met. The records are in plan.md "Budgets".
 - [x] T030 [WP6, scout, Local: package] Packaged IME evidence for the Name, URL, and New name inputs under the full editable-target rule of constitution VI. FR-026.
   - Open (2026-12-11): needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.
@@ -254,6 +256,7 @@ description: "Task list for the Remotes Management feature"
   - Status (2026-12-20): the G2 `test:all` at 2c5d2eae ran on the 0.1.8 release tree, which holds 022. It had two reds, both test faults in `tests/wsl/autofetch.test.ts`. The user chose a rerun of the changed files only (007 research.md "v0.1.8 pre-tag verification"). That record does not name `ORIGIN` lines, so the task stays open. Target: 0.1.9.
   - Status 2026-12-25: contracts, the serial Git group, and the WSL run are green (020 T038, 016 research.md R7). Open: the parallel Git group on the release code, and the decision about "alone" (016 T036).
   - Status 2026-12-26: the WSL run and the parallel Git group on 2f5b5842 are accepted (020 T038). Open: the serial Git group on 2f5b5842, and the new run of the schema file.
+  - Status 2026-12-26: the serial Git group is green on 2f5b5842: 47 files, 876 pass, 0 fail, 22 skip. Later commits change only schema files, comments, tests, and records. Open: the log of the new run of the schema file.
 - [x] T037 [P] [WP8, implementer] Add the README "Features" bullet for remote management.
   - Open (2026-12-11): `README.md` has no remotes bullet.
   - Done (0.1.8, 2026-12-20): `README.md` "Features" has the Settings ▸ Remotes bullet. The note above is stale.

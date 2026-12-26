@@ -2050,6 +2050,9 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - "SC-012 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T045 SC-012 225%: text-scale registry=225 css=2.25`.
 - This repeats the T045 results of copy m5 (2026-12-05) with the `RECORD` line.
 - Logs in local scratch `s150` and `s225`.
+- 2026-12-26, History revert budgets, quiet PC, app copy `381ff44a26b4…` of 7f713d73. The cases of 1 file, 100 files, 100 merged files, the row menu, and the refusal are green (6 pass). 2 selected lines miss B1 (110.6 ms against 100 ms) and B2 (590.0 ms against 500 ms).
+- 2026-12-26, 1,000 files, same app copy, test repaired in fd94aae5: 1 pass. Action 1: B1 9.7 ms, B2 1,619.4 ms, B4 18,181.1 ms. Action 3: B1 8.2 ms, B2 1,495.8 ms, B4 17,709.1 ms. The budgets are 100, 3,000, and 30,000 ms. A control of the expected file names is red (`a000.txt`).
+- 2026-12-26, Test fault in the first run with 1,000 files: the test waited for the focus on the first DOM row. A virtual list does not hold the first file there after a run. The test now focuses the Tab stop of the file list (fd94aae5).
 
 ## R8 Windows path names (005 research R19)
 

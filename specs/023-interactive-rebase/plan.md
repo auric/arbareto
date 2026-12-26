@@ -301,6 +301,8 @@ Approved by the user 2026-12-11 (constitution VII). Reference PC, packaged build
 - **B4** Stop display: Git process exit to the painted band row, 300 ms p95.
 - Each budget run also records UI stalls (main-thread tasks above 50 ms), CPU, and complete process-tree memory (constitution VII).
 - Limits: `INTERACTIVE_REBASE_COMMITS` 1,000; `REBASE_RANGE_BYTES` 4 MiB; `REBASE_PLAN_BYTES` 8 MiB; `REBASE_STATE_LINE_BYTES` 1 KiB.
+- 2026-12-26, T049, quiet PC, app copy `381ff44a26b4…` of 7f713d73. B1 is missed: p95 609.4 ms cold against 400 ms, and 543.2 ms warm against 250 ms. B4 is missed: p95 1,444.6 ms against 300 ms.
+- 2026-12-26, T049, same run. B2 is met: p95 10.5 ms against 50 ms. B3 is met: p95 16 ms against 33 ms. The control app `2f7a4c94ae42…` waits 500 ms more in the editor open. Its B1 is 1,070 ms cold and 1,043.7 ms warm.
 
 ## Texts
 

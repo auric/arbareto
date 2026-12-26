@@ -266,6 +266,7 @@ The user approved boards M1 to M7 as recommended (local scratch mockup). Each bo
 - Add panel and each confirmation: first keyboard input handled within 100 ms after open (SC-005).
 - The observe reads run in the background read scheduler. No UI stall above 50 ms during an observe (025 budget, set here).
 - Release 0.1.8 (2026-12-20): 0.1.8 shipped 025 with no packaged measurement of these budgets (T041, T042 open). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
+- 2026-12-26, T041, quiet PC, app copy `ca00c2d8…` of 0795ae82. SC-004 is missed: 1,240 ms cold and 1,178.9 ms warm against 500 ms. SC-005 is met, and no main-thread task was above 50 ms. The Add run of 10,000 files took 13,010.5 ms (record only). No run on a later copy exists.
 
 ## Test strategy
 

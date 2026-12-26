@@ -203,6 +203,8 @@ ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user a
   - Input response while each run goes: the 001 SC-005 targets, as 010 SC-011 uses them.
   - CPU seconds and process-tree private bytes per run: recorded, no budget, as in 010 D9.
 - Release 0.1.8 (2026-12-20): 0.1.8 shipped 024 with no packaged SC-007 measurement (T071 open). The run moves to 0.1.9 (user decision 2026-12-20). It must close before the 0.1.9 release gate.
+- 2026-12-26, T071, SC-007, quiet PC, app copy `381ff44a26b4…` of 7f713d73. Mark to updated bar is missed: median 2,100.0 ms against 1,000 ms, cold 5,780.2 ms against 2,000 ms. `readBisect` is missed warm: median 286.6 ms against 150 ms. It is met cold: 295.4 ms against 300 ms.
+- 2026-12-26, T071, same run: the input targets are met (p95 at most 16 ms). The control app `2f7a4c94ae42…` waits 2 s more in `readBisect`. It gave medians of 9,948.7 ms and 2,249.9 ms.
 
 ## User decisions
 

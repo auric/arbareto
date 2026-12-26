@@ -148,6 +148,7 @@ Set before testing (constitution VII). Approved by the user 2026-12-11. Packaged
 Release 0.1.8 (user decision 2026-12-17): the network facts request budget is unmeasured. The packaged test records only an upper bound of 211 to 222 ms and asserts nothing. T062 adds the observation point in 0.1.9. Note 2026-12-24: T062 is built. `readCommandLog` gives the time of the request, and the packaged test asserts the budget. That test did not run yet.
 
 T045 measure (commit 9678c961): the status line span starts at the Git fetch end in the command log. Each part of the span uses one clock, because the page performance clock drifts from the system clock. The re-read time from the fetch end to the result event is recorded, not asserted.
+- 2026-12-26, T045 and T062, quiet PC, app copy `381ff44a26b4…` of 7f713d73, 3 runs. Line at most 92 ms against 100 ms, and gate reads at most 178 ms against 300 ms. Network facts at most 7 ms against 50 ms. No long task. Yield median 269 ms. One schedule takes 1,146 bytes against 64 KiB.
 
 ## Product questions
 

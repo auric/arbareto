@@ -237,7 +237,8 @@ describe.skipIf(process.platform !== "win32")("017 T046 tag and branch budgets",
             opens.push(open!);
             // Every merged branch starts checked. The first rows by name stay checked.
             const keep = new Set(batch.map((ref) => ref.slice("refs/heads/".length)));
-            await s.c.evaluate(`${boxes}.filter((e) => e.checked && !${js([...keep])}.includes(e.closest('label').querySelector('span span').textContent)).forEach((e) => e.click()); true`);
+            // Each click renders the panel, so one call with all clicks can pass the reply limit of CDP.
+            for (let left = 1; left > 0; ) left = await s.c.evaluate<number>(`(() => { const extra = ${boxes}.filter((e) => e.checked && !${js([...keep])}.includes(e.closest('label').querySelector('span span').textContent)); extra.slice(0, 50).forEach((e) => e.click()); return Math.max(0, extra.length - 50); })()`);
             await until<number>(s.c, `${BATCH} checked branches`, checked, (v) => v === BATCH);
             await holds(s.c, "the available Delete", usable(buttonIn(view, MERGED.open)));
             await press(s.c, "Enter", MOD.Ctrl);

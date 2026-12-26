@@ -475,7 +475,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
       await until<string | null>(s.c, `the selected commit ${short(oid)}`, selectedRow, (v) => v === oid);
     }
     await until<number>(s.c, "the file rows", `${fileRows}.length`, (v) => v > 0);
-    await focusOn(s.c, firstFile, "the first file row");
+    // The list is virtual and can stand at its end, so its first row in the DOM is not always its first file.
+    await focusOn(s.c, `document.querySelector('[data-section=changedFiles] [role=treeitem][tabindex="0"]')`, "the Tab stop of the file list");
     await press(s.c, "Home");
     await press(s.c, "Enter");
     if (n > 1 && click) await shiftClick(s, n);

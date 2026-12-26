@@ -267,25 +267,28 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran (research.md R7, 2026-12-20; report in local scratch review-0118/016-019-020.md). It did not read these 016 parts: the test bodies, the regenerated JSON schemas, the `Workbench.tsx` wiring, `ComparisonPane.tsx` after line 120, `WordRows.tsx`, `comparison.ts`, `CommitDetails.tsx`, the 016 contract documents, and the src-tauri Rust bodies. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md) read `WordRows.tsx`, all of `ComparisonPane.tsx`, the `comparison.ts` diff, the `CommitDetails.tsx` diff, and the 016 `Workbench.tsx` wiring (research.md R7). Still not read for a tick: the test bodies, the regenerated JSON schemas, the 016 contract documents, and the src-tauri Rust bodies. T034 stays open. Target: 0.1.9.
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes, and nothing blocks the release. It read the open parts of 2026-12-20 (research.md R7). T031 and T032 are still open. A fix that they cause needs its own review.
-- [ ] T035 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, run `bun run test:windows` for the T031 and T032 files and the 001, 004, 005, 008, and 012 packaged tests. Each run prints `ORIGIN` with the SHA-256. Record the results in research.md R7. `Local: package`. Depends on T034. Agent: scout.
+- [x] T035 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, run `bun run test:windows` for the T031 and T032 files and the 001, 004, 005, 008, and 012 packaged tests. Each run prints `ORIGIN` with the SHA-256. Record the results in research.md R7. `Local: package`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: the 0.1.8 gate G1 ran only the T031 smoke part (T031 notes). The T032 file does not exist. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-25: the T031 file is green on the app copy of 0795ae82. Open: T032 on a quiet PC, and the 001, 004, 005, 008, and 012 packaged files as whole files.
   - Status 2026-12-26: app copy `381ff44a26b4…`: the T031 and T032 files and the 001, 005, 008, and 012 files are green. The 004 files are green without one case. Open: the SC-021 case with 100 submodules of `submodule-update-packaged.test.ts` has no result. The table is in research.md R7.
+  - Done 2026-12-26: the SC-021 case with 100 submodules is green on app copy `381ff44a26b4…`: 1 pass, 0 fail, 10 counted repeats, median 27.4 s, max 35.8 s in the Windows Sandbox (budget: a median of 36 s; a guest time is no budget value). So every file of this task is green. The records are in research.md R7.
 - [x] T036 WSL run: `bun run test:all` serial group with T033 and the 005 WSL suites, alone on the host. Record the results in research.md R7. `Local: WSL`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: not run. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-25: the WSL run on c50c1e81 is green for the T033 file and the 005 file (research.md R7). Open: the run was not alone on the host. The orchestrator accepts it, or the files run again alone.
   - Done 2026-12-26: the orchestrator accepts the WSL run on c50c1e81 (2026-12-26). Small DOM test files ran beside part of it, and they cannot make a WSL case green. The results are in research.md R7.
-- [ ] T037 Run `/speckit-converge` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T035, T036.
+- [x] T037 Run `/speckit-converge` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T035, T036.
   - Open 2026-12-11: needs T035 and T036.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T035 and T036.
   - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T035 and T036, only this record closes.
-- [ ] T038 Run `/speckit-analyze` for 016 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T037.
+  - Done 2026-12-26: T035 and T036 are done. The converge of 27632ea7 holds, because the later `src` changes add no work for this feature.
+- [x] T038 Run `/speckit-analyze` for 016 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T037.
   - Open 2026-12-11: needs T037.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T037.
   - Status 2026-12-25: the same diff check holds. After T037, only this record closes.
   - Status 2026-12-25: ten `src` files changed between 27632ea7 and 0795ae82. They were checked against the documents of 001, 004, 023, and 027, and the documents are corrected. No code contradicts them. So the analyze holds for the release code. Open: T037.
+  - Done 2026-12-26: T037 is done. The analyze of 27632ea7 and the document check of the later `src` changes hold for the release code.
 
 ### Post-release review findings (added 2026-12-20, Target: 0.1.9)
 

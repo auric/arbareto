@@ -92,8 +92,9 @@ describe.skipIf(process.platform !== "win32")("T029 packaged Remotes budgets", (
     async () => {
       const repo = copyPerfFixture(GIT!, ensurePerfFixture(GIT!, PERF_M), "t029-m");
       const g = (cwd: string, args: string[], input?: string) => ownedGit(GIT!, FIXTURE_ROOT, cwd, args, { timeoutMs: GIT_STEP_MS, ...(input === undefined ? {} : { input: Buffer.from(input) }) }).toString("utf8").trim();
-      const bare = join(fixtureDir("t029-remote"), "r.git");
-      g(FIXTURE_ROOT, ["init", "-q", "--bare", "-b", "main", bare]);
+      const remoteDir = fixtureDir("t029-remote");
+      const bare = join(remoteDir, "r.git");
+      g(remoteDir, ["init", "-q", "--bare", "-b", "main", bare]);
       const tip = g(repo, ["rev-parse", "HEAD"]);
       const others = g(repo, ["remote"]);
       expect(others).toBe("");

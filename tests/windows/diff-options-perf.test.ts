@@ -18,7 +18,7 @@ import { printOrigin } from "../origin";
 import { MOD } from "./cdp";
 import { median, mib, splitText } from "./perf-memory";
 import { copyPerfFixture, ensurePerfFixture, PERF_L } from "./perf-fixtures";
-import { baseWindow, caseTimeout, focusOn, gitRun, js, measured, packaged, press, probing, r1, recordFor, RUNS, startSampler, STEP_LIMIT_MS, timed, until, type Sampler, type Session } from "./path-tree-perf";
+import { baseWindow, caseTimeout, focusOn, gitRun, js, measured, packaged, press, probing, r1, recordFor, RUNS, startSampler, selectedRow, STEP_LIMIT_MS, timed, until, type Sampler, type Session } from "./path-tree-perf";
 
 for (const source of ["../../src/frontend/changes/DiffToolbar.tsx", "../../src/frontend/changes/WordRows.tsx", "../../src/frontend/history/ComparisonPane.tsx", "../../src/git-service/compare-changes.ts"]) printOrigin(source, import.meta.dir);
 
@@ -57,6 +57,7 @@ const ROWS = `(() => {
   return { context: types.filter((t) => t === 'context').length, added: types.filter((t) => t === 'change-addition').length, removed: types.filter((t) => t === 'change-deletion').length };
 })()`;
 type Rows = { context: number; added: number; removed: number };
+const DIFF_FILE = `(document.querySelector('[data-section=historyDiff] [data-slot=diff-header] span.font-mono')?.textContent ?? null)`;
 const rowsAre = (rows: Rows) => `JSON.stringify(${ROWS}) === ${js(js(rows))}`;
 const WORD_ROWS = `document.querySelectorAll('[data-section=historyDiff] [data-slot=word-row]').length`;
 const PANE = `document.querySelector('[data-slot=comparison-pane]')`;
@@ -176,8 +177,9 @@ describe.skipIf(process.platform !== "win32")("T032 packaged diff view option bu
         await series(s, sampler, "B2 Show entire file", `(${ROWS}?.context ?? 0) > ${plain.big.context}`, onItem(s, 3), defaultView(s, rowsAre(plain.big)), { cold: B2_COLD_MS, warm: B2_WARM_MS }, failures);
       });
       await run("b3", words, async (s, sampler) => {
-        await until<boolean>(s.c, "the default diff", `(${ROWS}?.added ?? 0) > 0`, (v) => v);
-        await series(s, sampler, "B3 Word diff", `${WORD_ROWS} === ${WORD_LINES}`, onItem(s, 4), defaultView(s, `${WORD_ROWS} === 0 && (${ROWS}?.added ?? 0) > 0`), { warm: B3_MS }, failures);
+        // Git lists all 5,000 removed lines first, and Pierre renders only the rows near the top, so no added line shows.
+        await until<{ commit: string | null; file: string | null; rows: Rows | null }>(s.c, `the default diff of words.txt in ${words}`, `({ commit: ${selectedRow}, file: ${DIFF_FILE}, rows: ${ROWS} })`, (v) => v.commit === words && v.file === "words.txt" && (v.rows?.removed ?? 0) > 0);
+        await series(s, sampler, "B3 Word diff", `${WORD_ROWS} === ${WORD_LINES}`, onItem(s, 4), defaultView(s, `${WORD_ROWS} === 0 && (${ROWS}?.removed ?? 0) > 0`), { warm: B3_MS }, failures);
       });
       expect(failures).toEqual([]);
     },

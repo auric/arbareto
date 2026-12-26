@@ -258,6 +258,8 @@ export async function peak(s: Sampler, fromMs: number, toMs: number): Promise<{ 
 // Only the renderer has a forced collection in the packaged build (CDP). The window starts after the collection.
 export type Held = { window: Window; heap: HeapUsage };
 export async function held(c: Cdp, s: Sampler, label: string): Promise<Held> {
+  // The sampler can start late. Without a first sample, the window can hold less than WINDOW_MS of samples.
+  await sampleAfter(s, 0);
   const heap = await heapAfterGc(c);
   const window = await windowAt(s, Date.now() + WINDOW_MS);
   console.log(`OBSERVATION ${TASK}: held ${label}: after a forced garbage collection, renderer ${mib(window.kinds.wvRenderer)} MiB (median of ${WINDOW_MS / 1000} s), V8 heap used ${mib(heap.usedSize)} MiB of ${mib(heap.totalSize)} MiB; Arbareto ${mib(window.bytes)} MiB; split MiB: ${splitText(window.kinds)}`);

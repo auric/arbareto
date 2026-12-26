@@ -191,6 +191,73 @@ describe("multi-select (spec FR-046, 004 FR-034)", () => {
   });
 });
 
+describe("the marks after a Refresh (data-model §10)", () => {
+  const names = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `f${from + i}.txt`);
+  // `list` is the live listing of the double. The reversed order gives each path a new file ID.
+  async function range(from: number, to: number) {
+    const list = names(1, 8).map((path) => ({ path }));
+    const m = await mounted({ files: list });
+    await clickWith(row(`f${from}.txt`));
+    await clickWith(row(`f${to}.txt`), { shiftKey: true });
+    expect(marked()).toEqual(names(from, to));
+    const refresh = async () => {
+      const before = m.changesId();
+      list.reverse();
+      await key(document.body, "F5");
+      await m.answer(m.pending("readWorkspace"), H.succeeded(H.snapshot()));
+      await m.serve();
+      expect(m.changesId()).not.toBe(before);
+    };
+    const ids = (paths: string[]) => paths.map((path) => list.findIndex((f) => f.path === path));
+    return { m, list, refresh, ids };
+  }
+
+  test("the marks stay, Shift+Down extends the range from its start, and R sends every marked path", async () => {
+    const { m, refresh, ids } = await range(2, 4);
+    await refresh();
+    expect(marked()).toEqual(names(2, 4));
+    await key(row("f4.txt"), "ArrowDown", { shiftKey: true });
+    expect(marked()).toEqual(names(2, 5));
+    await key(row("f5.txt"), "r");
+    expect(reviews(m)).toHaveLength(1);
+    expect(reviews(m)[0]).toMatchObject({ changesId: m.changesId(), fileIds: ids(names(2, 5)) });
+  });
+
+  test("Shift+Up shortens the range from its end", async () => {
+    const { refresh } = await range(2, 6);
+    await refresh();
+    for (const at of [6, 5, 4]) await key(row(`f${at}.txt`), "ArrowUp", { shiftKey: true });
+    expect(marked()).toEqual(names(2, 3));
+  });
+
+  test("another commit clears the marks, also after the way back", async () => {
+    const { m } = await range(2, 4);
+    for (const oid of [H.PARENT, H.HEAD]) {
+      await clickWith(document.querySelector<HTMLElement>(`section[aria-label="History"] [role="option"][data-row-id="${oid}"]`)!);
+      await m.serve();
+      expect(marked()).toEqual(["f1.txt"]);
+    }
+  });
+
+  test("a path that the new listing does not hold drops from the marks", async () => {
+    const { m, list, refresh, ids } = await range(2, 4);
+    list.splice(2, 1);
+    await refresh();
+    expect(marked()).toEqual(["f2.txt", "f4.txt"]);
+    await key(row("f4.txt"), "r");
+    expect(reviews(m)[0]!.fileIds).toEqual(ids(["f2.txt", "f4.txt"]));
+  });
+
+  test("without the range start, Shift+Down marks only its target row", async () => {
+    const { list, refresh } = await range(2, 4);
+    list.splice(1, 1);
+    await refresh();
+    expect(marked()).toEqual(["f3.txt", "f4.txt"]);
+    await key(row("f4.txt"), "ArrowDown", { shiftKey: true });
+    expect(marked()).toEqual(["f5.txt"]);
+  });
+});
+
 describe("R and S in the History diff (spec FR-029, FR-062, FR-066)", () => {
   async function diffShown() {
     const m = await mounted();

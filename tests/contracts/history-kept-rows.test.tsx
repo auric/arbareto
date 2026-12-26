@@ -174,6 +174,10 @@ describe("a file action on a kept row", () => {
     await act(async () => void row(m, "c.txt").dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })));
     await m.refresh();
     await key(row(m, "c.txt"), "F3");
+    // The marks change during the wait.
+    await act(async () => void row(m, "b.txt").dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })));
+    expect(["a.txt", "b.txt", "c.txt"].map((name) => row(m, name).getAttribute("aria-selected"))).toEqual(["true", "true", "true"]);
+    expect(m.sent).toEqual([]);
     const changesId = await m.list(["0.txt", "a.txt", "b.txt", "c.txt"]);
     expect(m.sent).toEqual([["difftool", { changesId, fileIds: [1, 3] }, "parent-commit"]]);
   });

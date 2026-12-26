@@ -22,7 +22,7 @@ import { printOrigin } from "../origin";
 import { startHttpRemote, type HttpRemote } from "../support/http-remote";
 import { ACTION_WAIT_MS, appendGlobal, appGate, ATTEMPT_MS, backgroundFetchArgv, backgroundOn, END_MS, inTree, isEnd, js, lineChanges, longTasks, readLog, recordArgv, START_MS, subcommandOf, tapped, useApps, waitEvent, type CommandRecord, type Session, type StartOptions } from "./autofetch-app";
 import { PROBE_TIMEOUT_MS, processRecords, type ProcessRecord } from "./installed-app";
-import { seen, startPoller } from "./process-poller";
+import { seen, startPoller, type Sample } from "./process-poller";
 
 printOrigin("./autofetch-app.ts", import.meta.dir);
 printOrigin("../../src/git-service/background-fetch.ts", import.meta.dir);
@@ -50,7 +50,15 @@ const median = (values: number[]) => {
   return s.length % 2 === 1 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
 };
 const same = (a: ProcessRecord, b: ProcessRecord) => a.pid === b.pid && a.created === b.created;
-const FETCH_BUTTON = `document.querySelector('[data-sync-slot=fetch] button').click()`;
+// One page call reads the state of the button and clicks it. `reason` is the text that `aria-describedby` names.
+type Click = { disabled: string | null; reason: string };
+const FETCH_CLICK = `(() => {
+  const b = document.querySelector('[data-sync-slot=fetch] button');
+  const state = { disabled: b.getAttribute('aria-disabled'), reason: (b.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ') };
+  b.click();
+  return state;
+})()`;
+const SHOWN = `(() => { const text = (s) => document.querySelector(s)?.textContent.trim().slice(0, 1000) ?? null; return { footer: text('[data-slot=status-region] footer'), notices: text('[data-slot=notice-band]') }; })()`;
 
 // Contract §3 `RefEntry` kinds by the ref namespace of git-for-each-ref(1).
 function gitListing(repo: string): string[] {
@@ -95,6 +103,38 @@ function remoteFixture(label: string) {
 
 type Yield = { n: number; ms: number; code: string | null };
 
+// Names the last step that the click reached, from the calls after it, and prints the facts. `from` is the count of calls before the click.
+async function lostFetch(n: number, s: Session, click: Click, clickedAt: number, from: number, samples: Sample[]): Promise<string> {
+  type Reply = { state: string; code?: string };
+  const print = (what: string, value: unknown) =>
+    console.log(`DIAGNOSIS ${TASK} yield ${n} ${what}: ${JSON.stringify(value, (key, v) => (key === "syncReviewToken" ? "(token)" : v))?.replaceAll(HTTP_PASSWORD, "(password)")}`);
+  const calls = s.ipc.calls().slice(from);
+  const first = async (command: string) => {
+    let last: Reply | null = null;
+    const own = calls.filter((c) => c.command === command);
+    for (const call of own) {
+      last = call.end === null ? null : await s.ipc.body<Reply>(call);
+      print(command, { afterClickMs: Math.round(call.wall * 1000 - clickedAt), reply: last });
+    }
+    return { sent: own.length > 0, reply: last };
+  };
+  print("click", { at: new Date(clickedAt).toISOString(), ...click });
+  print("calls after the click", calls.map((c) => [c.command, Math.round(c.wall * 1000 - clickedAt), c.end === null ? "no reply" : Math.round((c.end - c.sent) * 1000)]));
+  const review = await first("review_sync");
+  const sync = await first("sync");
+  print("page", await s.c.evaluate(SHOWN));
+  const last = samples.at(-1);
+  print("last process sample", last === undefined ? null : new Date(epochMs(last.time.toString())).toISOString());
+  const after = samples.filter((x) => epochMs(x.time.toString()) >= clickedAt);
+  print("git.exe since the click", seen(after, () => true));
+  if (!review.sent) return click.disabled === "true" ? `click on a disabled button (${click.reason})` : "no review_sync";
+  if (review.reply === null) return "review_sync without a reply";
+  if (review.reply.state !== "succeeded") return `refused review: ${review.reply.state} ${review.reply.code ?? ""}`;
+  if (!sync.sent) return "accepted review but no sync";
+  if (sync.reply !== null && sync.reply.state !== "succeeded") return `sync refused: ${sync.reply.state} ${sync.reply.code ?? ""}`;
+  return `sync accepted but no process seen (${sync.reply === null ? "no reply yet" : "succeeded"})`;
+}
+
 // One yield: the background fetch of `holder` waits at the paused server, and the user selects Fetch in `actor`.
 // The start time is the CDP send time of the `sync` call. The end time is the CIM creation time of the user `git fetch` process.
 async function yieldOnce(n: number, holder: Session, actor: Session, server: HttpRemote, repo: string): Promise<Yield> {
@@ -109,11 +149,17 @@ async function yieldOnce(n: number, holder: Session, actor: Session, server: Htt
     const syncs = actor.ipc.calls().filter((c) => c.command === "sync").length;
     const replies = actor.ipc.finished("sync").length;
     const refsBefore = actor.ipc.finished("read_refs").length;
-    await actor.c.evaluate(FETCH_BUTTON);
-    const userProc = await poller.until(
-      (samples) => seen(samples, (r, s) => inTree(actor.app.pid, base, s.records, r) && !before.some((b) => same(b, r)) && subcommandOf(recordArgv(r)) === "fetch" && !backgroundFetchArgv(recordArgv(r)))[0] ?? null,
-      YIELD_HARD_MS + ACTION_WAIT_MS,
-    );
+    const callsBefore = actor.ipc.calls().length;
+    const clickedAt = Date.now();
+    const click = await actor.c.evaluate<Click>(FETCH_CLICK);
+    const userProc = await poller
+      .until(
+        (samples) => seen(samples, (r, s) => inTree(actor.app.pid, base, s.records, r) && !before.some((b) => same(b, r)) && subcommandOf(recordArgv(r)) === "fetch" && !backgroundFetchArgv(recordArgv(r)))[0] ?? null,
+        YIELD_HARD_MS + ACTION_WAIT_MS,
+      )
+      .catch(async (error: unknown) => {
+        throw new Error(`yield ${n}: ${await lostFetch(n, actor, click, clickedAt, callsBefore, poller.samples())}`, { cause: error });
+      });
     const call = actor.ipc.calls().filter((c) => c.command === "sync")[syncs];
     if (call === undefined) throw new Error(`yield ${n}: the user Fetch sent no sync call`);
     server.resume();
@@ -121,7 +167,7 @@ async function yieldOnce(n: number, holder: Session, actor: Session, server: Htt
     const body = await actor.ipc.body<{ state: string; code?: string }>(reply!);
     const stopped = await waitEvent(holder.c, `yield ${n} end`, from, isEnd, ACTION_WAIT_MS);
     const ms = epochMs(userProc.created!) - call.wall * 1000;
-    console.log(`OBSERVATION ${TASK} yield ${n} ${holder === actor ? "same" : "cross"}: ${Math.round(ms)} ms, sync ${body.state} ${body.code ?? ""}, background ${stopped.payload.outcome}, background PID ${backgroundProc.pid}`);
+    console.log(`OBSERVATION ${TASK} yield ${n} ${holder === actor ? "same" : "cross"}: click at ${new Date(clickedAt).toISOString()}, ${Math.round(ms)} ms, sync ${body.state} ${body.code ?? ""}, background ${stopped.payload.outcome}, background PID ${backgroundProc.pid}`);
     expect(body.code).not.toBe("BUSY");
     expect(stopped.payload.outcome).toBe("stopped");
     expect(ms).toBeLessThan(YIELD_HARD_MS);

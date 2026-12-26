@@ -3,9 +3,9 @@
 
 // Feature 019 T042 and T043: the budgets B1 to B5 of plan.md "Budgets" (spec SC-008), the SC-010 input targets, and the responsiveness under slow Git, in the packaged app-folder copy (`ARBARETO_APP_DIR`). `Local: Windows`, `Local: package`.
 // The method, the CPU record, and the memory sampler are in path-tree-perf.ts. Its own lines carry the task label T040.
-// B1 to B4 run on H200K. The B5 bounds of the first-parent view and of the selected scope run on H1M. A case without its cached fixture skips and names the missing capability.
+// B1 to B4 run on H200K. The B5 bounds of the first-parent view and of the selected scope, and the slow `rev-parse`, run on H1M. A case without its cached fixture skips and names the missing capability.
 // The cached repositories stay untouched: each case opens a copy below the fixture root. "Cold" is the first run of a new app session. A cold run after a reboot is unverified.
-// The slow `rev-parse` is Git's own `:/<text>` search without a match: it reads every commit (gitrevisions(7)). No wrapper delays Git.
+// The slow `rev-parse` is Git's own `:/<text>` search without a match: it reads every commit (gitrevisions(7)). No wrapper delays Git. H1M makes it slow: the search of H200K took 841 ms on a fast PC, and H1M has 5 times the commits.
 // Control mutation for an app build: `src/git-service/history-view.ts` find gets a 5 s wait before its first page. The B1 case and the T043 find case must turn red.
 
 import { describe, expect, test } from "bun:test";
@@ -457,10 +457,10 @@ describe.skipIf(process.platform !== "win32")("T042, T043 packaged History navig
 
   // ---- T043: a slow rev-parse ----
 
-  test.skipIf(missing(H200K) !== null)(
-    `T043, SC-010 on H200K: a slow rev-parse shows Resolving…, the Go to field keeps the input targets, and Cancel ends it within ${INPUT_MAX_MS} ms with no Git process ${GONE_MS / 1000} s later (${CANCEL_RUNS} runs)`,
+  test.skipIf(missing(H1M) !== null)(
+    `T043, SC-010 on H1M: a slow rev-parse shows Resolving…, the Go to field keeps the input targets, and Cancel ends it within ${INPUT_MAX_MS} ms with no Git process ${GONE_MS / 1000} s later (${CANCEL_RUNS} runs)`,
     async () => {
-      const w = world(H200K);
+      const w = world(H1M);
       const text = `:/no such subject ${crypto.randomUUID()}`;
       const started = performance.now();
       const out = ownedGit(GIT!, FIXTURE_ROOT, w.repo, resolveRevisionArgs(text), { allowExit: [1] });

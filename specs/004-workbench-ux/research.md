@@ -785,6 +785,7 @@ Open: the merge tool start stall (plan O-19, R21 N3). 874152e adds its diagnosti
 - The cause of the 2026-11-22 fail stays open. T180 stays unticked.
 - T135 (SC-017) passed in f017 in 59.2 s. The case changed after v0.1.4 (commit 62502c15).
 - The f017 driver also set the screenshots folder for this step. So this time does not compare with f011 to f015.
+- 2026-12-27, T135 on app copy `ab4676cef3d8…` of 1afac335, Windows Sandbox. The live file gave 16 pass, 1 skip (N5, own shell user), 1 fail. T135 failed with "Mark resolved of b.txt did not happen within 30000 ms". Three more runs of T135 were green.
 
 ## R31 Submodules tree and branch marks (user decisions of 2026-11-03)
 

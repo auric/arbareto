@@ -95,6 +95,7 @@ Every file read is bounded (`REBASE_STATE_FILE_BYTES`, plan.md "Budgets"). A mis
 - The editor prefill is a start text, not a decision. The app writes the text that the user accepted as the message file. Git's cleanup still runs, as with the user's own editor. The editor states this (plan.md "Texts").
 - A group head with Reword inside a group that has a Squash: Git opens the editor twice, first at the reword, then at the group end. The plan holds a message only for the group end. The first call keeps the message, and the group message replaces the result.
 - Known limit of T067 (review 2026-12-26, proved with Git alone): `includeIf "onbranch:<name>"` can set `i18n.commitEncoding` to UTF-8 for the branch only. The rebase detaches HEAD, so Git then uses the other value and gives the UTF-8 message a wrong label. The review does not see this case.
+- 2026-12-27, Known limit (T067), proved in the packaged app and with Git alone. With another `i18n.commitEncoding`, a reorder gives the new commits that encoding label. No message byte changes, so Git can show a UTF-8 message wrongly. `git rebase -i` gives the same commits.
 
 ## R8 Edit stop and Continue
 
@@ -183,6 +184,10 @@ Run 2026-12-10 in local scratch folders. Windows: Git for Windows 2.56.0.windows
 - 2026-12-26, T050 walk-through, 2026-12-25, app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251, Git 2.56.0.windows.2. Tests drove the steps with CDP input: 12 pass, 0 fail.
 - 2026-12-26, T050, steps 1 to 6: the menu item opens the editor, and the keys change the list. The rebase gives the expected log and tree in Git. A fixup commit goes to its target with the Autosquash switch, not with `rebase.autoSquash=true`.
 - 2026-12-26, T050, step 7: the Edit stop shows the step, and Continue amends the stopped commit. Step 8: the Conflict stop shows the conflict row, and Abort returns `main` to its old commit.
+- 2026-12-27, FR-044, Skip, app copy `ab4676cef3d8…` of 1afac335, tests of 09aeeaa3, Windows Sandbox. Skip at a Conflict stop asks with Cancel focused. It leaves the stopped commit out and applies the rest. The packaged file gave 10 pass, 0 fail.
+- 2026-12-27, Full verification of source 1afac335. Contracts: 11,576 pass, 45 skip, 0 fail. Parallel Git group: 241 files, 4,398 pass, 8 skip, 0 fail. Serial Git group: 47 files, 876 pass, 22 skip, 0 fail.
+- 2026-12-27, WSL on 1afac335, `Ubuntu-26.04`, 0 fail: interactive rebase 18 pass, sync 29 pass, commit options 17 pass.
+- 2026-12-27, Other files on app copy `ab4676cef3d8…`, Windows Sandbox, 0 fail. Commit options: 7 pass. Commit menu: 16 pass, 2 skip. App start: 20 pass. Update of 20 submodules: 1 pass. After 1afac335, d6f5d709 changes `ChangesPane.tsx`. This record does not cover that change.
 
 ## R16 Gap scan check (Git Extensions parity note of 2026-12-10)
 

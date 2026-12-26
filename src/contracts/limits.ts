@@ -288,9 +288,11 @@ export const HISTORY_SELECTED_REFS = REF_LISTING_RECORDS;
 export const HISTORY_SELECTED_REF_BYTES = 1024;
 // The UTF-8 bytes of one `resolveRevision` text.
 export const HISTORY_REVISION_TEXT_BYTES = 1024;
-// The `findHistoryRow` prefix in UTF-16 code units, and the rows of one subject read.
+// The `findHistoryRow` prefix in UTF-16 code units, and the rows of the first and of the largest subject read.
+// The deadline of each read is the rest of HISTORY_FIND_DEADLINE_MS, not HISTORY_TEXT_DEADLINE_MS.
 export const HISTORY_FIND_PREFIX_UNITS = 256;
 export const HISTORY_FIND_PAGE_ROWS = 1024;
+export const HISTORY_FIND_PAGE_ROWS_MAX = 16 * HISTORY_FIND_PAGE_ROWS;
 // Renderer only: the entries of the Back and Forward list.
 export const HISTORY_NAVIGATION_ENTRIES = 100;
 // 9999-12-31T23:59:59Z in seconds: the largest `since` and `until`.

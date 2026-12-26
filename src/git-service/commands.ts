@@ -254,8 +254,9 @@ export function refExistsArgs(name: string): string[] {
 }
 
 // Research R2: uppercase `-Z` frames input and output with NUL.
-export function batchCommandArgs(): string[] {
-  return read("cat-file", "--batch-command", "-Z");
+// `buffered`: git-cat-file(1) `--buffer`. Git then gives no output until a `flush` command.
+export function batchCommandArgs(buffered = false): string[] {
+  return read("cat-file", "--batch-command", "-Z", ...(buffered ? ["--buffer"] : []));
 }
 
 // Contract §7 "Missing objects": object IDs go only on stdin. Git prints `<oid> missing` for an absent object.

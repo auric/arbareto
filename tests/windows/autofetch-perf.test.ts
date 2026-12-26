@@ -148,7 +148,6 @@ async function yieldOnce(n: number, holder: Session, actor: Session, server: Htt
     const before = seen(poller.samples(), () => true);
     const syncs = actor.ipc.calls().filter((c) => c.command === "sync").length;
     const replies = actor.ipc.finished("sync").length;
-    const refsBefore = actor.ipc.finished("read_refs").length;
     const callsBefore = actor.ipc.calls().length;
     const clickedAt = Date.now();
     const click = await actor.c.evaluate<Click>(FETCH_CLICK);
@@ -171,10 +170,21 @@ async function yieldOnce(n: number, holder: Session, actor: Session, server: Htt
     expect(body.code).not.toBe("BUSY");
     expect(stopped.payload.outcome).toBe("stopped");
     expect(ms).toBeLessThan(YIELD_HARD_MS);
-    // SC-004: the next ref listing of the renderer equals Git's own listing.
-    const [refsCall] = (await actor.ipc.wait("read_refs", refsBefore + 1, ACTION_WAIT_MS)).slice(-1);
-    const listed = await actor.ipc.body<{ state: string; result?: { refs: { kind: string; name: string; objectId: string }[] } }>(refsCall!);
-    expect(listed.state).toBe("succeeded");
+    // SC-004: the next ref listing of the renderer equals Git's own listing. A newer `readRefs` cancels an older one (contract §5 "Pending reads"), so the first listing that succeeds counts.
+    type Listed = { state: string; code?: string; result?: { refs: { kind: string; name: string; objectId: string }[] } };
+    const syncEnd = call.end!;
+    const read = new Set<string>();
+    let listed: Listed | null = null;
+    for (const end = performance.now() + ACTION_WAIT_MS; listed === null; await Bun.sleep(50)) {
+      const next = actor.ipc.calls().find((c) => c.command === "read_refs" && c.sent > syncEnd && c.end !== null && !read.has(c.requestId));
+      if (next !== undefined) {
+        read.add(next.requestId);
+        const r = await actor.ipc.body<Listed>(next);
+        if (r.state === "succeeded") listed = r;
+        else console.log(`OBSERVATION ${TASK} yield ${n}: read_refs ${r.state} ${r.code ?? ""}, sent ${Math.round((next.sent - syncEnd) * 1000)} ms after the sync reply, took ${Math.round((next.end! - next.sent) * 1000)} ms`);
+      }
+      if (listed === null && performance.now() >= end) throw new Error(`yield ${n}: no read_refs after the sync reply succeeded within ${ACTION_WAIT_MS} ms (${read.size} replies)`);
+    }
     expect(listed.result!.refs.map((r) => `${r.kind} ${r.name} ${r.objectId}`).toSorted()).toEqual(gitListing(repo));
     return { n, ms, code: body.code ?? null };
   } finally {

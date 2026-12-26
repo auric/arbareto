@@ -234,7 +234,7 @@ All texts follow ASD-STE100.
 
 CMP_GONE note: the `UNKNOWN_TARGET` value of `readCompareChanges` names the failing side and its cause (contract Δ3, added 2026-12-12). Only the cause `branch-missing` on a branch side shows CMP_GONE, with the short branch name. The causes `not-commit`, `commit-missing`, and `unborn-head` keep the 005 code form.
 
-VIEW_BLOCK_R note: the Commit view lead uses the 008 item label (`revertLinesLabel`). For one line it gives "Revert 1 line is unavailable.", not "Revert line is unavailable." This one-word difference is open (waits for the user's approval, 2026-12-24, tasks.md T042).
+VIEW_BLOCK_R note: the Commit view lead uses the 008 item label (`revertLinesLabel`). For one line it gives "Revert 1 line is unavailable.", not "Revert line is unavailable." The user approved this one-word difference on 2026-12-26 (tasks.md T042).
 
 ### D10 Earlier spec lines
 

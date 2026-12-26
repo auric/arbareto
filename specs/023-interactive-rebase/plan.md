@@ -335,7 +335,7 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 - Summary: "The rebase rewrites <n> commits of <branch>. It drops <d>, folds <f>, rewords <r>, and stops <e> times to edit. The reflog keeps the old commits."
 - Reasons for Start: "Nothing to change." / "Commit or stash your changes first." / "A squash or a fixup needs an earlier commit. Change the action of <short>." / "The message of <short> is empty." / "Select Rewrite published commits first." / "Select Rebase merges first."
 - Buttons: "Start rebase (Ctrl+Enter)", "Reset list", "Close", "Reload".
-- Discard confirmation, for Reset list, Close, Reload, and the Autosquash switch on an edited list: title "Discard your changes to the list?"; body for Reset list and Close "The list returns to the commits and actions that Git gave when the editor opened."; body for the Autosquash switch and Reload "Git builds the list again. Your changes are lost." (waits for the approval of the user, 2026-12-22); buttons "Discard" and "Cancel" (Cancel focused).
+- Discard confirmation, for Reset list, Close, Reload, and the Autosquash switch on an edited list: title "Discard your changes to the list?"; body for Reset list and Close "The list returns to the commits and actions that Git gave when the editor opened."; body for the Autosquash switch and Reload "Git builds the list again. Your changes are lost." (approved 2026-12-26); buttons "Discard" and "Cancel" (Cancel focused).
 - Stale: "The branch changed after you opened the editor. The rebase did not start. Reload the list."
 - Live region: "Moved <short> to position <i> of <n>." / "<short>: <action>."
 
@@ -355,14 +355,14 @@ ASD-STE100. `<short>` is the 002 short ID. Counts use the singular form for 1. T
 
 - Done: "Rebased <branch>. It moved from <old short> to <new short>. The reflog keeps the old commits."
 - Not started: "Git stopped before the rebase started. The branch did not move." and the output tail.
-- Stop before the start with a stored autostash (0.1.9, proposal for the user): the row adds "Abort rebase puts your changes into the stash list." Its only button is "Abort rebase". The outcome is "Git stopped before the rebase started. The branch did not move. Your changes are in the stash list."
+- Stop before the start with a stored autostash (0.1.9, approved 2026-12-26): the row adds "Abort rebase puts your changes into the stash list." Its only button is "Abort rebase". The outcome is "Git stopped before the rebase started. The branch did not move. Your changes are in the stash list."
 - Unchanged: "The rebase ended. <branch> still points at <short>."
 - Stale: the editor stale text.
 - Stopped: the band text.
 
 ### Texts that wait for approval
 
-Added 2026-12-22. The texts below wait for the approval of the user, 2026-12-22.
+Added 2026-12-22. The user approved the texts below on 2026-12-26.
 
 - Message that may be missing (FR-049), in the band and in "Results": "The new message of <short> may be missing." / "The new messages of <n> commits may be missing: <list>." The list holds at most three commits, then "and <n> more". In "Results", "Check the history." follows.
 - Message pane, after a change of the group: "The commits of this message changed. Arbareto made the message again."

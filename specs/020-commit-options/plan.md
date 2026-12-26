@@ -224,20 +224,20 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-amend-push-unknown | Arbareto cannot check whether the upstream has this commit. Select Commit, then push. |
 | T-changed-signoff | The new commit has no Signed-off-by trailer for {name} <{email}>. The result differs from the request. (approved by the user 2026-12-11) |
 | T-changed-author | The new commit has the author {actual}, not {expected}. The result differs from the request. (approved by the user 2026-12-11) |
-| T-fixup-amend | The commit message for Amend last commit has your changes. Commit it or clear Amend last commit first. (waits for the approval of the user, 2026-12-22) |
-| T-fixup-failed | Arbareto cannot check whether the current branch contains this commit. Open the menu again. (waits for the approval of the user, 2026-12-22) |
-| T-fixup-moved | The current branch changed, so Arbareto removed the {fixup or squash} target. (waits for the approval of the user, 2026-12-22) |
-| T-fixup-ended | Arbareto removed the {fixup or squash} target, because the commit can exist. Check History before you commit again. (waits for the approval of the user, 2026-12-22) |
-| T-amend-confirm | Amend last commit needs your confirmation. Select Commit again. (waits for the approval of the user, 2026-12-22) |
-| T-refused | {action} did not start. {reason} (refused review or `rejected` commit; the reasons are the next rows) (waits for the approval of the user, 2026-12-22) |
-| T-refused-busy | Git is busy or too slow. Try again. (`BUSY`, `DEADLINE`) (waits for the approval of the user, 2026-12-22) |
-| T-refused-operation | Finish or abort the current operation first. (`OPERATION_IN_PROGRESS`) (waits for the approval of the user, 2026-12-22) |
-| T-refused-trust | Review trust first. (`TRUST_REQUIRED`, `TRUST_CHANGED`) (waits for the approval of the user, 2026-12-22) |
-| T-refused-git | Check Git in Settings. (`GIT_UNAVAILABLE`, `GIT_UNSUPPORTED`) (waits for the approval of the user, 2026-12-22) |
-| T-refused-repository | Arbareto cannot read the repository. (`REPOSITORY_UNAVAILABLE`; since 2026-12-25 also in the repository error view, below the code) (waits for the approval of the user, 2026-12-22) |
-| T-refused-limit | The staged list is too large. (`OUTPUT_LIMIT`) (waits for the approval of the user, 2026-12-22) |
-| T-refused-failed | Git could not check the commit. (`GIT_FAILED`, `MALFORMED_GIT_OUTPUT`, `PROCESS_OWNERSHIP_FAILED`) (waits for the approval of the user, 2026-12-22) |
-| T-refused-encoding | Arbareto supports only commit messages in UTF-8. (`COMMIT_ENCODING_UNSUPPORTED`) (waits for the approval of the user, 2026-12-22) |
+| T-fixup-amend | The commit message for Amend last commit has your changes. Commit it or clear Amend last commit first. (approved 2026-12-26) |
+| T-fixup-failed | Arbareto cannot check whether the current branch contains this commit. Open the menu again. (approved 2026-12-26) |
+| T-fixup-moved | The current branch changed, so Arbareto removed the {fixup or squash} target. (approved 2026-12-26) |
+| T-fixup-ended | Arbareto removed the {fixup or squash} target, because the commit can exist. Check History before you commit again. (approved 2026-12-26) |
+| T-amend-confirm | Amend last commit needs your confirmation. Select Commit again. (approved 2026-12-26) |
+| T-refused | {action} did not start. {reason} (refused review or `rejected` commit; the reasons are the next rows) (approved 2026-12-26) |
+| T-refused-busy | Git is busy or too slow. Try again. (`BUSY`, `DEADLINE`) (approved 2026-12-26) |
+| T-refused-operation | Finish or abort the current operation first. (`OPERATION_IN_PROGRESS`) (approved 2026-12-26) |
+| T-refused-trust | Review trust first. (`TRUST_REQUIRED`, `TRUST_CHANGED`) (approved 2026-12-26) |
+| T-refused-git | Check Git in Settings. (`GIT_UNAVAILABLE`, `GIT_UNSUPPORTED`) (approved 2026-12-26) |
+| T-refused-repository | Arbareto cannot read the repository. (`REPOSITORY_UNAVAILABLE`; since 2026-12-25 also in the repository error view, below the code) (approved 2026-12-26) |
+| T-refused-limit | The staged list is too large. (`OUTPUT_LIMIT`) (approved 2026-12-26) |
+| T-refused-failed | Git could not check the commit. (`GIT_FAILED`, `MALFORMED_GIT_OUTPUT`, `PROCESS_OWNERSHIP_FAILED`) (approved 2026-12-26) |
+| T-refused-encoding | Arbareto supports only commit messages in UTF-8. (`COMMIT_ENCODING_UNSUPPORTED`) (approved 2026-12-26) |
 
 ## Mockup boards (batched user review)
 

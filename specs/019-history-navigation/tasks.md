@@ -259,6 +259,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Status 2026-12-20: B1 to B5 were never measured. 019 shipped in 0.1.8 with SC-008 not verified (research.md "Observations"). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/history-nav-perf.test.ts` exists (262164e5). No case ran against an app yet. The two cases of 1,000,000 commits skip until that fixture exists. Open: the fixture, and the run on a quiet PC.
   - Status 2026-12-25: T039 is done. Open: the 1,000,000-commit fixture, and the run on a quiet PC.
+  - Status 2026-12-26: the quiet run on the old code missed B1 (11,965 ms against 3,000 ms). 4ff1b033 makes the service part about four times faster, near 3,000 ms (research.md "Observations"). Open: the packaged B1 number on the new app copy, B5 of the find (16 MiB), and the other rows. No waiver exists.
 - [ ] T043 Responsiveness under slow Git: a delayed `rev-parse` and a slow find search keep the window responsive, and Cancel responds within the 001 targets. Depends on T039.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: not run; SC-010 is not verified in 0.1.8. Target: 0.1.9 (user decision 2026-12-20).
@@ -400,4 +401,5 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
   - Status 2026-12-25: the shared case is red 1 time, green 4 times in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the open parts above.
   - Status 2026-12-25: the position check of the Author tooltip is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). Open: only the control record.
   - Done 2026-12-25: the control is red. With the tooltip on the top side, the case "UX20f" fails. It came back by SHA-256, and the file was green before the control (21 pass).
-- [ ] T062 Ask the user to approve the icon `ListFilterIcon` of "Show only this tag's history" (spec.md FR-051, plan.md). Record the answer and the date. Waits for the user. Target: 0.1.9.
+- [x] T062 Ask the user to approve the icon `ListFilterIcon` of "Show only this tag's history" (spec.md FR-051, plan.md). Record the answer and the date. Waits for the user. Target: 0.1.9.
+  - Done 2026-12-26: the user approved `ListFilterIcon`.

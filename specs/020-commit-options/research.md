@@ -167,3 +167,5 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
 - 2026-12-25, formal review of the 020 code on 9019e8c3 (T045), the test bodies and the T010 records included. Verdict: pass, nothing blocks the release.
   - Fixed in ea32a0f6: an untouched template could be committed after a restart. A template could replace a stored draft. The template note showed during Amend.
   - Fixed in c4db4593: the Replace question and the Earlier messages list stayed open after a worktree switch.
+- 2026-12-26, T038, the parallel Git group on 2f5b5842: 241 files, 4,388 pass, 0 fail, 8 skip. The same group gave the same counts on 9f2c8ee7.
+- 2026-12-26, T038, contracts on 2f5b5842: 11,569 pass, 1 fail. The fail was the check of the exported schema files. c8536d95 exports them again. That check has no new run yet.

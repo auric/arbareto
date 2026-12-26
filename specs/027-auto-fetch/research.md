@@ -70,6 +70,8 @@ Each entry gives the decision, the authoritative source, and the probes that sti
 - Probe P6 result (T044, `tests/windows/autofetch-perf.test.ts`): the 0.1.8 release gate (freeze 6660f454, app copy 229d62ca, 2026-12-17) gave 20 of 20 yields within 5,000 ms in one instance (median 263 ms, max 298 ms) and 20 of 20 across two app copies (median 291 ms, max 332 ms). The T045 rerun with commit 9678c961 gave 20 of 20 in one instance again (median 261 ms, max 297 ms).
 - Stall notice: the 003 FR-003 15-second notice offers Cancel to the user. A background fetch has no user to see it, so the notice does not show (FR-016). The 5-minute and 4-hour ends stay.
 - Close: `src-tauri/src/close.rs` names each running mutation in the close confirmation. The background fetch has its own name and does not join the confirmation list (FR-020).
+- 2026-12-26, T044, two app copies, quiet PC, app copy `ca00c2d8…`, night to 2026-12-26: yields 1 to 15 are green. At yield 16, the test saw no matching process sample within 35 s. The test could not tell which step was missing, so yield 16 has no verdict.
+- 2026-12-26, T044, search for that fault with four pairs of the same app copy: all 112 yields stopped the background fetch within 1,308 ms. The last run gave 100 of 100 (median 479 ms). Two earlier runs ended red after 12 yields at the ref listing check. A newer read cancels an older one, and the test read the canceled one. 54b21ff6 repairs that check.
 
 ## R7 Remote selection
 

@@ -214,7 +214,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Skip `ssh-program`: "Background fetch skipped {remote}. A custom SSH program can ask for input."
 - Skip `putty`: "Background fetch skipped {remote}. PuTTY can ask for a key passphrase."
 - Skip `git-proxy`: "Background fetch skipped {remote}. A Git proxy program can ask for input."
-- Skip `connection` (2026-12-25): "Background fetch skipped {remote}. Its URL is a network path. Check it, then select Fetch." (waits for user approval)
+- Skip `connection` (2026-12-25): "Background fetch skipped {remote}. Its URL is a network path. Check it, then select Fetch." (approved 2026-12-26)
 - Pause `offline`: "Background fetch paused. Windows reports no internet connection."
 - Pause `cost-unknown`: "Background fetch paused. Windows reports no network cost."
 - Pause `metered`: "Background fetch paused. The network connection is metered."

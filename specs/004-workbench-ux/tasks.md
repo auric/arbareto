@@ -603,3 +603,14 @@ Then WP10:     T033 -> T034 -> T035
   - Done 2026-12-22: `workbench-commit.test.tsx` is green. Control: `PlusSignIcon` for `resolve` turns "the row button of Mark resolved shows the check mark" red. Each file came back by SHA-256. The full suite did not run. The case is in this file, not in `mark-resolved.test.tsx`.
 - [x] T192 [US6] UX20i: show the scope choice in Settings only on the Git pages. On an app page, such as "SSH" or "Clone", it has no effect. File: `src/frontend/settings/SettingsView.tsx`. The chosen scope stays when the user returns to a Git page. Red test first in `tests/contracts/workbench-settings.test.tsx`: "User" shows the group, "SSH" does not, and pending changes stay. Spec: FR-058. Plan: D15 "Scope bar". Agent: frontend-implementer. Target: 0.1.9.
   - Done 2026-12-22: `workbench-settings.test.tsx` is green. Control: the scope choice on each page turns "the scope choice shows only on the Git pages" red. Each file came back by SHA-256. The full suite did not run.
+- [ ] T193 [US6] Next version: ten better wordings from the text review of 0.1.9. The user approved the 0.1.9 texts as they are, and moved these wordings (user decision 2026-12-26). Update the "Texts" rows, the code, and the DOM tests together.
+  - (1) Commit, `GIT_UNAVAILABLE` or `GIT_UNSUPPORTED`: "Commit did not start. Arbareto cannot use Git. Use Select Git in the Repository menu."
+  - (2) Commit, trust: "Commit did not start. Trust the repository first with the trust chip in the status bar."
+  - (3) Fixup target after an unknown end: "Arbareto does not know if the commit succeeded, so it removed the fixup target. Check History before you commit again."
+  - (4) Cherry-pick bounds: "Arbareto cannot check this commit, because it is too large." and "Arbareto cannot check these commits, because they are too large. Select fewer commits."
+  - (5) Stash paths in the way: "The stash entry needs these paths, but other files are there:"
+  - (6) Stash and assume-unchanged: "The stash cannot keep your changes in {file}, because a Git setting hides changes in this file. Run git update-index --no-assume-unchanged for this file in a terminal, then try again."
+  - (7) Rebase message bound: "Arbareto cannot edit this message, because it is longer than 64 KiB or holds a NUL character. You cannot use Reword on this commit or combine it with a Squash."
+  - (8) Default branch: "Arbareto does not know the default branch of {remote}. Fetch {remote}, then try again."
+  - (9) Detached HEAD: "HEAD is detached. Switch to a branch first."
+  - (10) Edit the commit list: "To edit the list of commits, right-click a commit in History and select Rebase current branch interactively onto here…"

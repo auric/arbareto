@@ -226,10 +226,10 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Action: "Terminal settings"
 - Refusal `FOLDER_MISSING`: "The folder {path} does not exist."
 - Refusal `START_FAILED`: "{program} did not start. Windows error {code}."
-- Refusal `FOLDER_REFUSED`, terminal: "{program} did not start. The path {path} has a character that can change its command." For `wt.exe` it adds "Select another terminal in Settings > Tools." Waits for the user's approval (2026-12-24).
-- Refusal `FOLDER_REFUSED`, Explorer: "Explorer did not open {path}. Windows shows a special view for this folder, not its files." Waits for the user's approval (2026-12-24).
-- `PROGRAM_MISSING` without a searched path: {searched} is "the folders of PATH". Waits for the user's approval (2026-12-24).
-- Each other failure: "{item} did not complete: {code}." {item} is the menu item or "Release page" (pattern of 001 plan.md). Waits for the user's approval (2026-12-24).
+- Refusal `FOLDER_REFUSED`, terminal: "{program} did not start. The path {path} has a character that can change its command." For `wt.exe` it adds "Select another terminal in Settings > Tools." Approved 2026-12-26.
+- Refusal `FOLDER_REFUSED`, Explorer: "Explorer did not open {path}. Windows shows a special view for this folder, not its files." Approved 2026-12-26.
+- `PROGRAM_MISSING` without a searched path: {searched} is "the folders of PATH". Approved 2026-12-26.
+- Each other failure: "{item} did not complete: {code}." {item} is the menu item or "Release page" (pattern of 001 plan.md). Approved 2026-12-26.
 
 ### Fonts
 
@@ -260,27 +260,27 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - `DETACHED`: "HEAD is not on a branch."
 - `NO_PUSH_TARGET`: "This branch has no push target. Push it first."
 - `NOT_PUSHED`: "This branch is not on {remote}. Push it first."
-- `NOT_PUSHED` without a remote name: "This branch has no named push remote. Set a push remote first." Waits for the user's approval (2026-12-24).
+- `NOT_PUSHED` without a remote name: "This branch has no named push remote. Set a push remote first." Approved 2026-12-26.
 - `NOT_A_BRANCH`: "The push target {ref} is not a branch."
-- `NOT_A_BRANCH` without a reference: "The push target is not a branch." Waits for the user's approval (2026-12-24).
-- Without a remote name, {remote} is "the push remote". `NO_REMOTE_HEAD` shows no command without a remote name, or when the name is not plain. `UNKNOWN_HOST` without a remote name or a host shows only its first sentence. Waits for the user's approval (2026-12-24).
+- `NOT_A_BRANCH` without a reference: "The push target is not a branch." Approved 2026-12-26.
+- Without a remote name, {remote} is "the push remote". `NO_REMOTE_HEAD` shows no command without a remote name, or when the name is not plain. `UNKNOWN_HOST` without a remote name or a host shows only its first sentence. Approved 2026-12-26.
 - `NO_REMOTE_HEAD`: "Arbareto does not know the default branch of {remote}. Run this command: git remote set-head {remote} --auto"
 - `SAME_BRANCH`: "This branch is the default branch of {remote}."
 - `UNKNOWN_HOST`: "Arbareto opens pull requests only on github.com. {remote} is on {host}."
 - `UNKNOWN_URL_FORM`: "Arbareto cannot find a GitHub repository in the URL of {remote}."
-- `START_FAILED` with a Windows error: "The browser did not start. Windows error {n}." (waits for the approval of the user, 2026-12-22)
+- `START_FAILED` with a Windows error: "The browser did not start. Windows error {n}." (approved 2026-12-26)
 
 ### Update check
 
 - Settings page: "Updates"
 - Setting: "Check for updates at start"
-- Note: "Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates. A change takes effect at the next start." The last sentence (T049, 2026-12-24) waits for the approval of the user.
+- Note: "Arbareto then sends one request to api.github.com at each start. GitHub sees the IP address of this computer. Arbareto sends no account and no data about your repositories. Arbareto does not download or install updates. A change takes effect at the next start." The user approved the last sentence (T049) on 2026-12-26.
 - Unavailable: "This build has no release channel."
 - Notice: "Arbareto {version} is available."
 - Notice actions: "Release page", "Dismiss"
 - About row label: "Update check"
 - About values: "Not checked", "Up to date", "Version {version} is available", "Check failed ({code})"
-- About value while the check runs, 2026-12-22: "Checking…". This text waits for the user approval.
+- About value while the check runs, 2026-12-22: "Checking…". Approved 2026-12-26.
 - User decision 2026-12-11: a check without a service result shows "Check failed (NO_RESULT)", never "Not checked".
 - Codes: `NETWORK`, `TIMEOUT`, `REDIRECT`, `HTTP_STATUS {n}`, `TOO_LARGE`, `BAD_RESPONSE`
 

@@ -311,8 +311,11 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
   - Done 2026-12-22: (1) the filter field has `aria-activedescendant`, and `ids.keys` is gone. Control: no `aria-activedescendant` turns the T057 case of `upstream-panel.test.tsx` red. (2) The comment in `BranchActions.tsx` names X1 and G20 in the plan D1 order. The unchanged DOM files are green on c653c7b0 (19 files, 522 pass, 0 fail). Each file came back by SHA-256.
 - [x] T058 [US5] Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)): `selected` in `src/frontend/branches/UpstreamPanel.tsx:87` can name a remote-tracking ref that a newer `readBranches` dropped. Set upstream then targets a row that the list does not show. The service review refuses an absent ref, so the review expects no wrong write. Prove or refute it with a DOM test that drops the selected ref. Spec: FR-040, FR-041. Target: 0.1.9.
   - Done 2026-12-22: a dropped pick selects no row, and Set upstream is unavailable with G55a. Control: a fallback to the current upstream or the first row turns the T058 case of `upstream-panel.test.tsx` red. The unchanged DOM files are green on c653c7b0 (19 files, 522 pass, 0 fail). Each file came back by SHA-256.
-- [ ] T059 Ask the user to approve the texts of plan.md D12 that wait (G49, G60 to G85). Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
+- [x] T059 Ask the user to approve the texts of plan.md D12 that wait (G49, G60 to G85). Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
   - Also waits for approval: the live region of a History tag label says "<name>, tag label <i> of <n>." (T010, 004 plan.md D15).
+  - Done 2026-12-26: the user approved the waiting texts of plan.md D12 as the app shows them. The answer also covers the live region text of a History tag label. Each row has the date.
+- [ ] T060 0.1.9 Keep the focus in the References sidebar when the tree crosses 200 rows. The plain tree and the virtual tree share no row element, so the change removed the focused row. Files: `src/frontend/refs/ReferencesSidebar.tsx`, `tests/contracts/references-sidebar.test.tsx`.
+  - Status 2026-12-26: built in 7f16a90c. The case opens a folder that takes the tree past 200 rows, and closes it again. The focus stays on its row, and a focus outside the tree does not move. It is green on 2f5b5842. Open: a control record.
 
 ## Dependencies and order
 

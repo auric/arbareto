@@ -283,9 +283,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
 - [ ] T042 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, and run `bun run test:windows` for the T035 and T039 files and the 005, 013, and 014 packaged tests. Each run prints `ORIGIN` with the SHA-256. Depends on T041.
   - Open 2026-12-11: needs packaged runs.
   - Status 2026-12-25: the T035 files are green on the app copy of 0795ae82. Open: the T039 file on a quiet PC, and the 005, 013, and 014 packaged files as whole files.
-- [ ] T043 WSL run: the T040 file and the 002, 005, and 014 WSL suites, alone on the host. Record the results in research.md. Depends on T041. Agent: scout.
+- [x] T043 WSL run: the T040 file and the 002, 005, and 014 WSL suites, alone on the host. Record the results in research.md. Depends on T041. Agent: scout.
   - Open 2026-12-11: needs a WSL run.
   - Status 2026-12-25: the WSL run on c50c1e81 is green for the T040 file and the 002, 005, and 014 files (research.md R10). Open: the run was not alone on the host (016 T036).
+  - Done 2026-12-26: the orchestrator accepts the WSL run on c50c1e81 (2026-12-26). Small DOM test files ran beside part of it, and they cannot make a WSL case green. The results are in research.md R10. Find in History changed later (4ff1b033), and it has no WSL run.
 - [ ] T044 Run `/speckit-converge` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T042, T043.
   - Open 2026-12-11: waits for T042 and T043.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T042 and T043.

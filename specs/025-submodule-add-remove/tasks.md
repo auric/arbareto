@@ -338,7 +338,8 @@ Source: the post-release review 2026-12-20 (research.md "Post-release review 202
   - Done (2026-12-22, commit 86b85a79): a refusal with a field gives the focus to that field. A refusal with no field goes to a live region. The DOM case is green, and its control is red.
 - [x] T054 FR-003. Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)): `run` in `src/frontend/submodules/manage.tsx:101-102` calls `setLines([line])` without a repository check, and `ParentButton` (`Workbench.tsx:3071`) has no busy gate. If the service allows `openRecentRepository` during a run, the outcome line of a submodule shows in the group of the parent. Probe it first. Smallest fix if it holds: skip `setLines` when `target()?.repositoryId !== t.repositoryId`. Target: 0.1.9.
   - Done 2026-12-22: the service refuses another repository with `BUSY`, but a linked worktree opens during a run. The line and the Add panel now stay with their own repository. Controls red: each repository check removed.
-- [ ] T055 FR-063. Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
+- [x] T055 FR-063. Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
+  - Done 2026-12-26: the user approved the waiting texts of plan.md "Texts". Each row has the date.
 
 ---
 

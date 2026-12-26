@@ -637,7 +637,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | Button, with the key text `Ctrl+Enter` | `Stash` | spec US1; key text existing, `keyboard/shortcuts.ts:193` |
 | Reason `nothing-to-stash` | `Nothing to stash. Untracked files go into a stash only with "Include untracked files".` | text gap 3 (replaces the two board 11 drafts); wording approved by the user (2026-12-05) |
 | Reason `nothing-staged` | `No staged change to stash.` | board 11 |
-| Reason `index-flag` (1 file; more files) | `The stash would not keep your changes in <path>, because Git marks this file assume-unchanged. Clear that mark first.`; `The stash would not keep your changes in <path> and <n> more files, because Git marks these files assume-unchanged. Clear that mark first.` | proposal for the user, 0.1.9 |
+| Reason `index-flag` (1 file; more files) | `The stash would not keep your changes in <path>, because Git marks this file assume-unchanged. Clear that mark first.`; `The stash would not keep your changes in <path> and <n> more files, because Git marks these files assume-unchanged. Clear that mark first.` | approved 2026-12-26 |
 | Reason `unborn` | `The current branch has no commit yet. Git can stash only after the first commit.` | existing, `branches/texts.ts:72` |
 | Reason `CONFLICTED` | `Resolve the {n} conflicted files first.` | existing, `integrate/texts.ts:68` |
 | Reason `message-size` | `The message is too long. Use at most 8 KiB.` | existing, `history/commit-texts.ts:44` |
@@ -666,7 +666,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | `UNKNOWN_TARGET` `missing-object` | `An object of this entry is missing. Arbareto downloads nothing. Nothing changed.` | board 16 (O-10 option A) |
 | Reason `not-stash-like` | `This entry is not a stash commit. It has no index commit.` | board 07 |
 | Reason `staged-changes` (D6 step 8), in the alert | `Git cannot restore the staged state of {selector} while other changes are staged. Nothing changed.` | user decision 2026-12-08 |
-| Reason `dirty-tree` (D6 step 9), in the alert | `A folder has a new name, and you have staged changes. So Arbareto cannot check which files Git replaces. Commit or unstage your staged changes first. Nothing changed.` | waits for the approval of the user, 2026-12-22 |
+| Reason `dirty-tree` (D6 step 9), in the alert | `A folder has a new name, and you have staged changes. So Arbareto cannot check which files Git replaces. Commit or unstage your staged changes first. Nothing changed.` | approved 2026-12-26 |
 | `staged-changes` remedy, after the alert | `Commit or unstage your staged changes first. Or clear "Restore staged changes".` | user decision 2026-12-08 |
 
 ### Create branch from stash popover

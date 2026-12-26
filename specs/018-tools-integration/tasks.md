@@ -73,10 +73,11 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Done 2026-12-22: WSL 3.0.5.0: 5 folder names pass, with `\;` for each `;`. The shell now refuses `;` and `%` for `wt.exe` (research R2).
 - [x] T009 [P] Probe P4 (research R3): `ShellExecuteExW` with the verb `explore` opens a local folder, a UNC folder, and a `\\wsl.localhost\` folder itself, not its parent. `Local: Windows`.
   - Done 2026-12-22: 5 local names, 1 UNC folder, and 3 WSL folders pass, with a separator at the end of the path (research R3).
-- [ ] T010 [P] Probe P5 (research R5): `for-each-ref` fields `push:remotename`, `push:remoteref`, and `push`, and `remote get-url --push --all`, on the 001 minimum Git version and on Git 2.55 in the distro. Cover `remote.pushDefault`, `branch.<name>.pushRemote`, `push.default` values, and `pushInsteadOf`.
+- [x] T010 [P] Probe P5 (research R5): `for-each-ref` fields `push:remotename`, `push:remoteref`, and `push`, and `remote get-url --push --all`, on the 001 minimum Git version and on Git 2.55 in the distro. Cover `remote.pushDefault`, `branch.<name>.pushRemote`, `push.default` values, and `pushInsteadOf`.
   - Open 2026-12-11: the queue does not run probes. The Git 2.55 part needs `Local: WSL`.
   - Status 2026-12-22: the probe ran on Git 2.56.0.windows.2, and `tests/git/pull-request.test.ts` prints the `OBSERVATION T010` lines. `%(push:remoteref)` is empty without a matching `remote.<name>.push` refspec. `%(push)` is empty for a triangular `simple` push. Not ticked: the minimum Git 2.55.0.windows.3 and the distro did not run.
   - Status 2026-12-25: the probe is green on Git 2.55.0 in the distro, with the same 39 lines as 2.56.0.windows.2 (25562bd7, research.md). Missing: Git for Windows 2.55.0.windows.3. The test PC has no copy.
+  - Done 2026-12-26: the user accepts the probe on Git 2.56.0.windows.2 and on Git 2.55.0 in the distro. Both give the same 39 lines. Git for Windows 2.55.0.windows.3 did not run. A small risk stays for users with that version.
 
 ## Phase 3: Contracts (contracts/operations.md)
 
@@ -166,10 +167,11 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [x] T029 [US2] Implement the service operations and the `terminal` settings entry with `setTerminal`. Depends on T012, T025, T027, T028.
   - Open 2026-12-11: not built. It needs T025, T027, and T028.
   - Done 2026-12-22: the T025 cases and `set_terminal_stores_the_choice_that_read_tool_settings_answers` are green. Control: a missing folder that counts as started turns "each shell refusal gives its code" red. Each file came back by SHA-256.
-- [ ] T030 [US2] Implement the menu items, the refusals, and Settings > Tools. Depends on T005, T026, T029.
+- [x] T030 [US2] Implement the menu items, the refusals, and Settings > Tools. Depends on T005, T026, T029.
   - Open 2026-12-11: frontend work is not built.
   - Status 2026-12-24: the code is built (cd6e3898), and `open-tools.test.tsx` covers it. Open: a control record for the menu items and the refusals. The new refusal texts of plan.md "Texts" wait for the user approval.
   - Record 2026-12-24: `open-tools.test.tsx` is green (14 pass, 0 fail). Controls: Open in Explorer that sends `openTerminal` turns 4 cases red. A missing program without the Terminal settings action turns 3 cases red. A failed save that counts as saved turns the Settings page case red. Each file came back by SHA-256. Open: the user approval of the refusal texts.
+  - Done 2026-12-26: the user approved the refusal texts. The tests and the controls are recorded above.
 
 ## Phase 6: User Story 3 — Font settings (P2)
 
@@ -201,30 +203,34 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [x] T038 [P] [US5] Failing vector tests in `tests/contracts/pull-request-vectors.test.ts` for every URL vector of research R5 and the encoding rule of contracts Δ5 (SC-007). Control mutation: accept `gitlab.com`.
   - Open 2026-12-11: `tests/contracts/pull-request-vectors.test.ts` does not exist. (closed 2026-12-22)
   - Evidence 2026-12-22: all vector tests pass on Windows. ORIGIN lines name files in the worktree under test. The control mutation (accept `gitlab.com`) turned red.
-- [ ] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
+- [x] T039 [P] [US5] Failing service tests in `tests/git/pull-request.test.ts` on real disposable repositories, no network: each refusal code, `pushRemote` and `pushDefault`, `pushInsteadOf`, several push URLs, `refs/remotes/<remote>/HEAD` present and absent, same branch, detached HEAD (FR-024 to FR-027). Depends on T010.
   - Open 2026-12-11: `tests/git/pull-request.test.ts` does not exist. (closed 2026-12-22)
   - Status 2026-12-22: the tests pass on Git 2.56.0.windows.2 and cover each service refusal code, forks, and a detached HEAD. `DETACHED` itself is a menu code (contract Δ1), so T043 tests it. The control mutation (restore the `%(push)` rule) turned red. Not ticked: T010 is open.
   - Evidence 2026-12-22: `pull-request.test.ts` is green on Git 2.56.0.windows.2 without a network. Control: no panel proposal turns "a branch without an upstream" red. Each file came back by SHA-256.
   - Status 2026-12-24: the tick of 2026-12-22 was wrong, and the task is open again. The task depends on T010. T010 has no run on Git 2.55.0.windows.3 or in the distro.
-- [ ] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
+  - Done 2026-12-26: T010 is done. The tests and the control are recorded above.
+- [x] T040 [US5] Implement the URL parse (reuse `urlHost`) and the `reviewPullRequest` service steps of plan.md D6 in `src/git-service/pull-request.ts`. Depends on T012, T038, T039.
   - Open 2026-12-11: `src/git-service/pull-request.ts` does not exist. (closed 2026-12-22)
   - Status 2026-12-22: `reviewPullRequest` and the URL parse are implemented, and the T038 and T039 tests pass. The operation is not registered. Not ticked: T012 (schema export) and T039 are open.
   - Evidence 2026-12-22: the T038 and T039 cases are green. Control: no same-branch check turns "each refusal code" red. Each file came back by SHA-256.
   - Status 2026-12-24: the tick of 2026-12-22 was wrong, and the task is open again. The code is built, the operation is registered, and the schemas are exported. T011 and T012 are done. Open: T039, which waits for T010.
+  - Done 2026-12-26: T039 is done. The tests and the control are recorded above.
 - [x] T041 [P] [US5] Failing Rust tests for `openPullRequest`: the URL comes only from the service, the prefix and character check, refusals pass through, the launcher gets the exact URL (FR-028, FR-029). `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Done 2026-12-22: the Rust tests on 7e3fbc15 are green (916 pass, 0 fail). `links.rs` tests the host prefix and the characters, and `service.rs` and `ipc.rs` test the refusals and the exact URL. A control mutation turned two of the tests red.
-- [ ] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
+- [x] T042 [US5] Implement `openPullRequest` in `src-tauri/src/ipc.rs` and `links.rs`. Depends on T040, T041. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Evidence 2026-12-22: the `openPullRequest` cases of `ipc.rs` and `service.rs` and the URL case of `links.rs` are green. Control: no segment check turns the `links.rs` case red. The filtered Rust run is green (55 pass, 0 fail). Each file came back by SHA-256.
   - Status 2026-12-24: the tick of 2026-12-22 was wrong, and the task is open again. The code is built, and T041 is done. Open: T040, which waits for T039 and T010.
+  - Done 2026-12-26: T040 is done. The tests and the control are recorded above.
 - [x] T043 [P] [US5] Failing DOM tests: Repository menu and References sidebar items, unavailable reasons from `reviewPullRequest`, the Opened status text, the several-URLs note.
   - Open 2026-12-11: the DOM test file does not exist.
   - Done 2026-12-22: `pull-request-menu.test.tsx` is green. Controls: no reason for a refusal, no check for the newest request, and no several-URLs note each turn one case red. The unchanged DOM files are green on c653c7b0 (19 files, 522 pass, 0 fail). Each file came back by SHA-256.
-- [ ] T044 [US5] Implement the menu items and status texts. Depends on T005, T042, T043.
+- [x] T044 [US5] Implement the menu items and status texts. Depends on T005, T042, T043.
   - Open 2026-12-11: frontend work is not built. (closed 2026-12-24)
   - Status 2026-12-24: the menu items and the status texts are built, and the T043 tests cover them. Open: T042, and the user approval of the browser `START_FAILED` text (plan.md "Create pull request").
   - Status 2026-12-24: the texts without a remote name or a reference also wait for the user approval (plan.md "Create pull request").
+  - Done 2026-12-26: the user approved the texts of plan.md "Create pull request". T042 is done.
 
 ## Phase 9: User Story 6 — Update check (P2)
 
@@ -243,16 +249,18 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
   - Status 2026-12-20: the line above is stale. Commits 1f4479a6 and 4860887f built `src-tauri/src/update_check.rs`, `release_link.rs`, and `ipc::set_update_check`. 0.1.8 ships them with no screen and sends no request (`service.rs:1105-1123`). Not ticked: T047 is open. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Done 2026-12-22: the T047 cases are green, and both T047 controls are red.
-- [ ] T049 [P] [US6] Failing DOM tests: Settings > Updates with its note and the local-build reason, the status line notice with Release page and Dismiss, no notice on failure, the About row values (FR-035).
+- [x] T049 [P] [US6] Failing DOM tests: Settings > Updates with its note and the local-build reason, the status line notice with Release page and Dismiss, no notice on failure, the About row values (FR-035).
   - Open 2026-12-11: the DOM test file does not exist.
   - Text requirement 2026-12-11: the Settings > Updates note must say that a change takes effect at the next start. The text needs user approval (plan.md "Texts").
   - User decision 2026-12-11: a check that ends without a service result shows "Check failed (NO_RESULT)", never "Not checked" (data-model §4). The `NO_RESULT` code is not in the contract enums yet. Add it to `src/contracts/update-check.ts` and the shell status before or with this task. No user decision blocks T049.
   - Status 2026-12-24: `updates.test.tsx` covers the note, the reason, the notice, the failures, and the About values. Open: the text for the next start, its user approval, the user approval of "Checking…", and the control record.
   - Record 2026-12-24: `updates.test.tsx` is green (19 pass, 0 fail). Control: a local-build checkbox without its reason in the description turns the local-build case red. The file came back by SHA-256. Open: the text for the next start, its user approval, and the user approval of "Checking…".
-- [ ] T050 [US6] Implement the Updates page, the notice, and the About row. Depends on T005, T048, T049.
+  - Done 2026-12-26: the user approved the next-start text and "Checking…". The tests and the control are recorded above.
+- [x] T050 [US6] Implement the Updates page, the notice, and the About row. Depends on T005, T048, T049.
   - Open 2026-12-11: frontend work is not built.
   - Status 2026-12-24: the page, the notice, and the About row are built (2805d286, 2e773cdb). Open: the next-start text of T049, and the run and control records.
   - Record 2026-12-24: `updates.test.tsx` is green (19 pass, 0 fail). Controls: a notice for every succeeded check turns 4 cases red. An About row that does not read again turns the "Checking…" case red. Each file came back by SHA-256. Open: the next-start text and the text approvals of T049.
+  - Done 2026-12-26: the texts of T049 are approved. The tests and the controls are recorded above.
 - [x] T051 [US6] Change `tests/windows/no-network.test.ts`: the update check is the second service `fetch` call site, and the run with the setting off and the local-build run count zero update requests (SC-008). Depends on T046.
   - Open 2026-12-11: `tests/windows/no-network.test.ts` is not changed. It needs a packaged run.
   - Status 2026-12-24: `tests/windows/no-network.test.ts` is changed (1bf95485, 1b6fb522). It counts connections in Windows Sandbox. Open: the packaged run.
@@ -295,6 +303,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the T051 test is green in the Windows Sandbox on an app copy. This task waits for T050.
   - Status 2026-12-25: the T051 case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. This task waits only for T050.
+  - Status 2026-12-26: T050 is done. `src` changed after the packaged run on `ca00c2d8…`. Open: the rerun on the new app copy.
 - [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes. Keyboard and names stay open.
@@ -302,6 +311,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-24: the access case of `tests/windows/tools-packaged.test.ts` (22f79e0d) is green in the Windows Sandbox, app copy of 1d5cdbef. This task waits for T030, T044, and T050.
   - Status 2026-12-25: the access case is green again in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
   - Status 2026-12-25: the access case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. This task waits only for T030, T044, and T050.
+  - Status 2026-12-26: T030, T044, and T050 are done. `src/frontend` changed after the packaged run on `ca00c2d8…`. Open: the rerun on the new app copy.
 - [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
   - Open 2026-12-11: needs a packaged run.
   - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.
@@ -325,6 +335,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Open 2026-12-11: needs T058 and T059.
   - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 line 21 and README.md line 55 list the command log. The 0.1.9 part is open.
   - Status 2026-12-25: CHANGELOG.md 0.1.9 and README.md name the 0.1.9 tools, the text settings, and the update check. Open: T058.
+  - Status 2026-12-26: the user approved the release notes of 0.1.9 (user decision 2026-12-26). Open: T058.
 - [ ] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
   - Open 2026-12-11: needs T060.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T060.

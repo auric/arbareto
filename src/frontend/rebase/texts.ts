@@ -28,7 +28,7 @@ export const ACTION_TEXTS: Record<RebaseRowAction, { label: string; note: string
 /** The menu order. */
 export const ACTIONS = Object.keys(ACTION_TEXTS) as RebaseRowAction[];
 
-/** Not approved yet: the discard body for the Autosquash switch, Rebase merges, and Reload. */
+/** The discard body for the Autosquash switch, Rebase merges, and Reload. */
 const REBUILD_BODY_DRAFT = "Git builds the list again. Your changes are lost.";
 
 export const TEXTS = {
@@ -47,7 +47,6 @@ export const TEXTS = {
   messageOf: (oid: string) => `Message of ${shortId(oid)}`,
   messageGroup: "Message of the combined commit",
   messageNote: "Git removes comment lines from the message, as in its own editor.",
-  // Not approved yet.
   messageRemade: "The commits of this message changed. Arbareto made the message again.",
   messageHint: "Set Reword or Squash to change a message.",
   messageHintMerges: "Set Reword to change a message.",
@@ -76,7 +75,7 @@ export const TEXTS = {
   foldFirst: (oid: string) => `A squash or a fixup needs an earlier commit. Change the action of ${shortId(oid)}.`,
   messageEmpty: (oid: string) => `The message of ${shortId(oid)} is empty.`,
   messageSize: (oid: string) => `The message of ${shortId(oid)} is longer than 64 KiB or holds a NUL character.`,
-  // Not approved yet: `PUBLIC_REQUEST_BYTES`.
+  // `PUBLIC_REQUEST_BYTES`.
   requestSize: "Arbareto sends at most 2 MiB to start a rebase. Shorten a message, or use fewer Reword and Squash actions.",
   publishedFirst: "Select Rewrite published commits first.",
   mergesFirst: "Select Rebase merges first.",
@@ -111,7 +110,7 @@ export const RANGE_REFUSAL_TEXTS: Record<(typeof RANGE_REFUSALS)[number] | "OPER
   "at-head": "No commits come after this commit.",
   "not-ancestor": "This commit is not on the current branch.",
   "range-limit": "The range is too large for the editor. Arbareto edits at most 1,000 commits and 4 MiB of commit data.",
-  // Not approved yet. The refusal carries no scope and no file, so the plan.md text with both cannot show.
+  // The refusal carries no scope and no file, so the plan.md text with both cannot show.
   "invalid-config": "rebase.autoSquash holds an invalid value. Correct the setting first.",
   "unknown-operation": INTEGRATE.unknownOperation,
   OPERATION_IN_PROGRESS: INTEGRATE.operationInProgress,

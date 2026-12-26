@@ -131,7 +131,7 @@ A developer in a fork workflow fetches from `upstream` and pushes to `origin`. T
 
 1. **Given** no default push remote. **When** I select "Use as default push remote" on `origin`. **Then** Git writes `remote.pushDefault=origin` into the repository configuration.
 2. **Given** a default push remote. **When** I select "Stop using as default push remote". **Then** Git removes the key from the repository configuration.
-3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason. Proposed amendment (2026-12-24, waits for the user's approval, tasks.md T048): the page shows the reason only. It does not list the values (FR-023).
+3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason. Amended 2026-12-26 (user decision, tasks.md T048): the page shows the reason only. It does not list the values (FR-023).
 
 ---
 

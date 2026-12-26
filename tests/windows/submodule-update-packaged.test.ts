@@ -15,7 +15,7 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { gitExit } from "../git/history-diff-fixtures";
 import { processEntries } from "../git/win32";
-import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { connectPage, freePort, MOD, showReferences, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import type { JobAccounting } from "../git/win32";
 import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { markParts, marksShown, movedTwins, otherRepo, replyMarks, sameMarks } from "./submodule-tree-fixture";
@@ -164,7 +164,10 @@ describe.skipIf(process.platform !== "win32")("T154 packaged Update submodules s
     const webview = (r: { name: string }) => r.name.toLowerCase() === "msedgewebview2.exe";
     const all = records.filter(webview);
     console.log(`RECORD ${TASK}: ${label} WebView2 below the app [pid, in Job] ${js(descendants(app.pid, records).filter(webview).map((r) => [r.pid, app.holds(r.pid)]))}; msedgewebview2.exe in the Job ${all.filter((r) => app.holds(r.pid)).length} of ${all.length}`);
-    return { app, c, ipc: await watchIpc(c), label };
+    const ipc = await watchIpc(c);
+    // The section stays open for the life of the page, so the later repository switches need no second step.
+    await showReferences(c, LIST_WAIT_MS);
+    return { app, c, ipc, label };
   }
   async function session(label: string, repo: string): Promise<Session> {
     const { app, port } = launch(label);

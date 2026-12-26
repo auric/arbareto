@@ -59,7 +59,7 @@ Each section names the authoritative Git signal of one operation, with the exact
 
 ## R6 Find by typing
 
-- No Git command beyond the 002 row text reads (`cat-file --batch-command -Z`, 002 `history.ts`). The service reads the subjects of the loaded rows in pages and compares them. The renderer gets only the found row.
+- No Git command beyond the 002 row text reads (`cat-file --batch-command -Z`, 002 `history.ts`), with `--buffer` and `flush` for a find (contract Δ5). The service reads the subjects of the loaded rows in growing pages (contract Δ5) and compares them. The renderer gets only the found row.
 - The compare uses ECMAScript `String.prototype.toLowerCase` (ECMA-262, Unicode Default Case Conversion) on both texts. Bun and WebView2 implement the same rule. "ẞ" lower-cases to "ß", and "SS" lower-cases to "ss", so "ß" does not match "SS", as in 002 FR-023.
 - The subject text is the decoded row text of 002, with the same replacement characters for invalid bytes.
 - IME: the History list is not editable. Constitution VI: WebView2 starts no composition on a non-editable focus. Task T041 takes the CDP record.

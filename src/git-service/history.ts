@@ -172,13 +172,26 @@ function identOf(line: Uint8Array): { name: Uint8Array; email: Uint8Array; date:
 
 export type CommitText = Omit<HistoryRow, "oid" | "parents" | "shallow">;
 
+// The parts of one commit object. Null: Git finds no author or committer ident.
+function commitParts(content: Uint8Array) {
+  const { author, committer, message } = commitText(content);
+  const ident = author === null ? null : identOf(author);
+  const committed = committer === null ? null : identOf(committer);
+  return ident === null || committed === null ? null : { ident, committed, message };
+}
+
+// The `subject` of `commitTextOf` alone. Null for the same objects.
+export function subjectTextOf({ content }: Pick<CommitObject, "content">): string | null {
+  const parts = commitParts(content);
+  return parts === null ? null : lossy.decode(subjectOf(parts.message));
+}
+
 // Contract §3 "HistoryPage result" text fields of one commit object. `invalidUtf8` checks the raw bytes, before the lossy decode.
 // Feature 002 `readHistoryRows` uses the same fields. Null: Git finds no author or committer ident.
 export function commitTextOf(object: Pick<CommitObject, "content" | "encoding">): CommitText | null {
-  const { author, committer, message } = commitText(object.content);
-  const ident = author === null ? null : identOf(author);
-  const committed = committer === null ? null : identOf(committer);
-  if (ident === null || committed === null) return null;
+  const parts = commitParts(object.content);
+  if (parts === null) return null;
+  const { ident, committed, message } = parts;
   const subject = subjectOf(message);
   const body = messageBody(message);
   return {

@@ -148,6 +148,7 @@ async function mount(initial: Selection, initialList: ChangeEntry[] = [conflicte
         onStatus={(text: string | null) => void statuses.push(text)}
         layout="flat"
         untrackedOpen
+        stageBar={<button type="button">stage bar double</button>}
         {...flags}
       />
     );
@@ -466,13 +467,14 @@ describe("Stage key", () => {
 
   test("an injected toolbar button success moves focus and selection the same way", async () => {
     const pane = await mount({ entryId: unstagedA.entryId, comparisonId: id() });
-    const toolbar = document.body.appendChild(document.createElement("button"));
+    // The real button is in the stage bar slot. A focus outside the pane means that the user moved it, and it then stays (mark-resolved.test.tsx).
+    const toolbar = [...document.querySelectorAll("button")].find((b) => b.textContent === "stage bar double")!;
     await focus(toolbar);
+    expect(document.activeElement).toBe(toolbar);
     await pane.flag({ toolbarSuccess: { entryId: unstagedA.entryId } });
     expect(pane.reads).toEqual([unstagedB.entryId]);
     expect(document.activeElement).toBe(option(unstagedB));
     expect(pane.actions).toEqual([]);
-    toolbar.remove();
   });
 
   test("a failed result keeps focus and selection", async () => {

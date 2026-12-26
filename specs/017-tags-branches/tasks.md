@@ -314,8 +314,9 @@ Moved to 0.1.9 (user decision 2026-12-15): T034, T035, T036, T037, T038, T039, T
 - [x] T059 Ask the user to approve the texts of plan.md D12 that wait (G49, G60 to G85). Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
   - Also waits for approval: the live region of a History tag label says "<name>, tag label <i> of <n>." (T010, 004 plan.md D15).
   - Done 2026-12-26: the user approved the waiting texts of plan.md D12 as the app shows them. The answer also covers the live region text of a History tag label. Each row has the date.
-- [ ] T060 0.1.9 Keep the focus in the References sidebar when the tree crosses 200 rows. The plain tree and the virtual tree share no row element, so the change removed the focused row. Files: `src/frontend/refs/ReferencesSidebar.tsx`, `tests/contracts/references-sidebar.test.tsx`.
+- [x] T060 0.1.9 Keep the focus in the References sidebar when the tree crosses 200 rows. The plain tree and the virtual tree share no row element, so the change removed the focused row. Files: `src/frontend/refs/ReferencesSidebar.tsx`, `tests/contracts/references-sidebar.test.tsx`.
   - Status 2026-12-26: built in 7f16a90c. The case opens a folder that takes the tree past 200 rows, and closes it again. The focus stays on its row, and a focus outside the tree does not move. It is green on 2f5b5842. Open: a control record.
+  - Done 2026-12-26: control on the code of 7f16a90c: without the focus restore, the 200-row case of `references-sidebar.test.tsx` is red. The file came back byte for byte.
 
 ## Dependencies and order
 

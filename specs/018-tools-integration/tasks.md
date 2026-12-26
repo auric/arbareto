@@ -46,9 +46,10 @@ Moved to 0.1.9 (user decision 2026-12-15): T006, T007, T008, T009, T010, T023, T
 
 ## Phase 1: WP0 — documents, notes, mockup, and user review
 
-- [ ] T001 Check that `.specify/feature.json` selects `specs/018-tools-integration` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, bounds, and texts. Fix differences in these files only.
+- [x] T001 Check that `.specify/feature.json` selects `specs/018-tools-integration` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, bounds, and texts. Fix differences in these files only.
   - Open 2026-12-11: no queue test covers this document check.
   - Status 2026-12-20: the post-release analyze (local scratch analyze-0118/018-tools-integration.md) checked the documents and found record defects only. The 2026-12-20 record batch fixed them. Not ticked: no task-run record names this check. Target: 0.1.9 (orchestrator default 2026-12-20).
+  - Done 2026-12-26: the orchestrator accepts the analyze on the code of 27632ea7 as this check. That run selected the feature with `SPECIFY_FEATURE_DIRECTORY`, not with `.specify/feature.json`.
 - [x] T002 Add the new test files of this feature to `tests/groups.json`: `tests/git/command-log.test.ts`, `tests/git/pull-request.test.ts`, `tests/git/git-settings-proxy.test.ts`, `tests/git/update-check.test.ts`, `tests/contracts/tools-contracts.test.ts`, `tests/contracts/pull-request-vectors.test.ts`, the DOM tests of Phases 4 to 9, `tests/windows/tools-packaged.test.ts`, and `tests/wsl/tools-wsl.test.ts`.
   - Open 2026-12-11: `tests/groups.json` lists only the files that exist. The pull-request, DOM, packaged, and WSL test files do not exist.
   - Status 2026-12-24: only `tests/windows/tools-packaged.test.ts` and `tests/wsl/tools-wsl.test.ts` do not exist. Update: the first file exists now (22f79e0d).
@@ -102,19 +103,21 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [x] T015 [P] [US1] Failing tests for the runner hook with the runner test double: ends `exited`, `canceled`, `deadline`, `stopped`, `jobClosed`, `notStarted`, and `unknown` (added to the text 2026-12-20, approved end of spec.md Q10); exit code; duration; WSL distro and `script` calls record the Linux arguments (FR-001, FR-008). Control mutation: skip `end()` for `notStarted`.
   - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. The "T015 the runner hook" and "commandSource" tests passed. ORIGIN lines name files in the worktree under test. Control c3 (no `notStarted` end) turned red. Controls c7, c8, and c9 also turned red.
   - Note 2026-12-11 (late batch): the user approved the `unknown` end (spec.md Q10). The test "end unknown" in `tests/git/command-log.test.ts` covers it. The task text above does not list that end.
-- [ ] T016 [P] [US1] Failing timing test: record append at most 0.1 ms at the 95th percentile over 10,000 appends, and heap growth at most 2 MiB for 1,000 typical records (plan.md "Budgets").
+- [x] T016 [P] [US1] Failing timing test: record append at most 0.1 ms at the 95th percentile over 10,000 appends, and heap growth at most 2 MiB for 1,000 typical records (plan.md "Budgets").
   - Open 2026-12-15: the timing test does not exist. `tests/git/command-log.test.ts` has no append timing case and no heap case.
   - Status 2026-12-20: US1 shipped in 0.1.8 without this test. FR-009 and SC-003 are not verified in 0.1.8 (research.md R11). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/git/command-log-time.test.ts` exists and runs in the serial step. Two controls turn it red: a 0.2 ms wait in `begin()`, and a 4,096-character copy in each record. Open: the measurement on a quiet PC. The PC had other load, so the times of this day do not count.
+  - Done 2026-12-26: quiet PC, 0795ae82 code: append p95 0.0056 ms, poll read at most 0.0609 ms, heap growth 659,506 bytes. Each value meets plan.md "Budgets". The two controls are recorded above.
 
 ### Implementation
 
-- [ ] T017 [US1] Implement `src/git-service/command-log.ts` (plan.md D2). Depends on T012, T013, T014, T016.
+- [x] T017 [US1] Implement `src/git-service/command-log.ts` (plan.md D2). Depends on T012, T013, T014, T016.
   - Open 2026-12-15: `src/git-service/command-log.ts` holds the ring, the read result bound, and the runner hook. `tests/git/command-log.test.ts` passed: 30 pass, 0 fail. The ORIGIN lines name the worktree under test. Open: the T016 timing test does not exist, so the plan.md "Budgets" values are not measured.
   - Note 2026-12-11 (result bound): `read()` keeps the newest records within `COMMAND_LOG_RESULT_BYTES` and sets `cut` (plan.md D2). Tests in `tests/git/command-log.test.ts`: exactly the bound, 1 byte more, the `"cut":true` window, a 9 MiB record, and the full ring. Controls: return the whole result; measure the fixed fields with `"cut":false`; keep the oldest records. Open: no run yet. (closed 2026-12-20: the 2026-12-15 run above, 30 pass, 0 fail, covers these tests.)
   - Status 2026-12-20: open only for the T016 timing test. Target: 0.1.9 (user decision 2026-12-20).
   - Cross-reference 2026-12-20: the post-release review of 026 found that `cutArguments` in `src/git-service/command-log.ts` keeps the search text after each `-e` of a working-tree search, against 026 spec FR-028 (local scratch review-0118/026-late.md). The fix lands in this file, but the task lives in 026.
   - Cross-reference 2026-12-20 (user decision 2026-12-20): the approved fix text for the search text is "(search text)". The command log line reads `git grep … -e (search text)`. 026 T047 holds the fix.
+  - Done 2026-12-26: T016 is done, so each part of this task is met.
 - [x] T018 [US1] Hook `begin` and `end` into `src/git-service/git-runner.ts`, and add the `readCommandLog` and `clearCommandLog` operations. Depends on T015, T017.
   - Evidence 2026-12-15: `recordCalls` in `src/git-service/command-log.ts` wraps the runner, and `src/git-service/session.ts` applies it. `git-runner.ts` does not change. `session.ts` registers `readCommandLog` and `clearCommandLog`. `tests/contracts/tools-contracts.test.ts` and `tests/git/command-log.test.ts` passed. The ORIGIN lines name the worktree under test.
 - [x] T019 [P] [US1] Failing Rust tests for `saveTextFile` with an injected dialog: saved, canceled, failed, and the size bound. `Local: Rust`.
@@ -321,6 +324,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Smallest addition: (1) one case in `command-log-time.test.ts`: `read(950)` on a log of 1,000 records takes at most 5 ms. (2) In T052, the creation time of the process against the click time. In T053, the time to the new window. (3) The time to the first frame with the new font, and the long tasks, in T054. (4) A long-task record in the T051 case of `no-network.test.ts`, on a preview build.
   - Status 2026-12-25: each row of "Budgets" now has a measurement (96f0b5a9, 42c1316b). The poll read is in `command-log-time.test.ts`. The terminal and Explorer start are in the T052 and T053 cases. The font change and its long tasks are in the T054 case. The update check is in the T051 case of `no-network.test.ts`. That case checks no budget. It prints the time and the long tasks, and only on a preview build.
   - Status 2026-12-25: open: every time on a quiet PC, T053, Windows Terminal, PowerShell 7, and the update check on a preview build. In the Windows Sandbox, the font change took 78 to 86 ms with no long task. Its times do not count.
+  - Status 2026-12-26: poll read, append, and heap growth meet the budgets on a quiet PC (T016). Append p95 0.0056 ms, poll read at most 0.0609 ms, heap growth 659,506 bytes.
 
 ## Phase 11: WSL (`Local: WSL`)
 

@@ -36,8 +36,9 @@ description: "Task list for the Auto-fetch feature"
 
 ## Phase 1: WP0 — documents, notes, mockup, and user review
 
-- [ ] T001 Check that `.specify/feature.json` selects `specs/027-auto-fetch` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, reasons, bounds, and texts. Fix differences in these files only.
+- [x] T001 Check that `.specify/feature.json` selects `specs/027-auto-fetch` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, reasons, bounds, and texts. Fix differences in these files only.
   - Reopened 2026-12-11: contracts/operations.md Δ1 to Δ4 name the `signal` frame, the `event` frame, `setBackgroundTarget`, the busy reason `yield`, and the `available` field, and close G1 and G2. data-model.md §1 maps the file keys to the contract fields. §4 adds `value`. §5 adds the no-profile rule and the `READ_DEADLINE_MS` bound.
+  - Done 2026-12-26: the orchestrator accepts the analyze on the code of 27632ea7 as this check. That run selected the feature with `SPECIFY_FEATURE_DIRECTORY`, not with `.specify/feature.json`.
 - [x] T002 Add each new test file of this feature to `serial` or `parallel` of `tests/groups.json`. The file has no named groups. The group names in later tasks name these files: `autofetch-contracts` is `tests/contracts/autofetch.test.ts`, `autofetch-service` is `tests/git/autofetch-*.test.ts`, and the other names are the shell, DOM, Windows, and WSL files of their tasks.
 - [x] T003 Add the dated notes of plan.md D8 to `specs/003-remote-sync/spec.md` (FR-041, FR-003), `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/contracts/operations.md` (Δ11), and `specs/001-desktop-qualification/contracts/operations.md` (§6). Remove no earlier text.
   - Open 2026-12-11: no test covers this task. The test queue did not check the notes.

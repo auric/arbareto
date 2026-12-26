@@ -21,12 +21,12 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 ### `readRebaseRange`
 
 - Gate: `reads`. It runs no repository program. Steps: plan.md D2, in order. It holds no mutation lock.
-- The result carries `digest`. The review compares a fresh digest with the payload digest.
+- The result carries `digest`. The review compares a fresh digest with the payload digest. `RangeCommit` gains the optional field `encodingUnsupported: true` (data-model §2, added 2026-12-26).
 
 ### `reviewWorkbench` and `runWorkbench` (004 Δ3) — `interactive-rebase`
 
 - Trust class `workbench`. The review runs plan.md D4 "Observe" and returns the 004 review token and the summary counts.
-- The run observes again, writes the plan (plan.md D5), runs plan.md D7, and concludes with plan.md D8.
+- The run observes again, writes the plan (plan.md D5), runs plan.md D7, and concludes with plan.md D8. A changed `i18n.commitEncoding` gives `COMMIT_ENCODING_UNSUPPORTED`, not `STALE_REVIEW`, when the plan holds a message (added 2026-12-26).
 - Phase `interactive-rebase` without counters. Started action `interactive-rebase` (shell close prompt).
 - Result: data-model §8, decided by the plan.md D8 Start table.
 - A failed plan write gives `not-started` with `GIT_FAILED`. A plan above `REBASE_PLAN_BYTES` gives `not-started` with `INVALID_REQUEST`. No plan stays.
@@ -38,6 +38,7 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 - `continue` and `skip` of an own rebase give the data-model §8 outcome `done`, `unchanged`, or `stopped` in place of `integration` (plan.md D8). `done` and `unchanged` hold `messagesMaybeMissing` beside the tips. `stopped` holds it only in `rebase`.
 - No operation returns the text of a reviewed message. The text stays in the plan file `messages/<ID>` until the service removes the plan, which a `done` or `unchanged` result and an Abort do.
 - `continue` refuses `unstaged-changes` during every rebase (plan.md D9).
+- `continue` and `skip` of an own rebase refuse `COMMIT_ENCODING_UNSUPPORTED` at the review and at `sync` while a prepared message waits and `i18n.commitEncoding` names another encoding (plan.md D9, added 2026-12-26).
 - `abort` binds the plan ID of an own rebase, so the plan goes when the rebase ends. The 017 contract Δ4 fields apply (amended 2026-12-22).
 
 ### Staging operations (001 §3, 003 Δ4)
@@ -70,6 +71,7 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 
 - `WORKBENCH_UNAVAILABLE` reasons: data-model §6 (new: `at-head`, `not-ancestor`, `range-limit`, `rows-mismatch`, `fold-first`, `message-keys`, `message-empty`, `message-cut`, `merges-present`, `merges-rules`, `published-unconfirmed`, `nothing-to-change`).
 - `STALE_REVIEW_REASONS` gains `range-changed`.
+- `COMMIT_ENCODING_UNSUPPORTED` (existing code) gains the uses of Δ3 (added 2026-12-26).
 - `SYNC_UNAVAILABLE_REASONS` gains `rebase-plan-missing` and `unstaged-changes`.
 
 ## Δ10 Required contract checks (001 §10)

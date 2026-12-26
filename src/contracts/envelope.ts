@@ -2924,6 +2924,7 @@ export const ReadCommitTemplateResult = z
   .meta({ title: "ReadCommitTemplateResult" });
 export const ReadFixupTargetResult = z.strictObject({ contained: z.boolean() }).meta({ title: "ReadFixupTargetResult" });
 // Feature 023 data-model §2. `title` follows Git's `format_subject`. A message above COMMIT_MESSAGE_BYTES sets `messageCut`. A message ends at its first NUL byte.
+// `encodingUnsupported`: the message is not UTF-8, or `i18n.commitEncoding` names another encoding (`COMMIT_ENCODING_UNSUPPORTED`).
 const RangeCommit = z
   .strictObject({
     oid: ObjectId,
@@ -2933,6 +2934,7 @@ const RangeCommit = z
     message: z.string(),
     messageCut: z.boolean(),
     invalidUtf8: z.boolean(),
+    encodingUnsupported: z.literal(true).optional(),
   })
   .meta({ title: "RangeCommit" });
 // Data-model §6: the `WORKBENCH_UNAVAILABLE` reasons of the range read. OPERATION_IN_PROGRESS carries no value.

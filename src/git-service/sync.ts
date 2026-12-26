@@ -808,7 +808,8 @@ function staleOf(b: SyncBinding, again: Observation): { code: ErrorCode; reason?
   if (isStop(again)) return again;
   if ("code" in again) return again;
   if ("refused" in again && again.refused === "CONFLICTED") return { code: "CONFLICTED", result: { unmerged: again.unmerged } };
-  if ("refused" in again) return again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED" ? { code: again.refused } : { code: "STALE_REVIEW" };
+  // Feature 023 plan.md D9: the setting changed, not the reviewed stop.
+  if ("refused" in again) return again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED" || again.refused === "COMMIT_ENCODING_UNSUPPORTED" ? { code: again.refused } : { code: "STALE_REVIEW" };
   if ("panel" in again || "choice" in again) return { code: "STALE_REVIEW" };
   if ((b.trust.sync || again.binding.trust.sync) && again.binding.trust.fingerprint !== b.trust.fingerprint) return { code: "TRUST_CHANGED" };
   const { trust: _bound, ...bound } = b;

@@ -1034,3 +1034,56 @@ describe("Plan removal keeps the plan without a fact (plan.md D5)", () => {
     TIMEOUT_MS,
   );
 });
+
+// T067: a setting that changes during a stop gives a waiting message a wrong encoding label.
+describe("Continue and Skip with another i18n.commitEncoding (T067)", () => {
+  const CONFLICT = [{ file: "f.txt", text: "x\n", message: "x\n" }, { file: "f.txt", text: "y\n", message: "y\n" }, { file: "z.txt", text: "z\n", message: "z\n" }];
+  const REFUSED = { state: "failed", code: "COMMIT_ENCODING_UNSUPPORTED", result: undefined };
+  const resolve = (repo: string) => {
+    writeFileSync(join(repo, "f.txt"), "y\n");
+    git(repo, ["add", "--", "f.txt"]);
+  };
+  const encoding = (repo: string, value: string) => git(repo, ["config", "i18n.commitEncoding", value]);
+
+  // The message waits at the stopped row in the first case, and in the todo in the second case.
+  for (const [name, stopped, last] of [["stopped", "reword", "pick"], ["waiting", "pick", "reword"]] as const) {
+    caseTest(TASK, `a ${name} message refuses Continue and Skip, and Abort stays; after the setting is UTF-8 again, Continue writes it`, SHELL, () =>
+      withService({ name: `f023-encoding-${name}` }, async (service) => {
+        const t = twin(`encoding-${name}`, CONFLICT);
+        const [x, y, z] = t.ids as [string, string, string];
+        const typed = { oid: stopped === "reword" ? y : z, text: "Grüße Привет\n" };
+        expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: x, action: "drop" }, { oid: y, action: stopped }, { oid: z, action: last }], [typed]))).toBe("conflict");
+        resolve(t.app);
+        encoding(t.app, "ISO-8859-1");
+        for (const action of ["continue", "skip"] as const) expect({ action, ...refusal(await reviewSync(service, await target(service, t.app), { action })) }).toEqual({ action, ...REFUSED });
+        expect((await reviewSync(service, await target(service, t.app), { action: "abort" })).state).toBe("succeeded");
+        // The setting changes between the review and the run.
+        encoding(t.app, "UTF-8");
+        const r = await target(service, t.app);
+        const token = (await reviewed(service, r, { action: "continue" })).syncReviewToken;
+        encoding(t.app, "ISO-8859-1");
+        const from = service.runner.calls.length;
+        expect(refusal(await service.response(sendSync(service, r, token)))).toEqual(REFUSED);
+        expect(service.runner.calls.slice(from).some((call) => call.arguments.includes("rebase"))).toBe(false);
+        encoding(t.app, "UTF-8");
+        expect((await act(service, t.app, "continue")).state).toBe("succeeded");
+        expect(gitText(t.app, ["cat-file", "commit", stopped === "reword" ? "HEAD~1" : "HEAD"])).toEndWith("\n\nGrüße Привет\n");
+      }),
+      TIMEOUT_MS,
+    );
+  }
+
+  caseTest(TASK, "without a waiting message, Continue goes on with each setting", SHELL, () =>
+    withService({ name: "f023-encoding-none" }, async (service) => {
+      const t = twin("encoding-none", [{ file: "a.txt", text: "a\n", message: "a\n" }, ...CONFLICT]);
+      const [a, x, y, z] = t.ids as [string, string, string, string];
+      // Git made the commit of the Reword row before the stop.
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "reword" }, { oid: x, action: "drop" }, { oid: y, action: "pick" }, { oid: z, action: "pick" }], [{ oid: a, text: "typed\n" }]))).toBe("conflict");
+      resolve(t.app);
+      encoding(t.app, "ISO-8859-1");
+      expect((await act(service, t.app, "continue")).state).toBe("succeeded");
+      expect(gitText(t.app, ["log", "--reverse", "--format=%s", `${t.base}..HEAD`]).trim().split("\n")).toEqual(["typed", "y", "z"]);
+    }),
+    TIMEOUT_MS,
+  );
+});

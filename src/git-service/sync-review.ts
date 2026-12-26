@@ -22,7 +22,8 @@ import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { ignoredPlan, inTheWayCheck, mergeCheck, NONE_IGNORED, replacedCheck, type Ignored } from "./in-the-way";
 import { isMissing, latin1 } from "./read-steps";
-import { markerPlan, pendingAutostash, planFor, readBounded, stopKind, type PlanMeta, type StopKind } from "./rebase-state";
+import { markerPlan, messagesWait, pendingAutostash, planFor, readBounded, stopKind, type PlanMeta, type StopKind } from "./rebase-state";
+import { utf8Commits } from "./commit";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
 import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
@@ -770,7 +771,7 @@ async function boundStop(dir: string | null, unmerged: boolean): Promise<Pick<Sy
 
 // Plan.md D7. The kind comes from the 001 markers. `unknown` (`rebase-apply/applying`, or a marker without a fact) gets no action.
 // Every rebase stop offers Continue and Skip: builtin/rebase.c `init_basic_state` writes `rebase-merge/interactive` for every merge-backend rebase, so that file decides nothing.
-async function observeConflictAction(ctx: SyncContext, action: "abort" | "continue" | "skip", quit: boolean, state: OperationState, bound: (b: Bound) => Observation): Promise<Observation> {
+async function observeConflictAction(ctx: SyncContext, action: "abort" | "continue" | "skip", quit: boolean, state: OperationState, entries: readonly ConfigEntry[], bound: (b: Bound) => Observation): Promise<Observation> {
   let none: { remotes: never[]; destination: null; lease: null; sequence?: true } = { remotes: [], destination: null, lease: null };
   if (state === "unknown") return unavailable("unknown-operation");
   // Feature 017 research.md G3: without CHERRY_PICK_HEAD and REVERT_HEAD, no documented fact names the kind of the sequence. Only `--quit` serves both kinds.
@@ -805,6 +806,12 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     const meta = planId === null ? null : await planFor(ctx.rebasePlans, planId, ctx.workspace);
     if (planId !== null && meta !== null) plan = { plan: { id: planId, ...meta } };
     else if (planId !== null && action !== "abort") return unavailable("rebase-plan-missing");
+    // Spec FR-033: Git gives each commit the label of `i18n.commitEncoding`, and the program writes UTF-8.
+    if (plan.plan !== undefined && rebaseDir !== null && !utf8Commits(entries)) {
+      const wait = await messagesWait(ctx.rebasePlans!, plan.plan.id, rebaseDir);
+      if (!("value" in wait)) return wait;
+      if (wait.value) return { refused: "COMMIT_ENCODING_UNSUPPORTED" };
+    }
   }
   // Repository content is untrusted, so a remaining `exec` line refuses Continue and Skip. Abort runs no todo line.
   let todo: { todo: string | null } | Record<string, never> = {};
@@ -972,7 +979,7 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
     if (remotes.value.length === 0) return unavailable("no-remotes");
     return bound({ remotes: remotes.value.filter((remote) => !skipped(entries, remote)), destination: null, lease: null });
   }
-  if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, payload.action === "abort" && payload.quit === true, state, bound);
+  if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, payload.action === "abort" && payload.quit === true, state, entries, bound);
   // A rebase in progress detaches HEAD, so an operation state refuses with its own code below.
   if ("expectBranch" in payload && payload.expectBranch !== undefined && state === "normal" && (head.state === "detached" || head.target !== payload.expectBranch)) return { refused: "STALE_REVIEW" };
   if (payload.action === "pull" || payload.action === "integrate") return observePull(ctx, payload, { head, state, remotes: remotes.value, entries, branch }, bound);

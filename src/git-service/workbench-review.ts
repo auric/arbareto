@@ -399,7 +399,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     if ("refused" in again) {
       if (again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED") return { code: again.refused, result: again.result };
       // Feature 015 contract Δ3: a stash lock at the run start gives LOCKED, as the review does.
-      if (again.refused === "CONFLICTED" || again.refused === "LOCKED") return { code: again.refused, result: again.result };
+      // Feature 023 plan.md D4: so does COMMIT_ENCODING_UNSUPPORTED, because the range did not change.
+      if (again.refused === "CONFLICTED" || again.refused === "LOCKED" || again.refused === "COMMIT_ENCODING_UNSUPPORTED") return { code: again.refused, result: again.result };
       const reason = again.result?.reason;
       if (carried && again.refused === "WORKBENCH_UNAVAILABLE" && typeof reason === "string" && Object.hasOwn(RUN_INPUT, action) && RUN_INPUT[action]!.reasons.includes(reason)) return { code: again.refused, result: again.result };
       if (Object.hasOwn(FACT_REFUSALS, action)) return FACT_REFUSALS[action]!.includes(again.refused) ? factsChanged : { code: again.refused, ...(again.result === undefined ? {} : { result: again.result }) };

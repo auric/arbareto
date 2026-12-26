@@ -68,8 +68,8 @@ export interface ReviewInput {
   confirmPublished: boolean;
 }
 
-// Plan.md D4 "Observe": the first failed rule in data-model §6 order, or null.
-export function reviewRule(range: RebaseRange, p: ReviewInput): WorkbenchUnavailableReason | null {
+// Plan.md D4 "Observe": the first failed rule in data-model §6 order, or null. `COMMIT_ENCODING_UNSUPPORTED` is a response code, not a reason.
+export function reviewRule(range: RebaseRange, p: ReviewInput): WorkbenchUnavailableReason | "COMMIT_ENCODING_UNSUPPORTED" | null {
   const { rows, messages } = p;
   const commits = range.commits;
   const ids = new Set(commits.map((c) => c.oid));
@@ -84,10 +84,9 @@ export function reviewRule(range: RebaseRange, p: ReviewInput): WorkbenchUnavail
   const sent = new Set(messages.map((m) => m.oid));
   if (messages.length !== keys.length || sent.size !== keys.length || !keys.every((key) => sent.has(key))) return "message-keys";
   const byId = new Map(commits.map((c) => [c.oid, c]));
-  const cut = p.rebaseMerges
-    ? keys.some((key) => byId.get(key)!.messageCut)
-    : groupsOf(rows).some((g) => (g.squash ? [g.head, ...g.folds] : rows[g.head]!.action === "reword" ? [g.head] : []).some((i) => byId.get(rows[i]!.oid)!.messageCut));
-  if (cut) return "message-cut";
+  const needed = (p.rebaseMerges ? keys : groupsOf(rows).flatMap((g) => (g.squash ? [g.head, ...g.folds] : rows[g.head]!.action === "reword" ? [g.head] : []).map((i) => rows[i]!.oid))).map((oid) => byId.get(oid)!);
+  if (needed.some((c) => c.messageCut)) return "message-cut";
+  if (needed.some((c) => c.encodingUnsupported)) return "COMMIT_ENCODING_UNSUPPORTED";
   if (messages.some((m) => BLANK.test(m.text))) return "message-empty";
   if (range.published.count > 0 && !p.confirmPublished) return "published-unconfirmed";
   if (!range.clean) return "dirty-tree";

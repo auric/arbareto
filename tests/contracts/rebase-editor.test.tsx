@@ -375,7 +375,7 @@ describe("Start (FR-015, FR-016, FR-022, FR-023)", () => {
     const refused = new Set<string | null>();
     for (let i = 0; i < 2_000; i++) {
       const merges = next(4) === 0;
-      const r = range({ commits: [1, 2, 3, 4].map((n) => commit(n, { messageCut: n === 3 && next(3) === 0, message: next(6) === 0 ? " \n" : `T ${n}\n`, parents: merges && n === 2 ? [id(8), id(9)] : [id(8)] })), merges: merges ? 1 : 0, autosquashOrder: null, clean: next(5) > 0, published: next(3) === 0 ? { count: 1, ids: [id(1)] } : { count: 0, ids: [] } }, 4);
+      const r = range({ commits: [1, 2, 3, 4].map((n) => commit(n, { messageCut: n === 3 && next(3) === 0, ...(next(8) === 0 ? { encodingUnsupported: true as const } : {}), message: next(6) === 0 ? " \n" : `T ${n}\n`, parents: merges && n === 2 ? [id(8), id(9)] : [id(8)] })), merges: merges ? 1 : 0, autosquashOrder: null, clean: next(5) > 0, published: next(3) === 0 ? { count: 1, ids: [id(1)] } : { count: 0, ids: [] } }, 4);
       const byId = new Map(r.commits.map((c) => [c.oid, c]));
       let s = openEditor(r);
       for (let k = next(6); k > 0; k--) s = editorReducer(s, next(3) === 0 ? { type: "move", from: next(4), to: next(4) } : { type: "action", oid: id(1 + next(4)), action: actions[next(7)]! });
@@ -389,7 +389,7 @@ describe("Start (FR-015, FR-016, FR-022, FR-023)", () => {
       expect(["message-keys", "rows-mismatch", "merges-rules"]).not.toContain(rule);
       expect(review.reasons.length === 0).toBe(rule === null);
     }
-    expect([...refused].sort()).toEqual(["dirty-tree", "fold-first", "schema", "merges-present", "message-cut", "message-empty", "nothing-to-change", "published-unconfirmed", null].sort());
+    expect([...refused].sort()).toEqual(["COMMIT_ENCODING_UNSUPPORTED", "dirty-tree", "fold-first", "schema", "merges-present", "message-cut", "message-empty", "nothing-to-change", "published-unconfirmed", null].sort());
   });
 });
 

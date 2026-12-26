@@ -14,6 +14,7 @@ import type { RANGE_REFUSALS, RebaseRange } from "../contracts/envelope";
 import { COMMIT_MESSAGE_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, INTERACTIVE_REBASE_COMMITS, REBASE_PLAN_BYTES, REBASE_RANGE_BYTES, REBASE_STATE_LINE_BYTES } from "../contracts/limits";
 import { autosquash, fixupName } from "./autosquash";
 import { TODO_CONFIG } from "./commands";
+import { utf8Commits } from "./commit";
 import { createCollector } from "./git-runner";
 import { sharedListing, type HistoryReaderOptions } from "./history";
 import { lastBool, type TrustListing } from "./trust";
@@ -61,7 +62,7 @@ export function parseRangeLog(stdout: Uint8Array, idPattern: RegExp): { commits:
     const invalidUtf8 = ![name, email, title, raw].every((bytes) => isUtf8(bytes));
     const messageCut = raw.length > COMMIT_MESSAGE_BYTES;
     const message = lossy.decode(messageCut ? raw.subarray(0, COMMIT_MESSAGE_BYTES) : raw);
-    commits.push({ oid, parents, title: lossy.decode(title), author: { name: lossy.decode(name), email: lossy.decode(email) }, message, messageCut, invalidUtf8 });
+    commits.push({ oid, parents, title: lossy.decode(title), author: { name: lossy.decode(name), email: lossy.decode(email) }, message, messageCut, invalidUtf8, ...(isUtf8(raw) ? {} : { encodingUnsupported: true as const }) });
     keys.push(bytesKey(title));
   }
   return { commits, keys };
@@ -193,7 +194,9 @@ async function rangeFacts(ctx: ObserveContext, entries: TrustListing["entries"],
     autoSquash: autoSquash.source === "default" ? null : { value: autoSquash.value, scope: autoSquash.source.scope, file: autoSquash.source.origin },
   };
   const digest = createHash("sha256").update(JSON.stringify(bound)).digest("hex");
-  const value: RebaseRange = { ...bound, clean: !tracked.value, autosquashOrder: resolved.value === null ? null : autosquash(rows, resolved.value), digest };
+  // Outside the digest: a setting that changed after the read gives its own refusal, and stops no plan without a message.
+  const marked = utf8Commits(entries) ? commits : commits.map((c) => ({ ...c, encodingUnsupported: true as const }));
+  const value: RebaseRange = { ...bound, commits: marked, clean: !tracked.value, autosquashOrder: resolved.value === null ? null : autosquash(rows, resolved.value), digest };
   return encodedBytes(value) > REBASE_RANGE_BYTES ? RANGE_LIMIT : { value };
 }
 
@@ -276,6 +279,7 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     }
     if (range.value.digest !== p.digest) return { refused: "STALE_REVIEW", result: { reason: "range-changed" } };
     const rule = reviewRule(range.value, p);
+    if (rule === "COMMIT_ENCODING_UNSUPPORTED") return { refused: rule };
     if (rule !== null) return { refused: "WORKBENCH_UNAVAILABLE", result: { reason: rule } };
     const { head } = range.value;
     return {

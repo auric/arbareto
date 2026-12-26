@@ -20,6 +20,7 @@ mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
 const { RANGE_REFUSAL_TEXTS, reviewRefusalText } = await import("../../src/frontend/rebase/texts");
+const { conflictRefusal } = await import("../../src/frontend/sync/conflict-texts");
 await warmWorkbench(workbench);
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -468,6 +469,16 @@ describe("the start and its result (FR-022, FR-024, FR-047)", () => {
     expect(text(editor()!)).toContain(LINE);
   });
 
+  test("a run that i18n.commitEncoding refuses keeps the list and shows the Commit view words (T067)", async () => {
+    const double = await openEdited();
+    await start(double);
+    await answer(double.pending("runWorkbench"), { ...refused("COMMIT_ENCODING_UNSUPPORTED"), state: "failed", result: undefined });
+    const LINE = "Rebase did not start. Arbareto supports only commit messages in UTF-8.";
+    expect(status()).toContain(LINE);
+    expect(text(editor()!)).toContain(LINE);
+    expect(rows()).toEqual(["e5:drop", "f6:pick"]);
+  });
+
   test("a stale review and a stale run show the banner and keep the list", async () => {
     for (const at of ["reviewWorkbench", "runWorkbench"] as const) {
       const w = world();
@@ -558,6 +569,9 @@ describe("the start and its result (FR-022, FR-024, FR-047)", () => {
     expect(of("rows-mismatch")).toBe(MISMATCH);
     expect(of("message-keys")).toBe(KEYS_TEXT);
     expect(reviewRefusalText(refused("OPERATION_IN_PROGRESS") as never, payload)).toBe(RANGE_REFUSAL_TEXTS.OPERATION_IN_PROGRESS);
+    // T067: the Commit view words, also for a Continue or a Skip.
+    expect(reviewRefusalText(refused("COMMIT_ENCODING_UNSUPPORTED") as never, payload)).toBe("Rebase did not start. Arbareto supports only commit messages in UTF-8.");
+    expect(conflictRefusal("Continue", refused("COMMIT_ENCODING_UNSUPPORTED") as never)).toBe("Continue did not start. Arbareto supports only commit messages in UTF-8.");
   });
 
   test("the user can leave the editor during the review, and nothing starts then", async () => {

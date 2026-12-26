@@ -4,7 +4,7 @@
 // T014: `readRebaseRange` (feature 023 contract Δ3, data-model §2 and §6, plan.md D2 steps 1 to 9).
 
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
 import { submoduleCountArgs } from "../../src/git-service/commands";
@@ -28,7 +28,7 @@ const unavailable = (reason: string) => ({ state: "failed", code: "WORKBENCH_UNA
 interface Range {
   head: { branch: string; oid: string };
   base: string;
-  commits: { oid: string; parents: string[]; title: string; author: { name: string; email: string }; message: string; messageCut: boolean; invalidUtf8: boolean }[];
+  commits: { oid: string; parents: string[]; title: string; author: { name: string; email: string }; message: string; messageCut: boolean; invalidUtf8: boolean; encodingUnsupported?: true }[];
   merges: number;
   published: { count: number; ids: string[] };
   otherBranches: string[];
@@ -61,11 +61,11 @@ function build(name: string, messages: readonly (string | Uint8Array)[]): { repo
   return { repo, base, ids };
 }
 
-// One commit with raw author and message bytes on top of `main`. The default tree is the tree of its parent.
-function rawCommit(repo: string, author: Uint8Array, message: Uint8Array, tree = rev(repo, "HEAD^{tree}")): string {
+// One commit with raw author and message bytes on top of `main`. The default tree is the tree of its parent. `encoding`: the value of the encoding header.
+function rawCommit(repo: string, author: Uint8Array, message: Uint8Array, tree = rev(repo, "HEAD^{tree}"), encoding?: string): string {
   const parent = rev(repo, "HEAD");
   const head = `tree ${tree}\nparent ${parent}\nauthor `;
-  const tail = " <a@example.invalid> 1700000000 +0000\ncommitter C <c@example.invalid> 1700000000 +0000\n\n";
+  const tail = ` <a@example.invalid> 1700000000 +0000\ncommitter C <c@example.invalid> 1700000000 +0000\n${encoding === undefined ? "" : `encoding ${encoding}\n`}\n`;
   const id = gitText(repo, ["hash-object", "-t", "commit", "-w", "--stdin"], { input: Buffer.concat([Buffer.from(head), author, Buffer.from(tail), message]) }).trim();
   git(repo, ["update-ref", "refs/heads/main", id, parent]);
   return id;
@@ -113,7 +113,7 @@ describe("readRebaseRange facts (plan.md D2)", () => {
       const again = await service.request<Range>("readRebaseRange", { base: f.base }, target);
       expect(again.result?.digest).toBe(r.digest);
       const log = service.runner.calls.map((c) => c.arguments).find((a) => a.includes("--topo-order"));
-      expect(log).toEqual([...READ, "log", "-z", "--no-show-signature", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${f.base}..${f.ids[3]}`, "--"]);
+      expect(log).toEqual([...READ, "log", "-z", "--no-show-signature", "--reverse", "--topo-order", "--encoding=UTF-8", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${f.base}..${f.ids[3]}`, "--"]);
     }),
     TIMEOUT_MS,
   );
@@ -239,6 +239,81 @@ describe("readRebaseRange title bytes (review findings 1 to 4)", () => {
       const { response } = await read(service, f.repo, f.base);
       expect(outcome(response)).toEqual(SUCCEEDED);
       expect(response.result?.autosquashOrder).toBeNull();
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// Research.md R6: sequencer.c compares the titles in UTF-8 for every output encoding.
+describe("readRebaseRange with another encoding (T066, T067)", () => {
+  // The order and the actions of Git's own `rebase -i --autosquash` todo. The editor fails, so Git changes nothing.
+  function ownOrder(repo: string, base: string) {
+    const dir = join(repo, "..").replaceAll("\\", "/");
+    writeFileSync(join(dir, "seq.sh"), `cp "$1" "${dir}/own-todo"\nexit 1\n`);
+    git(repo, ["rebase", "--interactive", "--autosquash", "--end-of-options", base], { allowExit: [1], env: { GIT_SEQUENCE_EDITOR: `sh "${dir}/seq.sh"` } });
+    return [...readFileSync(join(dir, "own-todo"), "utf8").matchAll(/^(pick|squash|fixup)( -C)? ([0-9a-f]+)/gm)].map((m) => ({ oid: rev(repo, m[3]!), action: m[2] === undefined ? m[1] : "fixup-c" }));
+  }
+  const LATIN1 = Buffer.from("Größe\n\nÜber\n", "latin1");
+
+  caseTest(TASK, "i18n.logOutputEncoding changes no title, no message, no fact, and no autosquash order", SHELL, () =>
+    withService({ name: "t066-output" }, async (service) => {
+      // ISO-8859-1 holds the first message and not the others, so without a fixed encoding Git converts only the first one.
+      const messages = ["Grüße A\n\nKörper\n", "Привет\n\nтекст\n", "fixup! Grüße A\n\nПривет\n", "squash! Привет\n\nKörper\n"];
+      const f = build("output", messages);
+      // The first message has the encoding of its header. The bytes of the second one are no EUC-JP, so Git gives them unchanged.
+      const labeled = rawCommit(f.repo, Buffer.from("N"), LATIN1, undefined, "ISO-8859-1");
+      const wrong = rawCommit(f.repo, Buffer.from("N"), LATIN1, undefined, "EUC-JP");
+      git(f.repo, ["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
+      const { response } = await read(service, f.repo, f.base);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      const r = response.result!;
+      const own = ownOrder(f.repo, f.base);
+      expect(own.map((row) => row.action)).toEqual(["pick", "fixup", "pick", "squash", "pick", "pick"]);
+      expect(own.slice(-2).map((row) => row.oid)).toEqual([labeled, wrong]);
+      expect(r.autosquashOrder as unknown).toEqual(own);
+      expect(r.commits.map((c) => [c.title, c.message, c.invalidUtf8])).toEqual([
+        ["Grüße A", messages[0], false],
+        ["Привет", messages[1], false],
+        ["fixup! Grüße A", messages[2], false],
+        ["squash! Привет", messages[3], false],
+        ["Größe", "Größe\n\nÜber\n", false],
+        ["Gr\ufffd\ufffde", "Gr\ufffd\ufffde\n\n\ufffdber\n", true],
+      ]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "i18n.commitEncoding marks each message, keeps the texts and the digest, and starts no more Git process", SHELL, () =>
+    withService({ name: "t067-commit" }, async (service) => {
+      const f = build("commit", ["Grüße\n", "Привет\n", "fixup! Grüße\n\nПривет\n"]);
+      const { target, response } = await read(service, f.repo, f.base);
+      const readWith = async (value: string) => {
+        git(f.repo, ["config", "i18n.commitEncoding", value]);
+        const now = { ...target, repositoryGeneration: (await readOk(service, target.repositoryId)).generation };
+        const from = service.runner.calls.length;
+        const result = (await service.request<Range>("readRebaseRange", { base: f.base }, now)).result!;
+        return { result, processes: service.runner.calls.length - from };
+      };
+      const plain = await readWith("utf8");
+      const other = await readWith("ISO-8859-1");
+      expect(plain.result.commits).toEqual(response.result!.commits);
+      expect(plain.result.commits.some((c) => c.encodingUnsupported !== undefined)).toBe(false);
+      expect(other.result.commits.map((c) => c.title)).toEqual(["Grüße", "Привет", "fixup! Grüße"]);
+      expect(other.result.commits).toEqual(plain.result.commits.map((c) => ({ ...c, encodingUnsupported: true })));
+      expect(other.result.digest).toBe(plain.result.digest);
+      expect(other.result.autosquashOrder as unknown).toEqual(ownOrder(f.repo, f.base));
+      expect(other.processes).toBe(plain.processes);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "only a message that is not UTF-8 gets the mark, and an author that is not UTF-8 does not set it (T067)", SHELL, () =>
+    withService({ name: "t067-author" }, async (service) => {
+      const f = build("author", ["a\n"]);
+      rawCommit(f.repo, Uint8Array.of(0x4e, 0xe9), Buffer.from("text\n"));
+      rawCommit(f.repo, Buffer.from("N"), LATIN1);
+      const { response } = await read(service, f.repo, f.base);
+      expect(response.result!.commits.map((c) => [c.invalidUtf8, c.encodingUnsupported])).toEqual([[false, undefined], [true, undefined], [true, true]]);
     }),
     TIMEOUT_MS,
   );

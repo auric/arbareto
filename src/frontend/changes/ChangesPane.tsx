@@ -318,6 +318,13 @@ export function ChangesPane(props: ChangesPaneProps) {
     handle?.focusKey(target.key);
   }
 
+  /** The user moved the focus to another control while the action of `entry` ran, such as the commit message or a folder row. A lost focus (the body) and the stage bar do not count. */
+  function focusElsewhere(entry: ChangeEntry): boolean {
+    const active = document.activeElement;
+    if (active === null || active === document.body || bar.current?.contains(active)) return false;
+    return !root.current?.contains(active) || focused.current === null || markKey(focused.current) !== markKey(entry);
+  }
+
   async function run(entry: ChangeEntry, comparisonId: string) {
     const list = fileRows(rows[listOf(entry.category)]);
     running.current = true;
@@ -340,7 +347,7 @@ export function ChangesPane(props: ChangesPaneProps) {
     // A hidden pane loses its focus without an `onFocus` or a blur target, so the waiting Space needs this check.
     if (!moved || !root.current?.contains(document.activeElement)) pending.current = null;
     if (moved) live.current.onSelect(here.entryId);
-    else if (result.state === "succeeded") moveFrom(listOf(entry.category), list, entry.pathBytes, true);
+    else if (result.state === "succeeded" && !focusElsewhere(entry)) moveFrom(listOf(entry.category), list, entry.pathBytes, true);
     else if (result.state === "refused") {
       reason(result.text, result.quiet === true);
       if (!live.current.operationRunning) status(result.text);
@@ -398,7 +405,7 @@ export function ChangesPane(props: ChangesPaneProps) {
   useEffect(() => {
     if (toolbarSuccess === null) return;
     const entry = live.current.entries.find((e) => e.entryId === toolbarSuccess.entryId) ?? previous.current.entries.find((e) => e.entryId === toolbarSuccess.entryId);
-    if (!entry) return;
+    if (!entry || focusElsewhere(entry)) return;
     const source = live.current.entries.some((e) => e.entryId === entry.entryId) ? rows : previous.current.rows;
     moveFrom(listOf(entry.category), fileRows(source[listOf(entry.category)]), entry.pathBytes, true);
   }, [toolbarSuccess]);

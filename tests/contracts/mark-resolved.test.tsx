@@ -10,7 +10,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { contractChecked, fixtureId } from "./bridge-contract";
-import { answer, button, buttons, click, createWorld, mountWorkbench, NO_POLL, press, settle, succeeded, text, unmountAll } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, mountWorkbench, NO_POLL, press, settle, snapshot, succeeded, text, unmountAll } from "./sync-fake";
 
 // tasks.md T069 (feature 003). Spec FR-052, FR-053. Plan D7, D12. Data-model §9. Contract Δ3 `applyFile` direction `resolve`.
 
@@ -210,10 +210,10 @@ describe("Mark resolved in the workbench (FR-053)", () => {
   const { hasFocus } = document;
   afterEach(() => void (document.hasFocus = hasFocus));
 
-  /** Space runs on a.txt of four files, and its answer is pending. */
-  async function acting(kind: keyof typeof LISTS) {
+  /** Space or the stage bar button runs on a.txt of four files, and its answer is pending. */
+  async function acting(kind: keyof typeof LISTS, stageBar?: string) {
     const [label, after] = LISTS[kind];
-    const world = createWorld({ operationState: kind === "conflicted" ? "merging" : "normal", entries: ["a", "b", "c", "d"].map((n) => entry(kind, `${n}.txt`)) });
+    const world = createWorld({ operationState: kind === "conflicted" ? "merging" : "normal", entries: ["a.txt", "b.txt", "c.txt", "dir/d.txt"].map((path) => entry(kind, path)) });
     const paths = new Map<string, string>();
     world.answers.readComparison = (args) => {
       const payload = args[1] as { snapshotId: string; entryId: string };
@@ -231,12 +231,25 @@ describe("Mark resolved in the workbench (FR-053)", () => {
     await click(row("a.txt")!);
     await act(async () => row("a.txt")!.focus());
     await settle();
-    await press(row("a.txt")!, " ");
+    if (stageBar === undefined) await press(row("a.txt")!, " ");
+    else {
+      await act(async () => button(stageBar).focus());
+      await click(button(stageBar));
+    }
     /** The index holds the result: each later read gives it, with new entry IDs. */
     const publish = () => void (world.entries = world.entries.map((e) => entry(e.path === "a.txt" ? after : e.category, e.path)));
     return {
       row,
       publish,
+      /** Holds the next status reads. The result answers them. */
+      hold: () => {
+        world.answers.readWorkspace = undefined;
+        return async () => {
+          delete world.answers.readWorkspace;
+          await answer(d.pending("readWorkspace"), succeeded(snapshot(world)));
+          await settle();
+        };
+      },
       poll: async () => {
         publish();
         await act(async () => tick());
@@ -276,6 +289,43 @@ describe("Mark resolved in the workbench (FR-053)", () => {
       expect(t.row("c.txt")!.getAttribute("aria-selected")).toBe("true");
       await t.key(" ");
       expect(t.acted()).toEqual(["a.txt", "c.txt"]);
+      await unmountAll();
+    }
+  });
+
+  // Amendment 2026-12-26: the answer moves the focus only when the user has not moved it.
+  for (const polled of [true, false]) {
+    const when = polled ? "after a poll" : "without a poll";
+    test(`the focus stays in the commit message and on a folder row when the answer arrives, ${when}`, async () => {
+      for (const place of ["message", "folder"]) {
+        const t = await acting("unstaged");
+        if (polled) await t.poll();
+        const target = place === "message" ? document.querySelector<HTMLElement>('textarea[aria-label="Commit message"]')! : t.row("dir")!;
+        await act(async () => target.focus());
+        if (!polled) t.publish();
+        await t.end();
+        expect(document.activeElement).toBe(place === "message" ? target : t.row("dir"));
+        expect(t.acted()).toEqual(["a.txt"]);
+        await unmountAll();
+      }
+    });
+  }
+
+  test("after the stage bar button, the next file gets the focus, and a file that the user reached keeps it", async () => {
+    for (const next of ["b.txt", "c.txt"]) {
+      const t = await acting("conflicted", "Mark resolved (Space)");
+      if (next === "c.txt") {
+        await click(t.row(next)!);
+        await act(async () => t.row(next)!.focus());
+      }
+      t.publish();
+      const read = t.hold();
+      await t.end();
+      expect(document.activeElement).toBe(t.row(next));
+      await read();
+      expect(document.activeElement).toBe(t.row(next));
+      await t.key(" ");
+      expect(t.acted()).toEqual(["a.txt", next]);
       await unmountAll();
     }
   });

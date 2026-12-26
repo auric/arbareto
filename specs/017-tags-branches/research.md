@@ -195,3 +195,5 @@ Sources: Git 2.56.0 documentation, githooks(5) and git-push(1). Service code at 
 - 2026-12-26, T046, SC-008d, same app copy, test of fd94aae5. SC-008d is missed: open 1,755.5 ms against 1,000 ms, delete of 100 branches 6,164.9 ms against 5,000 ms. The window had 156 tasks above 50 ms, the longest 1,233 ms.
 - 2026-12-26, T046, limit of the test: 500 clicks in one call gave no reply within 10 s. So the first SC-008d run has no number. The test now clears the marks in groups of 50 (fd94aae5).
 - 2026-12-26, The selection and tag cases are green in the Windows Sandbox on app copy `381ff44a26b4…`. `tags-branches` gave 8 pass, and the access file 2 pass and 2 skip.
+- 2026-12-26, Access file at 225% text, app copy `381ff44a26b4…`, Windows Sandbox: 1 pass, 1 skip, 2 fail. The 225% case is green. The two general cases wait for the label of v1 on a row with other labels.
+- 2026-12-26, Same run: the test file notes that large text folds such a label into "+n". So the two general cases need 100% text. They are green at 100% and 150%. No case checks the folded label at 225% text.

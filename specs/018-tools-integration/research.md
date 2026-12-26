@@ -116,3 +116,4 @@ Each item names the authoritative signal that a rule uses. Items marked "Probe" 
   - Still not read: the test bodies. T062 stays open (Target: 0.1.9).
   - 026 T047 fix text (user decision 2026-12-20): the command log shows the search text as "(search text)", so a line reads `git grep … -e (search text)`.
 - 2026-12-25, formal review of the 018 code on 9019e8c3 (T062), the test bodies included. Verdict: pass, nothing blocks the release. 05da502b adds the tests that the review missed (T021).
+- 2026-12-26, T057, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox: 5 pass, 3 skip. The skips are Windows Terminal, PowerShell 7, and Open in Explorer. The last two are green on the host.

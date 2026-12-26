@@ -282,22 +282,25 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Status (2026-12-20): the post-release review 2026-12-20 read the 026 code of v0.1.7..v0.1.8 with the explicit scrutiny of this task (research.md R9). It did not read the regenerated schemas in `src/contracts/schemas/` and the 001 session log path for `stderrText`. The task stays open for these parts. Target: 0.1.9 (orchestrator default 2026-12-20). The findings are T047 and T048.
   - Status (2026-12-20, follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-D.md) traced the 001 session log path: no search text and no `stderrText` reaches it (research.md R10). Still not read: the regenerated schemas in `src/contracts/schemas/`. The task stays open. Target: 0.1.9.
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes. research.md R10 holds the record. ad8b65a8 fixes its four faults.
-- [ ] T042 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, and run `bun run test:windows` for the T035 and T039 files and the 005, 013, and 014 packaged tests. Each run prints `ORIGIN` with the SHA-256. Depends on T041.
+- [x] T042 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, and run `bun run test:windows` for the T035 and T039 files and the 005, 013, and 014 packaged tests. Each run prints `ORIGIN` with the SHA-256. Depends on T041.
   - Open 2026-12-11: needs packaged runs.
   - Status 2026-12-25: the T035 files are green on the app copy of 0795ae82. Open: the T039 file on a quiet PC, and the 005, 013, and 014 packaged files as whole files.
+  - Done 2026-12-26: app copy `381ff44a26b4…` of 7f713d73: the T035 and T039 files and the 005, 013, and 014 packaged files are green. The files and skips are in plan.md "Budgets".
 - [x] T043 WSL run: the T040 file and the 002, 005, and 014 WSL suites, alone on the host. Record the results in research.md. Depends on T041. Agent: scout.
   - Open 2026-12-11: needs a WSL run.
   - Status 2026-12-25: the WSL run on c50c1e81 is green for the T040 file and the 002, 005, and 014 files (research.md R10). Open: the run was not alone on the host (016 T036).
   - Done 2026-12-26: the orchestrator accepts the WSL run on c50c1e81 (2026-12-26). Small DOM test files ran beside part of it, and they cannot make a WSL case green. The results are in research.md R10. Find in History changed later (4ff1b033), and it has no WSL run.
-- [ ] T044 Run `/speckit-converge` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T042, T043.
+- [x] T044 Run `/speckit-converge` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T042, T043.
   - Open 2026-12-11: waits for T042 and T043.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T042 and T043.
   - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T042 and T043, only this record closes.
-- [ ] T045 Run `/speckit-analyze` for 026 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T044.
+  - Done 2026-12-26: T042 and T043 are done. The converge of 27632ea7 holds, because the later `src` changes add no work for this feature.
+- [x] T045 Run `/speckit-analyze` for 026 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T044.
   - Open 2026-12-11: waits for T044.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T044.
   - Status 2026-12-25: the same diff check holds. After T044, only this record closes.
   - Status 2026-12-25: ten `src` files changed between 27632ea7 and 0795ae82. They were checked against the documents of 001, 004, 023, and 027, and the documents are corrected. No code contradicts them. So the analyze holds for the release code. Open: T044.
+  - Done 2026-12-26: T044 is done. The analyze of 27632ea7 and the document check of the later `src` changes hold for the release code.
 
 ---
 

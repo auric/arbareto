@@ -239,6 +239,15 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-refused-failed | Git could not check the commit. (`GIT_FAILED`, `MALFORMED_GIT_OUTPUT`, `PROCESS_OWNERSHIP_FAILED`) (approved 2026-12-26) |
 | T-refused-encoding | Arbareto supports only commit messages in UTF-8. (`COMMIT_ENCODING_UNSUPPORTED`) (approved 2026-12-26) |
 
+## Quickstart run
+
+T042, quickstart.md on the packaged app copy.
+- 2026-12-26, T042, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox build 26100.10251, Git 2.56.0.windows.2. A test drove each step with CDP input, not a person.
+- 2026-12-26, Steps 1 to 8 and 11: 3 pass. Step 9: 1 pass (the template case of `commit-options-packaged.test.ts`). Step 10: 1 pass (the fixup case of `commit-menu-packaged.test.ts`). The case file of steps 1 to 8 and 11 is in local scratch.
+- 2026-12-26, Limit of step 10: the case compares the result with the expected commits and trees. It does not run `git rebase --autosquash` on a copy.
+- 2026-12-26, Limit of step 4: the packaged run did not check the spell check marks. The FR-034 case of `commit-earlier-messages.test.tsx` checks them. The font case of T040 checks the code font.
+- 2026-12-26, Two earlier runs of steps 1 to 7 were red. The test opened the options before the focus came back from the picker. The corrected test waits for that focus.
+
 ## Mockup boards (batched user review)
 
 - M1 Commit workspace with the two new icon buttons, no option active.

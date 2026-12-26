@@ -282,9 +282,11 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: the PowerShell, Git Bash, and missing-program cases are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The missing program showed after 78 ms. Open: Windows Terminal, PowerShell 7, and T030.
   - Status 2026-12-25: the case now measures the click to the process start against 1 s (96f0b5a9). The Windows Sandbox gave 28 to 45 ms for PowerShell and Git Bash. Its times do not count. Open: Windows Terminal, PowerShell 7, the time on the host, and T030.
   - Status 2026-12-26: Git Bash is green on the host with app copy `381ff44a26b4…`: at most 20 ms against 1 s. On the host with app copy `ca00c2d8…`, three cases are green. They are PowerShell (20 ms), PowerShell 7 (40 ms), and the missing program (64.2 ms). Open: Windows Terminal, because one already runs on this PC.
-- [ ] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
+  - Status 2026-12-26: app copy `381ff44a26b4…`: PowerShell, Git Bash, and the missing program are green in the Windows Sandbox. PowerShell 7 is green on the host: 57 ms cold and at most 48 ms warm. Open: only Windows Terminal, in the user's session.
+- [x] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the case is in `tests/windows/tools-packaged.test.ts` (22f79e0d). It skips in the Windows Sandbox, because the desktop shell belongs to another user. Open: an attended run.
+  - Done 2026-12-26: host desktop session, app copy `381ff44a26b4…` of 7f713d73: the Explorer case is green. The request takes 431.2 ms cold and at most 478.6 ms warm against 1 s.
 - [x] T054 [US3] Packaged font cases through CDP `getComputedStyle`: message box, diff line, ID cell, after Apply and after a restart (SC-005). Add the full IME evidence of constitution VI for the font name field: an `Input.imeSetComposition` composition with Enter applies nothing until the composition ends. Control mutation: apply on any Enter keydown. Depends on T034.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): the IME evidence for the font name field. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The font cases stay open.
@@ -305,12 +307,13 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: open: the first paint of 1,000 records within 100 ms on a quiet PC. The Windows Sandbox gave 535 ms cold and 602 ms in the slowest warm run. Its times do not count.
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`. The first paint of 1,000 records takes 365.4 ms cold and at most 318.7 ms warm. The budget is 100 ms. This miss waits for the user's decision. The status refresh meets its targets (p95 at most 32 ms, longest task 96 ms). The other cases are green in the Windows Sandbox on this copy (3 pass).
   - Done 2026-12-26: accepted by the user on 2026-12-26. The first paint of 1,000 records takes 365.4 ms cold and at most 318.7 ms warm (100 ms). Repair planned after 0.1.9.
-- [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
+- [x] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the T051 test is green in the Windows Sandbox on an app copy. This task waits for T050.
   - Status 2026-12-25: the T051 case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. This task waits only for T050.
   - Status 2026-12-26: T050 is done. `src` changed after the packaged run on `ca00c2d8…`. Open: the rerun on the new app copy.
-- [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.
+  - Done 2026-12-26: the T051 case is green on app copy `381ff44a26b4…` (7f713d73, Windows Sandbox build 26100.10251): 1 pass, 0 fail. The app opened no connection with the setting off, and none as a local build with the setting on.
+- [x] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.
   - Open 2026-12-11: needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): contrast, forced colors, both densities, and both themes. Keyboard and names stay open.
   - Status 2026-12-20: the moved checks follow the user decision 2026-12-16, commit 8a773c2d (forced colors, themes, densities, contrast for 016 to 027). Keyboard and names did not run before the 0.1.8 release. Target: 0.1.9 (orchestrator default 2026-12-20).
@@ -318,6 +321,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: the access case is green again in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
   - Status 2026-12-25: the access case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. This task waits only for T030, T044, and T050.
   - Status 2026-12-26: T030, T044, and T050 are done. `src/frontend` changed after the packaged run on `ca00c2d8…`. Open: the rerun on the new app copy.
+  - Done 2026-12-26: the access case is green on app copy `381ff44a26b4…` (7f713d73, Windows Sandbox build 26100.10251). It is also green in the real Windows contrast theme: 32 texts, each at least 4.5:1.
 - [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
   - Open 2026-12-11: needs a packaged run.
   - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.
@@ -330,6 +334,8 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-26: poll read, append, and heap growth meet the budgets on a quiet PC (T016). Append p95 0.0056 ms, poll read at most 0.0609 ms, heap growth 659,506 bytes.
   - Status 2026-12-26: on a quiet PC, Git Bash starts within 20 ms (app copy `381ff44a26b4…`). On app copy `ca00c2d8…`, Open in Explorer took at most 387.1 ms against 1 s. The font change took at most 26.9 ms against 100 ms, with no long task. The first paint of the command log is missed (T055) and waits for the user's decision. Open: T053, Windows Terminal, and the update check on a preview build.
   - Status 2026-12-26: accepted by the user on 2026-12-26: the first paint of the command log (T055). Repair planned after 0.1.9. Open: T053, Windows Terminal, and the update check on a preview build.
+  - Status 2026-12-26: app copy `381ff44a26b4…`, host. PowerShell 7 starts within 57 ms. Open in Explorer takes at most 478.6 ms against 1 s. T053 and T056 are done.
+  - Status 2026-12-26: the update check has no time from any build. A local build starts no check. No record of 0.1.8 holds one, and `update-check.ts` changed after 0.1.8. `update-check.test.ts` covers only the 10 s end. Open: Windows Terminal (T052), and the T051 case of `no-network.test.ts` on a preview build of 0.1.9.
 
 ## Phase 11: WSL (`Local: WSL`)
 

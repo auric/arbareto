@@ -189,3 +189,5 @@ Each section names the authoritative Git signal of one operation, with the exact
 - 2026-12-26, T043, SC-010, same app copy. The input p95 is at most 16 ms in a find and 24 ms in an author search. With a slow `rev-parse`, it is at most 72 ms (max 176 ms). Cancel takes at most 7.7 ms in a find and 81 ms in a resolve. No Git process was alive 5 s later.
 - 2026-12-26, T042, test fault: the first B4 run did not wait for the focus return of the View menu. 80ac7709 repairs the test, and B4 then gave 1 pass.
 - 2026-12-26, WSL run of the four History files on 27cbd5f4 in `Ubuntu-26.04`: 28 pass, 0 fail, 2 skip.
+- 2026-12-26, T040 and T059 with OS input, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox build 26100.10251: 1 pass, 0 fail. The case is in local scratch, not in the repository.
+- 2026-12-26, Same case, first run: red after the key and button observations. Test fault: the control click fell on a pixel outside the app window. The case refused to send the input.

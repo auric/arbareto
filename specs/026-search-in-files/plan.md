@@ -265,6 +265,10 @@ Proposed values. The user approves or changes them in T005, before any measureme
 Release 0.1.8 (2026-12-20): 0.1.8 shipped 026 with no packaged measurement of B1 to B7, and fixture T100K is not built (T017, T039 open). Update 2026-12-25: the fixture is built (T017). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
 - 2026-12-26, T039, quiet PC, app copy `381ff44a26b4…` of 7f713d73. B1 is met: p95 7.9 ms. B2 is met: cold 3,359.9 ms, warm 3,404.1 ms against 3,751.0 ms. B3 is met: cold 5,577.1 ms, warm 5,573.6 ms against 5,882.6 ms.
 - 2026-12-26, T039, same run. B4 is met: at most 64.8 ms. B6 is met: 2.4 MiB less in the renderer. B7 is met: input p95 at most 16 ms. B5 is missed: 717.6 ms cold against 321.8 ms, and 531.8 ms warm against 317.8 ms.
+- 2026-12-26, T042, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox build 26100.10251. The T035 files gave 2 and 2 pass, and the access file is also green in the real contrast theme. The T039 file ran on the quiet PC (records above).
+- 2026-12-26, T042, 005 `inspection-packaged`: 21 pass, 2 skip. Q11 is green on the host. FR-028 needs a volume without a Recycle Bin.
+- 2026-12-26, T042, 013 `file-tools-packaged`: 11 pass, 5 skip. The 150% and 225% cases are green in their own runs. Not run: the T067 file association, P11 OneDrive, and the case with real OS input.
+- 2026-12-26, T042, 014 `file-tree-packaged`: 8 pass, 2 skip. 014 `history-path-packaged`: 8 pass, 2 skip. The four skips are the 150% and 225% cases, green in their own runs.
 
 ## Open items and orchestrator defaults
 

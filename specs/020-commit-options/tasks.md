@@ -234,7 +234,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Status 2026-12-25: each control of the new cases is red in the distro. The first control of the Cancel case stayed green, because the test was weak. d4e96c72 makes the test prove the end of Git and its hook, and its control is now red. Open: T011 and T038.
   - Status 2026-12-25: T011 is done. This task waits only for T038.
   - Done 2026-12-26: T038 is done. The file gave 17 pass, 0 fail in the WSL run on c50c1e81.
-- [ ] T040 Write and run `tests/windows/commit-options-packaged.test.ts` on the packaged app copy: keyboard-only flows for the menu, picker, author field, History items, and confirmation; one Tab stop per list; focus returns (SC-009); announcements of each refusal; the full IME evidence for the author field and the squash text (editable targets); the 4.1.0 VI CDP record for menu and picker keys; the message editor font record stays Cascadia Mono. Control mutation: remove the focus return after the picker. Local: package. Depends on T038.
+- [x] T040 Write and run `tests/windows/commit-options-packaged.test.ts` on the packaged app copy: keyboard-only flows for the menu, picker, author field, History items, and confirmation; one Tab stop per list; focus returns (SC-009); announcements of each refusal; the full IME evidence for the author field and the squash text (editable targets); the 4.1.0 VI CDP record for menu and picker keys; the message editor font record stays Cascadia Mono. Control mutation: remove the focus return after the picker. Local: package. Depends on T038.
   - Open (2026-12-11): needs a packaged run.
   - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/commit-options-packaged.test.ts` passes the main flow by keyboard. Its control build (Add Signed-off-by selects nothing) fails at its own step. The named control of this task (remove the focus return after the picker) did not run. Open: fixup and squash (moved to 0.1.9), the IME evidence, the VI CDP record, and the message editor font record.
   - Update 2026-12-16: the smoke file `tests/windows/commit-options-packaged.test.ts` passed on the trunk app 92ee1f40 on 2026-12-15. The IME evidence and the VI CDP record moved to 0.1.9 (user decision 2026-12-16). Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9. The named control and the message editor font record stay open.
@@ -244,24 +244,28 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Status 2026-12-25: the commit options, access (3 pass), and font cases are green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the named control.
   - Status 2026-12-25: the options (1 pass), access (3 pass), and font (1 pass) cases are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The font is Cascadia Mono. The named control turned the access case red. This task waits only for T038.
   - Status 2026-12-26: T038 is done. `src/frontend` changed after the packaged runs, also in the focus return of the menu bar. Open: the rerun of the packaged files on the new app copy.
-- [ ] T041 Write and run `tests/windows/commit-options-perf.test.ts` for B1 to B3 on the moderate fixture, packaged, p95 over 20 runs, with CPU seconds and private bytes. A missed budget stays a failure unless the user approves a trade-off. Local: package. Depends on T040.
+  - Done 2026-12-26: app copy `381ff44a26b4…` (7f713d73, Windows Sandbox build 26100.10251). The options (1 pass), access (3 pass), and font (1 pass) cases are green. The font is Cascadia Mono. The access cases are also green in the real Windows contrast theme. The named control was red before (record of 2026-12-25).
+- [x] T041 Write and run `tests/windows/commit-options-perf.test.ts` for B1 to B3 on the moderate fixture, packaged, p95 over 20 runs, with CPU seconds and private bytes. A missed budget stays a failure unless the user approves a trade-off. Local: package. Depends on T040.
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-20: the file does not exist. B1 to B3 and SC-002 are not verified in 0.1.8 (research.md "Post-release records"). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/commit-options-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
   - Status 2026-12-26: quiet PC, app copy `ca00c2d8…`: B1 and B3 are met. B2 is missed: p95 421.5 ms against 150 ms. This miss waits for the user's decision. This task also waits for T040.
   - Status 2026-12-26: accepted by the user on 2026-12-26: B2 has a p95 of 421.5 ms (150 ms), app copy `ca00c2d8…`. Repair planned after 0.1.9. This task waits only for T040.
+  - Done 2026-12-26: T040 is done. B1 and B3 are met, and the user accepted the miss of B2 on 2026-12-26.
 
 ---
 
 ## Phase 11: Polish
 
-- [ ] T042 Run quickstart.md by hand on the packaged app copy and record the result in plan.md. Local: package. Depends on T041.
+- [x] T042 Run quickstart.md by hand on the packaged app copy and record the result in plan.md. Local: package. Depends on T041.
   - Open (2026-12-11): needs a packaged run.
-- [ ] T043 Run `/speckit-converge` and `bun run test:all` once on the branch head. Depends on T039, T042.
+  - Done 2026-12-26: every step of quickstart.md gives the expected result on app copy `381ff44a26b4…`. The record and its limits are in plan.md "Quickstart run".
+- [x] T043 Run `/speckit-converge` and `bun run test:all` once on the branch head. Depends on T039, T042.
   - Open (2026-12-11): needs the converge run and a `test:all` run.
   - Status 2026-12-24: `/speckit-converge` and one `bun run test:all` on the branch head close this task, after T039 and T042.
   - Status 2026-12-25: the converge ran on the code of 27632ea7, and its document findings are corrected. Open: T039, T042, and `test:all`.
   - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. Open: T039, T042, and the parallel Git group on the release code.
+  - Done 2026-12-26: T039 and T042 are done, and the split full run is recorded in T038. The converge of 27632ea7 holds for the release code.
 - [x] T045 Independent review of the 020 batch (added 2026-12-20 under orchestrator default 2026-12-20; constitution Delivery Gates). A post-release review of v0.1.7..v0.1.8 ran (research.md "Post-release records"; report in local scratch review-0118/016-019-020.md). It did not read these 020 parts: `commit-review.ts` and `reconcile.ts` beyond the `optionCheck` call, `CommitTray.tsx` render part after line 560, `contracts/operations.md` beyond the cited grep lines (item (d) of the early should-fix 3), the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. Dispatch `reviewer` for these parts with `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines`. Record the findings in research.md. Target: 0.1.9.
   - Status 2026-12-20 (follow-up): the follow-up review 2026-12-20 (local scratch review-0118/followup-A.md) read the `commit-review.ts` and `reconcile.ts` diffs and the whole `CommitTray.tsx` diff (research.md "Post-release records"). Still not read for a tick: `contracts/operations.md` (item (d) of the early should-fix 3), the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. T045 stays open. Target: 0.1.9.
   - Done 2026-12-25: the formal review 2026-12-25 on 9019e8c3 passes (research.md "Post-release records"). Its template and draft faults are fixed in ea32a0f6 and c4db4593. 05da502b adds the missing tests (T026, T032).

@@ -243,6 +243,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-24: `tests/windows/diff-options-perf.test.ts` has 4 cases for B1 to B6 (262164e5). No case ran against an app yet. B7 is a named skip, because no tool drives Git Extensions. Open: the run on a quiet PC, and B7 by hand. B2 uses 19,990 changed lines, because 20,000 lines reach the output limit.
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B2, B4, B5, and B6 are met. B1 is missed: at most 197.1 ms against 150 ms. B3 is missed: 772 ms cold and 743.4 ms warm against 300 ms. Each miss waits for the user's decision. Open: B7 by hand. The records are in research.md R7.
   - Status 2026-12-26: accepted by the user on 2026-12-26. B1 at most 197.1 ms (150 ms). B3 772 ms cold and 743.4 ms warm (300 ms). Repair planned after 0.1.9. Open: B7 by hand.
+  - Status 2026-12-26: open: only B7, the comparison by hand with Git Extensions. The user has the question to move B7 to the next version.
 
 ---
 
@@ -270,6 +271,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-20: the 0.1.8 gate G1 ran only the T031 smoke part (T031 notes). The T032 file does not exist. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-25: the T031 file is green on the app copy of 0795ae82. Open: T032 on a quiet PC, and the 001, 004, 005, 008, and 012 packaged files as whole files.
+  - Status 2026-12-26: app copy `381ff44a26b4…`: the T031 and T032 files and the 001, 005, 008, and 012 files are green. The 004 files are green without one case. Open: the SC-021 case with 100 submodules of `submodule-update-packaged.test.ts` has no result. The table is in research.md R7.
 - [x] T036 WSL run: `bun run test:all` serial group with T033 and the 005 WSL suites, alone on the host. Record the results in research.md R7. `Local: WSL`. Depends on T034. Agent: scout.
   - Open 2026-12-11: needs a `Local: WSL` run.
   - Status 2026-12-20: not run. Target: 0.1.9 (user decision 2026-12-20).

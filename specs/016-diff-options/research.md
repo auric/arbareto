@@ -232,3 +232,14 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
 - 2026-12-26, T032, quiet PC, app copy `381ff44a26b4…` of 7f713d73, medians of 10. B1 More context lines: cold 190.3 ms, warm 171.8 ms. B1 Ignore all whitespace: cold 197.1 ms, warm 176.2 ms. The budget is 150 ms, so B1 is missed.
 - 2026-12-26, T032, same run. B3 Word diff: cold 772 ms, warm 743.4 ms against 300 ms, so B3 is missed. B2 is met: cold 245.6 ms, warm 212.5 ms. B4 is met: cold 204.7 ms, warm 201.5 ms.
 - 2026-12-26, T032, same run. B5 is met: clean L cold 218 ms, warm 209.3 ms against 1,323.8 ms. Stat-dirty: cold 2,205.7 ms, warm 2,121.9 ms against 2,500 ms. B6 is met: the longest task took 92 ms. B7 did not run.
+- 2026-12-26, T035, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox build 26100.10251. The Sandbox times do not count as budgets. The next records name each file.
+- 2026-12-26, T035, 001 files. `app-start-packaged` 20 pass, `typed-text-packaged` 2 pass, `text-scale-packaged` 1 pass at 100%, 150%, and 225% text. No skip.
+- 2026-12-26, T035, 004 `workbench-packaged`: 6 pass without live input, and 17 pass with live input. The only skip is N5, because the Sandbox has another shell user. N5 is green on the host (1 pass).
+- 2026-12-26, T035, 004 `submodule-tree-packaged`, in parts. The fixtures, Q30, and both SC-018 cases: 4 pass, then the job reached its time limit. T164 (1) to (9): 7 pass. T164 (10) at 225% text: 1 pass. SC-019: 2 pass on the quiet PC.
+- 2026-12-26, T035, 004 `submodule-update-packaged`. The case with 20 submodules is green (1 pass) after a test repair (03e65329). The test did not open References in a narrow window. The case with 100 submodules has no result: no run reached its end.
+- 2026-12-26, T035, 005 `inspection-packaged`: 21 pass, 2 skip. Q11 needs the own shell user, and it is green on the host (1 pass). FR-028 needs a volume without a Recycle Bin.
+- 2026-12-26, T035, 008 `revert-packaged`: 7 pass, 5 skip. The 150% and 225% cases are green in their own runs. Not run: the full volume, the read-only volume, and WSL.
+- 2026-12-26, T035, 012 `history-revert-packaged`: 14 pass, 3 skip. The 150%, 225%, and contrast theme cases are green in their own runs.
+- 2026-12-26, T035, T031 file: 7 pass, 0 fail, 2 skip. The 150% and 225% cases are green in their own runs. The T032 file ran on the quiet PC (records above).
+- 2026-12-26, T035, T031 file, an earlier run gave 6 pass and 1 fail. The D4 case took no frame sample, so it had nothing to compare. The same case is green in the next Sandbox run and in two host runs. The cause of the empty sample is not known.
+- 2026-12-26, Real Windows contrast theme, app copy `381ff44a26b4…`, Windows Sandbox: 9 pass, 2 skip, 0 fail. The access cases of 016, 017, 018, 020, and 026 measured 70 texts, each at least 4.5:1. A test copy replaced the emulated schemes with the real theme. The two skips are the text sizes of 017.

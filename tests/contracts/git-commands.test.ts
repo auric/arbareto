@@ -154,6 +154,8 @@ describe("read builders (contract §7)", () => {
 
   test("batchCommandArgs uses -Z framing, and the object check takes object IDs only on stdin", () => {
     expect(batchCommandArgs()).toEqual([...R, "cat-file", "--batch-command", "-Z"]);
+    // Feature 019 contract Δ5: a find read only.
+    expect(batchCommandArgs(true)).toEqual([...R, "cat-file", "--batch-command", "-Z", "--buffer"]);
     expect(objectCheckArgs()).toEqual([...R, "cat-file", "--batch-check"]);
     expect(objectCheckArgs.length).toBe(0);
   });

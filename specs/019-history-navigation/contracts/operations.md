@@ -42,10 +42,13 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
 
 - Payload: `{viewId, mode: "full" | "filter", searchId?, prefix: string, from: number, direction: "down" | "up"}`.
 - `prefix`: 1 to 256 UTF-16 code units, without NUL and line breaks. `from`: a row index below the loaded row count of the list. A `from` at or above that count gives `INVALID_REQUEST` before the operation starts and before any Git process.
-- The service reads the subjects of the loaded rows from `from` in the direction, in pages of 1,024 rows, through the 002 row text read. It continues from the other end and stops before `from`.
+- The service reads the subjects of the loaded rows from `from` in the direction, in pages through the 002 row text read. It continues from the other end and stops before `from`.
+- Pages (changed 2026-12-26): the first page has 1,024 rows, and each later page has four times the rows of the page before, up to 16,384. Each page is one `cat-file` process. Its deadline is the time that is left of the 120,000 ms of the operation, not the 30 s of a 002 text read.
+- Command (changed 2026-12-26): a find read runs `cat-file --batch-command -Z --buffer`. The input has one `flush` after each 1,024 `contents` commands and one at its end. git-cat-file(1): `--buffer` uses normal stdio buffering, which is "much more efficient" for a large number of objects, and "no output will come until a `flush` is issued". The 002 row text read keeps `cat-file --batch-command -Z`.
+- A page reads in blocks of 1,024 rows. A complete block with a match ends the page read, and the service stops the process. A malformed or missing commit after that block does not change the result. A malformed or missing commit in or before that block fails the operation, as in 002.
 - Match: `subject.toLowerCase().startsWith(prefix.toLowerCase())`. A row above `HISTORY_COMMIT_OBJECT_BYTES` has no subject (the 002 `textLimit` row), so it never matches. It counts in `searched`.
 - Result: `{target: "found", row, wrapped: boolean}` or `{target: "none", searched, complete}`. `searched` is the count of rows read. `complete` is the 002 complete flag of the list.
-- It is a cancellable operation with progress phase `history-find` and the counter `searched`. Deadline 120,000 ms. A newer `findHistoryRow` of the view cancels the older one.
+- It is a cancellable operation with progress phase `history-find` and the counter `searched`. An event comes only at the end of a page, so 200,000 rows give at most 14 events. Deadline 120,000 ms. A newer `findHistoryRow` of the view cancels the older one.
 - A stale view, an ended `searchId`, or a closed view gives the 002 codes.
 
 ## Δ6 Codes and limits
@@ -55,5 +58,6 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
 - New progress phase: `history-find`, counter `searched` (Δ5).
 - New `UNSUPPORTED_FILTER_TEXT` reason: `date-range`. New refusal field: `field`.
 - Decision 2026-12-11: the renderer reason `date-bounds` marks a date outside 1970-01-01 to 9999-12-31. The renderer refuses before any request, so the service never sends it, and the schema enum does not hold it. Its text is the plan.md "Texts" line "The date must lie between 1970-01-01 and 9999-12-31.".
-- New limits: `HISTORY_REVISION_TEXT_BYTES` 1,024, `HISTORY_FIND_PREFIX_UNITS` 256, `HISTORY_FIND_PAGE_ROWS` 1,024, `HISTORY_NAVIGATION_ENTRIES` 100 (renderer only), `HISTORY_DATE_MAX_SECONDS` 253,402,300,799.
+- New limits: `HISTORY_REVISION_TEXT_BYTES` 1,024, `HISTORY_FIND_PREFIX_UNITS` 256, `HISTORY_FIND_PAGE_ROWS` 1,024 (the first page), `HISTORY_FIND_PAGE_ROWS_MAX` 16,384, `HISTORY_NAVIGATION_ENTRIES` 100 (renderer only), `HISTORY_DATE_MAX_SECONDS` 253,402,300,799.
+- New Git argument: `--buffer` of `cat-file --batch-command -Z`, for a find read only (Δ5).
 - Both new operations get a Tauri command and a schema in `src/contracts/schemas/`, as 002 Δ1 states.

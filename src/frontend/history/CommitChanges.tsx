@@ -311,7 +311,8 @@ const KEY_ACTION = new Map(Object.entries(ACTION_KEY).map(([action, key]) => [ke
 const ACTION_ICON = { "history-revert-files": Undo03Icon, "history-cherry-pick-files": CherryIcon, "history-reset-files": ArrowTurnBackwardIcon, "history-reset-to-commit-files": ArrowTurnBackwardIcon } as const;
 // Feature 005 plan.md D15 "Commit view row menu" width. An unavailable reason wraps below its label.
 const ROW_MENU_WIDTH = 300;
-type Marks = { changesId: string; ids: ReadonlySet<number>; anchor: number | null };
+/** `ids` and `anchor` are file IDs of the listing `result`. */
+type Marks = { result: Changes; ids: ReadonlySet<number>; anchor: number | null };
 type Confirm = { action: HistoryAction; texts: ConfirmTexts; token: string; label: string; anchor: HTMLElement; changesId: string; outcome(response: BridgeResponse): { text: string; lines: string[] } | undefined; done?: () => void };
 /** Feature 013 data-model §10: `layout` and `order` form `HistoryPanes.order`. */
 export type HistoryPanes = { width: number; layout: "tree" | "flat"; order: OrderKey };
@@ -354,8 +355,9 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   // The list state lives here, so it survives a profile change that remounts the parts.
   const [collapsed, setCollapsed] = useState<{ id: string | null; keys: ReadonlySet<string> }>({ id: null, keys: new Set() });
   const [query, setQuery] = useState("");
-  // Data-model §10: the marks belong to one listing. A new listing clears them.
+  // Data-model §10: the marks stay in a new listing of the same commit and parent. Another commit, another parent, or a failed read clears them.
   const [marked, setMarked] = useState<Marks | null>(null);
+  if (marked !== null && marked.result !== result) setMarked(result === null ? null : carryMarks(marked, result, listing, index));
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; byKey: boolean } | null>(null);
 
   // Spec FR-007: the first file in tree order shows its diff. Feature 014 spec FR-020: a path filter selects the sticky file first.
@@ -378,6 +380,13 @@ const entryNow = (listing: Listing, pathBytes: string): Entry | undefined => {
   const now = listing.byPath.get(pathBytes);
   return now?.pathBytes === pathBytes ? now : undefined;
 };
+/** The marks in a new listing, by path bytes. A path that the new listing does not hold drops. Null: another commit or parent. */
+function carryMarks({ result: old, ids, anchor }: Marks, result: Changes, listing: Listing, parent: number): Marks | null {
+  if (old.oid !== result.oid || old.parents[parent] !== result.parents[parent]) return null;
+  // The contract gives `files[i].fileId === i`.
+  const idNow = (id: number) => entryNow(listing, old.files[id]!.pathBytes)?.fileId ?? null;
+  return { result, ids: new Set([...ids].flatMap((id) => idNow(id) ?? [])), anchor: anchor === null ? null : idNow(anchor) };
+}
 type FailedRead = Extract<ChangesRead, { state: "failed" }>;
 const readFailureText = (read: FailedRead) => (read.trust ? READS_TRUST_TEXT : read.remedy?.text ?? failureText("The changed files", read.code));
 /** A limited listing does not prove that the commit leaves the file unchanged. */
@@ -506,7 +515,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement; waiting: boolean } | null>(null);
   // The final focus of a closing row menu: an element, `false` for a dialog that takes the focus, or null for the anchor.
   const focusAfter = useRef<HTMLElement | false | null>(null);
-  const marks = marked !== null && marked.changesId === result?.changesId ? marked : null;
+  const marks = marked !== null && marked.result === result ? marked : null;
   const copy = useCopy();
 
   const toggle = (key: string, open?: boolean) =>
@@ -534,7 +543,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   // Spec FR-022a: the marks apply only when the target row is one of 2 or more marked rows. The set keeps the tree order.
   const targetSet = (entry: Entry): Entry[] => (marks !== null && marks.ids.size > 1 && marks.ids.has(entry.fileId) ? sorted.filter((e) => marks.ids.has(e.fileId)) : [entry]);
   const setOf = (row: ChangeRow): Entry[] => (row.kind === "file" ? targetSet(row.entry) : []);
-  // A new listing clears the marks, so a waiting action keeps its own set.
+  // The marks can change during the wait, so a waiting action keeps the set of its press.
   const hold = useHeld(model, { startFile, runTool, onPathTool, renameTo, renaming }, (tools ?? revert ?? paths)?.onStatus);
   const rowNow = (row: ChangeRow, entries: Entry[]): ChangeRow => (row.kind === "file" ? { ...row, entry: entries.find((e) => e.pathBytes === row.entry.pathBytes)! } : row);
   /** Plan D12 unavailable states. The renderer refuses submodule, link, and type rows from the listing (plan D7). */
@@ -759,11 +768,11 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
           onTool,
           onMark: (entry, mode, visible, held = false) => {
             const next = markIds(marks, file?.fileId ?? null, entry.fileId, mode, visible);
-            setMarked({ changesId: result!.changesId, ...next });
+            setMarked({ result: result!, ...next });
             if (!held && next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
           },
           onRangeEnd: (entry) => {
-            // A refresh gives new file IDs and clears the marks.
+            // A refresh gives new file IDs.
             const now = entryNow(listing, entry.pathBytes);
             if (now !== undefined) void inspection.selectFile(now.fileId);
           },

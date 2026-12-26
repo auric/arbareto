@@ -653,6 +653,53 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
     caseTimeout(40),
   );
 
+  // ---- Data-model §10: the marks after a Refresh ----
+
+  test.skipIf(reason !== null)(
+    "the marked files stay marked after F5; Shift+Down extends the range from its start, and the confirmation counts every marked file",
+    async () => {
+      const w = build("refresh-marks");
+      const names = [1, 2, 3, 4, 5].map((i) => `r${i}.txt`);
+      for (const name of names) writeFileSync(join(w.repo, name), base("r"));
+      g(w.repo, ["add", "--", ...names]);
+      g(w.repo, ["commit", "-q", "--no-verify", "-m", "c2"], undefined, { GIT_AUTHOR_DATE: "2026-01-09T00:00:00+0000", GIT_COMMITTER_DATE: "2026-01-09T00:00:00+0000" });
+      const c2 = rev(w.repo, "HEAD");
+      const before = state(w.repo);
+      const s = await session("refresh-marks", { ...w, c1: c2 });
+      const marked = `[...document.querySelectorAll('[data-section=changedFiles] [role=treeitem][aria-selected=true]')].map((r) => r.getAttribute('aria-label').split(', ')[0])`;
+      const marks = (n: number) => until<string[]>(s.c, `the ${n} marked files`, marked, (v) => js(v) === js(names.slice(0, n)));
+      try {
+        await toFile(s, c2, names[0]!, "added");
+        await press(s.c, "Enter");
+        await marks(1);
+        for (const n of [2, 3]) {
+          await press(s.c, "ArrowDown", MOD.Shift);
+          await marks(n);
+        }
+        const listings = s.ipc.finished("read_commit_changes").length;
+        await press(s.c, "F5");
+        // A `REPOSITORY_CHANGED` reply gives a second request.
+        for (let n = listings + 1, end = performance.now() + ACTION_WAIT_MS; ; n++) {
+          const call = (await s.ipc.wait("read_commit_changes", n, Math.max(0, end - performance.now())))[n - 1]!;
+          const reply = await s.ipc.body<{ state: string; result?: { oid?: string } }>(call);
+          if (reply.state === "succeeded" && reply.result?.oid === c2) break;
+        }
+        await settle(s.c);
+        await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
+        await marks(3);
+        await press(s.c, "ArrowDown", MOD.Shift);
+        await marks(4);
+        await press(s.c, "r");
+        await confirmOpen(s, `Revert the change of ${short(c2)} in 4 files?`, "Revert change");
+        await press(s.c, "Escape");
+        await closedWithoutRun(s, "Escape", before);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
+  );
+
   // ---- SC-012: themes, forced colors, and the text sizes ----
 
   // SC-012 checks of the open History revert modal in one scheme: names, focus style, contrast, the danger border in forced colors, and the Tab cycle.

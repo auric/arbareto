@@ -298,6 +298,12 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onNoCommit, o
   const activeIndex = Math.max(0, rows.findIndex((r) => r.node.key === activeKey));
   const anyMatch = filterOpen !== null && filterOpen.size > 0;
   const virtual = rows.length > VIRTUAL_MIN;
+  // The plain tree and the virtual tree share no row element, so a change of the form removes the focused row.
+  const form = useRef(virtual);
+  if (form.current !== virtual) {
+    form.current = virtual;
+    if (refs !== null && tree.current?.contains(document.activeElement)) toFocus.current = rows[activeIndex]?.node.key ?? null;
+  }
   // 001 plan.md "References": an empty group shows its text below its heading.
   const emptyText = (row: Row) => (row.level === 1 && row.node.count === 0 ? GROUPS.find((g) => g.kind === row.kind)!.empty : null);
 

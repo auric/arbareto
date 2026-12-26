@@ -268,6 +268,19 @@ describe("focus", () => {
     await settle();
     expect(document.activeElement).toBe(switcher());
   });
+
+  test("F10 after Escape in the View menu puts the focus on the menu bar", async () => {
+    await mounted();
+    await act(async () => menu("View").focus());
+    await click(menu("View"));
+    await settle();
+    expect(document.querySelector('[data-slot="menubar-content"]')).not.toBeNull();
+    await press(document.activeElement as HTMLElement, "Escape");
+    await settle();
+    expect(document.activeElement === switcher()).toBe(true);
+    await press(switcher(), "F10");
+    expect(document.activeElement === menu("Repository")).toBe(true);
+  });
 });
 
 describe("clone panel destination (FR-054)", () => {

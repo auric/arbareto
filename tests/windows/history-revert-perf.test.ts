@@ -411,6 +411,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     const calls = s.ipc.calls();
     let next = calls.length;
     const rowReads = s.ipc.finished("read_history_rows").length;
+    const listings = s.ipc.finished("read_commit_changes").length;
     await press(s.c, "F5");
     // requests.ts `refresh`: only F5 sends `readWorkspace` with `refresh: true`. A change poll reply does not end this wait.
     let f5: IpcTiming | undefined;
@@ -419,12 +420,24 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
       if (performance.now() >= end) throw new Error(`F5 ${label}: no refresh read_workspace reply within ${STEP_LIMIT_MS} ms`);
     }
     const end = performance.now() + STEP_LIMIT_MS;
+    let viewId: string | undefined;
     for (let n = rowReads + 1; ; n++) {
       const call = (await s.ipc.wait("read_history_rows", n, Math.max(0, end - performance.now())))[n - 1]!;
       const reply = await s.ipc.body<{ result?: { target?: string; rows?: Record<string, unknown>[] } }>(call);
       const row = reply.result?.target === "found" && reply.result.rows?.length === 1 ? reply.result.rows[0]! : null;
-      if (row !== null && row.oid === kept && !("subject" in row) && !("textLimit" in row)) break;
+      if (row !== null && row.oid === kept && !("subject" in row) && !("textLimit" in row)) {
+        viewId = (await payloadOf<{ viewId: string }>(s, call))?.viewId;
+        break;
+      }
     }
+    // The file list keeps the old rows until the listing of the new view arrives (CommitChanges.tsx `useCommitChanges`).
+    for (let n = listings + 1; ; n++) {
+      const call = (await s.ipc.wait("read_commit_changes", n, Math.max(0, end - performance.now())))[n - 1]!;
+      const read = await payloadOf<{ viewId: string; oid: string }>(s, call);
+      // A `REPOSITORY_CHANGED` reply gives a second request.
+      if (read?.viewId === viewId && read?.oid === kept && ["succeeded", "limited"].includes((await s.ipc.body<{ state: string }>(call)).state)) break;
+    }
+    await s.c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
     await until<boolean>(s.c, `the refreshed state ${label}`, `(${working}) === ${js(label)} && ${selectedRow} === ${js(kept)} && ${SETTLED}`, (v) => v);
   }
   // Tasks.md T075: one Shift+click on row `n` marks the range with one file read (CommitChanges.tsx `events.click`, file-tree.ts `markIds`). Each Shift+Down sends one read and cancels the read before it.
@@ -471,6 +484,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
       // The list is virtual, so the marks count only the rows in the DOM. The modal title names the full count.
     }
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v);
+    // The fixture files are flat, so the marks are the rows 1 to `n`, and the focus is on row `n`. Lost marks fail here, before the action key.
+    await until<boolean>(s.c, `the marked rows 1 to ${n}`, `(() => { const at = (r) => Number(r.getAttribute('aria-posinset')); const rows = [...${fileRows}]; return rows.length > 0 && rows.every((r) => (r.getAttribute('aria-selected') === 'true') === (at(r) <= ${n})) && rows.includes(document.activeElement) && at(document.activeElement) === ${n}; })()`, (v) => v);
   }
   type Run = { busy: number; confirm: number; end: number; refresh: number; reply: RunReply; confirmAt: number; endAt: number };
   // The key, then the danger button. The modal title names the target count (plan.md D11).

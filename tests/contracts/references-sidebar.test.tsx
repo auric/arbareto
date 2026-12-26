@@ -549,6 +549,28 @@ describe("virtual tree", () => {
     expect(focused()).toBe("Branches, 9995");
   });
 
+  test("a folder that takes the tree past 200 rows, and back, keeps the focus on its row; a focus outside the tree stays", async () => {
+    const refs: RefsResult = { ...REFS, refs: [...Array.from({ length: 250 }, (_, i) => ref("branch", `big/${String(i).padStart(3, "0")}`, A)), ...REFS.refs.filter((r) => r.kind !== "branch")], current: null };
+    const { host } = await sidebar({ refs });
+    const folder = () => item(host, "big, folder, 250");
+    const virtual = () => tree(host).querySelector(':scope > [role="presentation"]') !== null;
+    await act(async () => folder().focus());
+    for (const [name, form] of [["ArrowRight", true], ["ArrowLeft", false]] as const) {
+      await key(folder(), name);
+      await settle();
+      expect(virtual()).toBe(form);
+      expect(document.activeElement === folder()).toBe(true);
+    }
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => input.focus());
+    for (const form of [true, false]) {
+      await click(folder());
+      await settle();
+      expect(virtual()).toBe(form);
+      expect(document.activeElement === input).toBe(true);
+    }
+  });
+
   test("an empty group shows its text below its own heading, and the heading names it (T118)", async () => {
     const all = many(1_000);
     const { host } = await sidebar({ refs: { ...all, refs: all.refs.filter((r) => r.kind !== "tag") } });

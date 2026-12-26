@@ -2260,8 +2260,14 @@ export function Workbench({ bridge: shell, ChangesPane, ComparisonView, HistoryV
     if (from === null || (!menubar.current?.contains(from) && !from.closest('[data-slot="menubar-content"]'))) beforeMenu.current = from ?? lastOutside.current;
   };
   // Base UI puts the focus on the returned element after the panel took it at its open.
-  const finalFocus = () => (menuTarget.current === null ? null : document.querySelector<HTMLElement>(menuTarget.current)) ?? (beforeMenu.current?.isConnected ? beforeMenu.current : true);
-  // An Escape that closes a menu marks the focus return. Base UI then focuses the menu trigger, and `onMenubarFocus` moves focus back.
+  const finalFocus = () => {
+    const target = (menuTarget.current === null ? null : document.querySelector<HTMLElement>(menuTarget.current)) ?? (beforeMenu.current?.isConnected ? beforeMenu.current : null);
+    if (target === null) return true;
+    // The focus does not pass the menu trigger, so `onMenubarFocus` does not end the mark.
+    escapeClose.current = false;
+    return target;
+  };
+  // An Escape that closes a menu marks the focus return. When Base UI focuses the menu trigger, `onMenubarFocus` moves focus back.
   const escapeClose = useRef(false);
   const onMenuOpen = (name: string) => (open: boolean, details?: { reason?: string }) => {
     escapeClose.current = !open && details?.reason === "escape-key";

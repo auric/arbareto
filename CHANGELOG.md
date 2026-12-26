@@ -100,6 +100,9 @@ A preview release for Windows 11 x64.
 - In small windows and with large text, the Commit view keeps its file lists and the message field in view.
 - With large text or many files, a confirmation could be higher than the window. Its buttons were not visible. Now they stay in view.
 - When a search or Refresh changes the History list, a click or a key no longer selects the wrong commit.
+- When History refreshes, the files that you marked in a commit stay marked. In 0.1.8, only the last selected file stayed selected. Then Revert, Cherry-pick, and Reset could act on fewer files than you marked, or on other files.
+- In a long branch list, the keyboard focus no longer gets lost when you open a folder.
+- After Escape closes a menu, F10 opens the menu bar again.
 - Git settings keep your typed text and the focus during a save. Arbareto tells you when it cannot save a setting.
 
 ## [0.1.8] - 2026-12-20

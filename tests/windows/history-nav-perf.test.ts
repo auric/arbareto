@@ -61,6 +61,11 @@ const NONE = 'No loaded row starts with "x".';
 const SEARCHING = "Searching loaded rows. Press Esc to stop.";
 const findIs = (value: string[] | null) => `JSON.stringify(${FIND}) === ${js(js(value))}`;
 const shown = (selector: string) => `([...document.querySelectorAll(${js(selector)})].find((e) => !e.hasAttribute('data-closed') && !e.hasAttribute('data-ending-style')) ?? null)`;
+// The View menu gives the focus back only after it leaves the page. A focus that the test sets before that is lost.
+async function closeMenu(s: Session): Promise<void> {
+  if (await s.c.evaluate<boolean>(`!!(${MENU})`)) await press(s.c, "Escape");
+  await until<boolean>(s.c, "the focus outside the View menu", `document.activeElement !== document.body && document.activeElement?.closest('[role=menu],[role=menubar]') === null`, (v) => v);
+}
 const GO_TO = shown("[data-slot=go-to-commit]");
 const GO_TO_FIELD = `(${GO_TO})?.querySelector('input')`;
 const RESOLVING = `((${GO_TO})?.querySelector('p[role=status]') ?? null)`;
@@ -369,7 +374,7 @@ describe.skipIf(process.platform !== "win32")("T042, T043 packaged History navig
           const { value } = await measured(TASK, s, sampler, `B4 first-parent run ${run}`, base.bytes, () => newView(s, "First parent only", "first-parent", () => press(s.c, "Enter")));
           if (run === 0) console.log(`OBSERVATION ${TASK}: B4 cold (the first first-parent view of the session): at most ${r1(value)} ms`);
           else series.push(value);
-          if (await s.c.evaluate<boolean>(`!!(${MENU})`)) await press(s.c, "Escape");
+          await closeMenu(s);
           await focusOn(s.c, buttonNamed("Show all parents"), "the first-parent chip clear button");
           await press(s.c, "Enter");
           await until<boolean>(s.c, "the view with all parents", `${chipText("first-parent")} === null && ${rowCount} > 0 && ${SETTLED}`, (v) => v);
@@ -397,7 +402,7 @@ describe.skipIf(process.platform !== "win32")("T042, T043 packaged History navig
           if (view === "first-parent") {
             await firstParentOn(s);
             await newView(s, "First parent only", "first-parent", () => press(s.c, "Enter"));
-            if (await s.c.evaluate<boolean>(`!!(${MENU})`)) await press(s.c, "Escape");
+            await closeMenu(s);
           } else {
             await showReferences(s.c, STEP_LIMIT_MS);
             await focusOn(s.c, `[...document.querySelectorAll('[role=treeitem]')].find((e) => (e.getAttribute('aria-label') ?? '').startsWith('${branch}, local branch'))`, `the row ${branch}`);

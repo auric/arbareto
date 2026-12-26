@@ -280,17 +280,19 @@
   - Status 2026-12-24: four access cases exist (527f46ee), Remove leftovers with the real Recycle Bin included. All four are green in the Windows Sandbox, app copy of 1d5cdbef. In a later run there, with changed test helpers, the leftovers case is red. Open: the cause, and a stable green run.
   - Status 2026-12-25: the submodule files are green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy.
   - Done 2026-12-25: the submodule file (3 pass) and the access file (4 pass) are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The leftovers case moved 30 files to the real Recycle Bin.
-- [ ] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
+- [x] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. 0.1.8 shipped 025 without the SC-004 and SC-005 measurements. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/submodule-manage-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
   - Status 2026-12-26: quiet PC, app copy `ca00c2d8…`: SC-004 is missed, 1,240 ms cold and 1,178.9 ms warm against 500 ms. This miss waits for the user's decision. SC-005 and the UI stall limit are met. The records are in plan.md "Budgets".
-- [ ] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
+  - Done 2026-12-26: accepted by the user on 2026-12-26: SC-004 takes 1,240 ms cold and 1,178.9 ms warm (500 ms), app copy `ca00c2d8…`. Repair planned after 0.1.9.
+- [x] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-25: the submodule files are green (7 pass) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, T041, and the control.
   - Status 2026-12-25: the packaged file is green on the app copy of 0795ae82. The first-focus control turned its case red. Open: T041, and the records in plan.md "Budgets".
   - Status 2026-12-26: the records are in plan.md "Budgets". The first-focus control is recorded above. This task waits only for T041.
+  - Done 2026-12-26: T041 is closed with the decision of the user on 2026-12-26. The records and the control are recorded above.
 
 ---
 

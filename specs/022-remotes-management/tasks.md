@@ -183,13 +183,14 @@ description: "Task list for the Remotes Management feature"
 
 ## Phase 8: Packaged Windows qualification (WP6)
 
-- [ ] T025 [WP6, scout, Local: package] Measure the SC-008 baseline on the packaged reference host before the code review. Record the budget confirmation or the proposed change in plan.md. SC-008.
+- [x] T025 [WP6, scout, Local: package] Measure the SC-008 baseline on the packaged reference host before the code review. Record the budget confirmation or the proposed change in plan.md. SC-008.
   - Open (2026-12-11): needs a packaged run.
   - Note (2026-12-11): T025 does not run before plan.md "Budgets" is fixed (Decision 2026-12-11). The base fixture of B8 is still open.
   - Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB (plan.md "Budgets"). The budgets are fixed. Open: T024 and a packaged run.
   - Note (2026-12-13): T025 also records B11 for the sidebar `listRemotes` read on fixture M.
   - Status (2026-12-20): no run. 0.1.8 shipped without the SC-008 baseline. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-26: the baseline is in plan.md "Budgets" (app copy `381ff44a26b4…`). B1, B2, B3 of B2, and B8 are missed, so the budgets are not confirmed. The limits wait for the user's decision.
+  - Done 2026-12-26: accepted by the user on 2026-12-26: the misses of T029. The limits stay. Repair planned after 0.1.9.
 - [x] T026 [WP6, scout, Local: package] Packaged UIA and CDP run in `tests/windows/remotes-packaged.test.ts`: keyboard-only flows, Cancel first focus for Remove and Prune, visible focus, forced colors, contrast, and comfortable density. Control mutation: focus the confirm button first. FR-026, SC-007.
   - Open (2026-12-11): needs a packaged run.
   - Evidence 2026-12-15 (commit 7055450a, app copy built from 4220ea08): the smoke file `tests/windows/remotes-packaged.test.ts` passes. Its control build ("Use as default push remote" sends `value: false`) fails at its own step. The named control of this task (focus the confirm button first) did not run. Update 2026-12-15: commit 7b208a7d (merged as dd25b103) fixes the old generation of a fast second action. Commit 341aa483 removes the wait from the suite. On an app copy built from 7b208a7d, the suite without the wait gives 1 of 1 pass. On a control copy with the five fixed files reverted, the suite fails with "The action did not start: STALE_REVIEW.". Not yet run on a build of the merged trunk. Open: the named control, forced colors, and contrast.
@@ -210,12 +211,13 @@ description: "Task list for the Remotes Management feature"
   - Status (2026-12-20): no run. Target: 0.1.9 (orchestrator default 2026-12-20).
   - Status 2026-12-24: the case is in `tests/windows/remotes-access-packaged.test.ts` (86de56b5). No case ran against an app yet. It needs PuTTY in the Windows Sandbox.
   - Done 2026-12-25: both PuTTY cases are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 2 pass, 0 fail. Pageant starts with the key file, Git runs `plink -batch`, and a missing plink starts no remote Git process.
-- [ ] T029 [WP6, scout, Local: package] Packaged perf run of SC-008 in `tests/windows/remotes-perf.test.ts`, warm and cold. Record Rename and Prune check times only. SC-008.
+- [x] T029 [WP6, scout, Local: package] Packaged perf run of SC-008 in `tests/windows/remotes-perf.test.ts`, warm and cold. Record Rename and Prune check times only. SC-008.
   - Open (2026-12-11): needs a packaged run.
   - Decision 2026-12-11 (main session): the run also measures input latency, UI stalls, CPU, and process-tree memory during each workload against plan.md "Budgets" B5 to B10. A cold run gets at most 2 times the warm budget (B3).
   - Status (2026-12-20): no run. 0.1.8 shipped without the SC-008 measurement. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/remotes-perf.test.ts` exists (86de56b5). No case ran against an app yet. Each counted run must meet its limit (SC-008). Open: the run on a quiet PC.
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B1 is missed: 226.1 ms against 200 ms. B2 is missed: up to 1,289.6 ms against 300 ms. B3 of the B2 actions is missed: above 600 ms. B8 is missed: 593.7 MiB against 500 MiB. Each miss waits for the user's decision. The other rows are met. The records are in plan.md "Budgets".
+  - Done 2026-12-26: accepted by the user on 2026-12-26. B1: 226.1 ms (200 ms). B2: 1,289.6, 1,220.5, and 1,221.3 ms (300 ms). B3 of these actions: above 600 ms. B8: 593.7 MiB (500 MiB). Repair planned after 0.1.9.
 - [x] T030 [WP6, scout, Local: package] Packaged IME evidence for the Name, URL, and New name inputs under the full editable-target rule of constitution VI. FR-026.
   - Open (2026-12-11): needs a packaged run.
   - Moved to 0.1.9 (user decision 2026-12-16): the whole task. Release waiver for 0.1.8 of the constitution VI IME evidence (user decision 2026-12-16); the evidence is owed in 0.1.9.

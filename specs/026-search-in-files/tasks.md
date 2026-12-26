@@ -256,11 +256,12 @@ Moved to 0.1.9 (user decision 2026-12-15): T024, T040. Note (2026-12-20): also T
   - Open 2026-12-11: needs the T005 budget decision. Update 2026-12-11 (late batch): T005 is done; research.md "Approvals", plan.md "Budgets", and spec.md SC-005 hold the approval. The gate check itself has not run.
   - Status (2026-12-20): the gate check did not run. Target: 0.1.9 (user decision 2026-12-20).
   - Done 2026-12-22: the gate check passes. research.md "Approvals" holds the T005 approval of B1 to B7. plan.md "Budgets" and spec.md SC-005 hold the fixed values. This check has no control.
-- [ ] T039 Write `tests/windows/file-search-perf.test.ts` with the T005 budgets B1 to B7: cold and warm, next to Git's own `git grep` time, CPU and memory by the 002 rule. Depends on T038.
+- [x] T039 Write `tests/windows/file-search-perf.test.ts` with the T005 budgets B1 to B7: cold and warm, next to Git's own `git grep` time, CPU and memory by the 002 rule. Depends on T038.
   - Open 2026-12-11: needs packaged runs and the T005 budgets. Update 2026-12-11 (late batch): T005 is done. Packaged runs and T038 still block.
   - Status (2026-12-20): no run. 0.1.8 shipped 026 without the B1 to B7 measurement (SC-005, FR-027). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/file-search-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B1 to B4, B6, and B7 are met. B5 is missed: 717.6 ms cold against 321.8 ms, and 531.8 ms warm against 317.8 ms. This miss waits for the user's decision. The records are in plan.md "Budgets".
+  - Done 2026-12-26: accepted by the user on 2026-12-26: B5 takes 717.6 ms cold (321.8 ms) and 531.8 ms warm (317.8 ms). Repair planned after 0.1.9.
 
 ---
 

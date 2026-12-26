@@ -242,6 +242,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-20: 016 shipped in 0.1.8, but `tests/windows/diff-options-perf.test.ts` does not exist. B1 to B7 are not verified in 0.1.8 (research.md R7). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/diff-options-perf.test.ts` has 4 cases for B1 to B6 (262164e5). No case ran against an app yet. B7 is a named skip, because no tool drives Git Extensions. Open: the run on a quiet PC, and B7 by hand. B2 uses 19,990 changed lines, because 20,000 lines reach the output limit.
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B2, B4, B5, and B6 are met. B1 is missed: at most 197.1 ms against 150 ms. B3 is missed: 772 ms cold and 743.4 ms warm against 300 ms. Each miss waits for the user's decision. Open: B7 by hand. The records are in research.md R7.
+  - Status 2026-12-26: accepted by the user on 2026-12-26. B1 at most 197.1 ms (150 ms). B3 772 ms cold and 743.4 ms warm (300 ms). Repair planned after 0.1.9. Open: B7 by hand.
 
 ---
 

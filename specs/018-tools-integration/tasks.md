@@ -292,7 +292,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-24: the cases are in `tests/windows/tools-packaged.test.ts` (22f79e0d). The font case is red in the Windows Sandbox, app copy of 1d5cdbef. The cause has no record here. Open: the cause, a green run, and the control.
   - Status 2026-12-25: the font case is green in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the control.
   - Done 2026-12-25: the font case is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251): 1 pass, 0 fail. The control applies the name on each Enter, and it turned the case red (2026-12-25).
-- [ ] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
+- [x] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
   - Open 2026-12-11: needs a packaged run.
   - Note 2026-12-11 (save size): add a packaged Save as… of a 2 to 8 MiB text. Compare the saved file bytes with the sent UTF-8 bytes, and measure the time from Save to the done text. Depends on the T020 request bound.
   - Note 2026-12-15 (smoke part, not the full task): `tests/windows/command-log-packaged.test.ts` opens the panel with F10 and View, finds the commit row with the service argv, and checks one Tab stop with roving focus, Ctrl+C, Escape, Clear, and Close. Run on the local scratch app copy: 1 pass, 0 fail. Control (Clear does not send `clearCommandLog`): 0 pass, 1 fail at the `readCommandLog` step after Clear. Open: the 1,000-record panel, the first paint budget, the status refresh, and Save as….
@@ -304,6 +304,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: the packaged cases exist (e916a7bf, 7036d684, 6e09b605, 42c1316b). They are green in the Windows Sandbox on app copy `ca00c2d8…`, but not for the paint budget. They cover the keys, the status refresh with 1,000 records, Save as…, and the profile folder. A saved text of 2,462,646 bytes took 727 ms. A control build that drops the first saved row turned both save cases red. The password check has no control of its own.
   - Status 2026-12-25: open: the first paint of 1,000 records within 100 ms on a quiet PC. The Windows Sandbox gave 535 ms cold and 602 ms in the slowest warm run. Its times do not count.
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`. The first paint of 1,000 records takes 365.4 ms cold and at most 318.7 ms warm. The budget is 100 ms. This miss waits for the user's decision. The status refresh meets its targets (p95 at most 32 ms, longest task 96 ms). The other cases are green in the Windows Sandbox on this copy (3 pass).
+  - Done 2026-12-26: accepted by the user on 2026-12-26. The first paint of 1,000 records takes 365.4 ms cold and at most 318.7 ms warm (100 ms). Repair planned after 0.1.9.
 - [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the T051 test is green in the Windows Sandbox on an app copy. This task waits for T050.
@@ -328,6 +329,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: open: every time on a quiet PC, T053, Windows Terminal, PowerShell 7, and the update check on a preview build. In the Windows Sandbox, the font change took 78 to 86 ms with no long task. Its times do not count.
   - Status 2026-12-26: poll read, append, and heap growth meet the budgets on a quiet PC (T016). Append p95 0.0056 ms, poll read at most 0.0609 ms, heap growth 659,506 bytes.
   - Status 2026-12-26: on a quiet PC, Git Bash starts within 20 ms (app copy `381ff44a26b4…`). On app copy `ca00c2d8…`, Open in Explorer took at most 387.1 ms against 1 s. The font change took at most 26.9 ms against 100 ms, with no long task. The first paint of the command log is missed (T055) and waits for the user's decision. Open: T053, Windows Terminal, and the update check on a preview build.
+  - Status 2026-12-26: accepted by the user on 2026-12-26: the first paint of the command log (T055). Repair planned after 0.1.9. Open: T053, Windows Terminal, and the update check on a preview build.
 
 ## Phase 11: WSL (`Local: WSL`)
 

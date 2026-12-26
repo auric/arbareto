@@ -203,13 +203,14 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Status 2026-12-24: the label color case exists (527f46ee). It is green in the Windows Sandbox, app copy of 1d5cdbef, with test corrections that are not merged. Open: the merge of these corrections, the other access cases, 150% and 225% text, and the control. The user must check the real contrast theme.
   - Status 2026-12-25: the bisect file and the access file are green (5 pass, 3 skip) in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, 150% and 225% text, the control, and the real contrast theme.
   - Done 2026-12-25: the bisect file (1 pass) and the access file (4 pass) are green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). The cases at 150% text, at 225% text, and in a real Windows contrast theme are green there too (1 pass each). The control without the bar name turned its case red (2026-12-25).
-- [ ] T071 Write `tests/windows/bisect-perf.test.ts` for SC-007 on fixture M. Record the medians. A miss stays a failure. Control mutation: add a 2 s delay to `readBisect` on the app copy; the run must fail SC-007.
+- [x] T071 Write `tests/windows/bisect-perf.test.ts` for SC-007 on fixture M. Record the medians. A miss stays a failure. Control mutation: add a 2 s delay to `readBisect` on the app copy; the run must fail SC-007.
   - Open (2026-12-11): needs a packaged run.
   - Added (analyze 2026-12-11), constitution VII: also record, per run, CPU seconds, process-tree private bytes, the cold time of each measure, and the input response while each run goes (plan.md "Budgets"). These records have no budget.
   - Decision 2026-12-11 (budgets, plan.md "Budgets"): the cold time of each SC-007 measure gets at most 2 times its warm median budget. The input response while each run goes uses the 001 SC-005 targets. CPU seconds and process-tree private bytes stay records with no budget, as in 010 D9. A cold or input-response miss stays a failure.
   - Status (2026-12-20): no run. 0.1.8 shipped bisect without the SC-007 measurement. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/bisect-perf.test.ts` exists (86de56b5). No case ran against an app yet. Open: the run on a quiet PC, and the control on an app copy.
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`. Mark to updated bar is missed: 2,100.0 ms against 1,000 ms, and cold 5,780.2 ms against 2,000 ms. `readBisect` is missed: 286.6 ms against 150 ms. Each miss waits for the user's decision. The control adds its 2 s to `readBisect`. The records are in plan.md "Budgets".
+  - Done 2026-12-26: accepted by the user on 2026-12-26. Mark to updated bar: 2,100.0 ms (1,000 ms), cold 5,780.2 ms (2,000 ms). `readBisect`: 286.6 ms (150 ms). Repair planned after 0.1.9. The control is recorded above.
 
 ## Phase 9: WP7 — WSL (Local: WSL)
 

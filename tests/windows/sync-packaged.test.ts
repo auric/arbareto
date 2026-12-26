@@ -304,6 +304,9 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
         else http.throttle(CHUNK_BYTES, CHUNK_MS);
         const since = s.replies.length;
         await invokeWhenEnabled(pid, OPS[op].button, ControlType.Button);
+        // 001 contract §7: trust.ts cannot name the program of the `!f() {...}` credential helper, so the review asks before `sync` starts.
+        await uia(pid, "Do you trust this repository?", undefined, () => {});
+        await uia(pid, "Trust", ControlType.Button, invoke);
         await uia(pid, OPS[op].running, ControlType.Button, () => {});
         // The Invoke can move focus to the toolbar, so the field takes focus again before the first probe (001 plan.md "Responsiveness metrics").
         await focusMessage(pid);

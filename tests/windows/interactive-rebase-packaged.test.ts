@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 023 T045, T046, and T047: the interactive rebase in the packaged app-folder copy (`ARBARETO_APP_DIR`). Spec FR-001, FR-012 to FR-014, FR-020, FR-035, FR-037, FR-040 to FR-043, FR-063, SC-009. `Local: package`.
+// Feature 023 T045, T046, and T047: the interactive rebase in the packaged app-folder copy (`ARBARETO_APP_DIR`). Spec FR-001, FR-012 to FR-014, FR-020, FR-035, FR-037, FR-040 to FR-044, FR-063, SC-009. `Local: package`.
 // commit-menu-packaged.test.ts holds the discard question, Continue after an Edit stop, the Stopped band, and Autosquash. This file does not repeat them.
 // The cases use CDP input and UI Automation patterns. They send no OS input and never move the pointer.
 // The texts come from src/frontend/rebase/texts.ts, app/NoticeBand.tsx, commit/CommitTray.tsx, and src-tauri/src/close.rs. Each Git fact comes from the repository.
@@ -53,6 +53,7 @@ const REASONS = `[...(document.querySelector('[data-slot=rebase-reasons]')?.chil
 const FACTS = `(document.querySelector('[data-slot=rebase-facts]')?.textContent ?? '')`;
 const BAND = `document.querySelector('[data-slot=notice-band] [data-slot=conflict-row]')`;
 const FOOTER = `document.querySelector('[data-slot=status-region] footer')`;
+const DIALOG = "[...document.querySelectorAll('[role=dialog]')].find((d) => !d.hasAttribute('data-closed') && !d.hasAttribute('data-ending-style'))";
 const COMPOSER = `document.querySelector('[data-section=composer]')`;
 const startButton = buttonIn("document", START);
 const field = (label: string) => `([...document.querySelectorAll('textarea')].find((e) => e.labels[0]?.textContent === ${js(label)}) ?? null)`;
@@ -113,6 +114,17 @@ describe.skipIf(process.platform !== "win32")("023 T045 to T047 packaged interac
   const own = (count: number) => Array.from({ length: count }, (_, i) => ({ [`own${i}.txt`]: `${i}\n` }));
   const preCommit = (w: World, script: string) => writeFileSync(join(w.repo, ".git", "hooks", "pre-commit"), `#!/bin/sh\n${script}\n`);
   const messages = (w: World) => g(w.repo, ["log", "--reverse", "--format=%s", `${w.base}..refs/heads/main`]).split("\n");
+
+  // The Skip case: B moves before A and conflicts. After Skip of B, A and C apply.
+  const SKIP_FILES: Record<string, string>[] = [{ "f.txt": "A\n" }, { "f.txt": "B\n" }, { "own.txt": "C\n" }];
+  const SKIP_RESULT = { messages: ["A", "C"], file: "A", files: ["f.txt", "own.txt"], head: "refs/heads/main", status: "" };
+  const skipped = (w: World) => ({
+    messages: messages(w),
+    file: g(w.repo, ["show", "refs/heads/main:f.txt"]),
+    files: g(w.repo, ["ls-tree", "--name-only", "refs/heads/main"]).split("\n"),
+    head: g(w.repo, ["symbolic-ref", "HEAD"]),
+    status: g(w.repo, ["status", "--porcelain", "--untracked-files=no"]),
+  });
 
   const todoIs = (s: Session, rows: [string, string][]) => until<[string, string][]>(s.c, "the todo rows", todoRows, (v) => js(v) === js(rows));
   const picks = (w: World) => w.oids.map((oid): [string, string] => [oid, "pick"]);
@@ -274,13 +286,41 @@ describe.skipIf(process.platform !== "win32")("023 T045 to T047 packaged interac
         // quickstart.md step 8 (T050).
         await toButton(s.c, buttonIn(BAND, "Abort rebase…"), "Abort rebase…");
         await press(s.c, "Enter");
-        const dialog = "[...document.querySelectorAll('[role=dialog]')].find((d) => !d.hasAttribute('data-closed') && !d.hasAttribute('data-ending-style'))";
-        await holds(s.c, "the abort question with Cancel focused", `document.activeElement === ${buttonIn(dialog, "Cancel")}`);
+        await holds(s.c, "the abort question with Cancel focused", `document.activeElement === ${buttonIn(DIALOG, "Cancel")}`);
         expect({ rebasing: w.rebasing(), tip: w.tip() }).toEqual({ rebasing: true, tip: b });
-        await toButton(s.c, buttonIn(dialog, "Abort rebase"), "Abort rebase");
+        await toButton(s.c, buttonIn(DIALOG, "Abort rebase"), "Abort rebase");
         await press(s.c, "Enter");
         await waitFile("the abort", () => !w.rebasing());
         expect({ tip: w.tip(), head: g(w.repo, ["symbolic-ref", "HEAD"]).trim(), status: g(w.repo, ["status", "--porcelain", "--untracked-files=no"]) }).toEqual({ tip: b, head: "refs/heads/main", status: "" });
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(5),
+  );
+
+  test.skipIf(reason !== null)(
+    "FR-044: Skip at a Conflict stop asks with Cancel focused, leaves the stopped commit out, and applies the rest of the commits",
+    async () => {
+      const w = build("skip", SKIP_FILES);
+      const [a, b, c] = w.oids as [string, string, string];
+      const s = await open("f023-skip", w);
+      try {
+        await press(s.c, "ArrowDown", MOD.Alt);
+        await todoIs(s, [[b, "pick"], [a, "pick"], [c, "pick"]]);
+        await press(s.c, "Enter", MOD.Ctrl);
+        await bandShows(s, "A rebase is in progress, with 1 conflicted file. Step 1 of 3.");
+        await toButton(s.c, buttonIn(BAND, "Skip…"), "Skip…");
+        await press(s.c, "Enter");
+        await holds(s.c, "the skip question with Cancel focused", `document.activeElement === ${buttonIn(DIALOG, "Cancel")}`);
+        expect(await s.c.evaluate<string>(`${DIALOG}.textContent`)).toContain(`Skip leaves commit ${short(b)} out of the rebased branch.`);
+        expect({ rebasing: w.rebasing(), tip: w.tip() }).toEqual({ rebasing: true, tip: c });
+        await toButton(s.c, buttonIn(DIALOG, "Skip commit"), "Skip commit");
+        await press(s.c, "Enter");
+        await waitFile("the end of the rebase", () => w.tip() !== c && !w.rebasing());
+        await holds(s.c, "the outcome", outcomeShown(DONE(c, w.tip())));
+        await holds(s.c, "the end of the band", `${BAND} === null`);
+        expect(skipped(w)).toEqual(SKIP_RESULT);
       } finally {
         await end(s);
       }
@@ -413,6 +453,12 @@ describe.skipIf(process.platform !== "win32")("023 T045 to T047 packaged interac
         return { rebasing: w.rebasing(), unmerged: g(w.repo, ["diff", "--name-only", "--diff-filter=U"]) };
       };
       expect(swap(build("proof-conflict", [{ "f.txt": "A\n" }, { "f.txt": "B\n" }]))).toEqual({ rebasing: true, unmerged: "f.txt" });
+      // `swap` reverses the list: B, A, C.
+      const skip = build("proof-skip", SKIP_FILES);
+      const [a, b, c] = skip.oids as [string, string, string];
+      expect(swap({ ...skip, oids: [c, a, b] })).toEqual({ rebasing: true, unmerged: "f.txt" });
+      g(skip.repo, ["rebase", "--skip"]);
+      expect({ rebasing: skip.rebasing(), ...skipped(skip) }).toEqual({ rebasing: false, ...SKIP_RESULT });
       expect(swap(build("proof-own", own(2)))).toEqual({ rebasing: false, unmerged: "" });
       // The T046 band text names the old ID of the moved Edit commit.
       const moved = build("proof-edit", own(2));

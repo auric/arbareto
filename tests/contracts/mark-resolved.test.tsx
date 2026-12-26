@@ -10,7 +10,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { contractChecked, fixtureId } from "./bridge-contract";
-import { answer, button, buttons, click, createWorld, mountWorkbench, press, settle, succeeded, text, unmountAll } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, mountWorkbench, NO_POLL, press, settle, succeeded, text, unmountAll } from "./sync-fake";
 
 // tasks.md T069 (feature 003). Spec FR-052, FR-053. Plan D7, D12. Data-model §9. Contract Δ3 `applyFile` direction `resolve`.
 
@@ -203,5 +203,115 @@ describe("Mark resolved in the workbench (FR-053)", () => {
     await press(option(b), " ");
     expect(d.count("applyFile")).toBe(1);
     expect(shown()).toHaveLength(1);
+  });
+
+  // plan.md "Keyboard and focus", Stage key row, amendment 2026-12-26: the 1 s change poll can show the result before the answer of the action.
+  const LISTS = { conflicted: ["Conflicted", "staged"], unstaged: ["Changes", "staged"], staged: ["Staged", "unstaged"] } as const;
+  const { hasFocus } = document;
+  afterEach(() => void (document.hasFocus = hasFocus));
+
+  /** Space runs on a.txt of four files, and its answer is pending. */
+  async function acting(kind: keyof typeof LISTS) {
+    const [label, after] = LISTS[kind];
+    const world = createWorld({ operationState: kind === "conflicted" ? "merging" : "normal", entries: ["a", "b", "c", "d"].map((n) => entry(kind, `${n}.txt`)) });
+    const paths = new Map<string, string>();
+    world.answers.readComparison = (args) => {
+      const payload = args[1] as { snapshotId: string; entryId: string };
+      const shown = world.entries.find((e) => e.entryId === payload.entryId);
+      const value = comparison(shown?.category === "conflicted" ? "resolve" : shown?.category === "staged" ? "unstage" : "stage", payload.entryId, payload.snapshotId);
+      paths.set(value.comparisonId, shown?.path ?? "");
+      return succeeded({ ...value, scope: shown?.category === "staged" ? "head-to-index" : "index-to-worktree" });
+    };
+    world.answers.applyFile = undefined;
+    let tick = () => {};
+    document.hasFocus = () => true;
+    const d = await mountWorkbench(workbench, world, undefined, { clock: { ...NO_POLL, setInterval: (run: () => void) => ((tick = run), 0) } as never });
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    const row = (name: string) => [...document.querySelectorAll<HTMLElement>(`[role="tree"][aria-label="${label}"] [role="treeitem"]`)].find((e) => e.getAttribute("aria-label")?.startsWith(name)) ?? null;
+    await click(row("a.txt")!);
+    await act(async () => row("a.txt")!.focus());
+    await settle();
+    await press(row("a.txt")!, " ");
+    /** The index holds the result: each later read gives it, with new entry IDs. */
+    const publish = () => void (world.entries = world.entries.map((e) => entry(e.path === "a.txt" ? after : e.category, e.path)));
+    return {
+      row,
+      publish,
+      poll: async () => {
+        publish();
+        await act(async () => tick());
+        await settle();
+        expect(row("a.txt")).toBeNull();
+        expect(d.pending("applyFile")).toBeDefined();
+      },
+      key: (key: string) => press(document.activeElement!, key),
+      end: async (response: unknown = succeeded({})) => {
+        await answer(d.pending("applyFile"), response as never);
+        await settle();
+      },
+      acted: () => d.calls.filter((c) => c.operation === "applyFile").map((c) => paths.get((c.args[1] as { comparisonId: string }).comparisonId)),
+    };
+  }
+
+  for (const kind of ["conflicted", "unstaged", "staged"] as const)
+    test(`${LISTS[kind][0]}: a Space on the next row waits when a poll shows the result before the answer`, async () => {
+      const t = await acting(kind);
+      await t.poll();
+      expect(document.activeElement).toBe(t.row("b.txt"));
+      await t.key(" ");
+      expect(t.acted()).toEqual(["a.txt"]);
+      await t.end();
+      expect(t.acted()).toEqual(["a.txt", "b.txt"]);
+    });
+
+  test("the row that the user reached before the answer keeps the focus, with and without a poll, and Space acts on it", async () => {
+    for (const polled of [true, false]) {
+      const t = await acting("conflicted");
+      if (polled) await t.poll();
+      else await t.key("ArrowDown");
+      await t.key("ArrowDown");
+      if (!polled) t.publish();
+      await t.end();
+      expect(document.activeElement).toBe(t.row("c.txt"));
+      expect(t.row("c.txt")!.getAttribute("aria-selected")).toBe("true");
+      await t.key(" ");
+      expect(t.acted()).toEqual(["a.txt", "c.txt"]);
+      await unmountAll();
+    }
+  });
+
+  test("a new comparison before the answer does not start the waiting Space, and the answer starts it once", async () => {
+    const t = await acting("conflicted");
+    await t.poll();
+    await t.key("ArrowDown");
+    await t.key(" ");
+    await t.poll();
+    expect(t.acted()).toEqual(["a.txt"]);
+    await t.end();
+    expect(t.acted()).toEqual(["a.txt", "c.txt"]);
+  });
+
+  test("a move after the waiting Space cancels it, and the focus stays on the new row", async () => {
+    const t = await acting("conflicted");
+    await t.poll();
+    await t.key(" ");
+    await t.key("ArrowDown");
+    await t.end();
+    expect(t.acted()).toEqual(["a.txt"]);
+    expect(document.activeElement).toBe(t.row("c.txt"));
+  });
+
+  test("a failed answer and a lost focus drop the waiting Space, and a later selection of the row starts nothing", async () => {
+    for (const failed of [true, false]) {
+      const t = await acting("conflicted");
+      await t.poll();
+      await t.key(" ");
+      if (!failed) await act(async () => (document.activeElement as HTMLElement).blur());
+      await t.end(failed ? { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "completed-with-effects", code: "GIT_FAILED", repositoryGeneration: 1, result: {} } : undefined);
+      await press(t.row("b.txt")!, "Enter");
+      await settle();
+      expect(t.acted()).toEqual(["a.txt"]);
+      await unmountAll();
+    }
   });
 });

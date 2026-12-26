@@ -242,6 +242,8 @@ export function ChangesPane(props: ChangesPaneProps) {
   // The `markKey` of a pending Space. A reconcile read gives each entry a new `entryId`, and the selection follows the category and path (requests.ts `commit`).
   const pending = useRef<string | null>(null);
   const running = useRef(false);
+  // The `markKey` of the entry of the running single file action.
+  const acting = useRef<string | null>(null);
   // True from the end of an own file action until a render gives `fileActionRunning` false. Until then, the busy flag is that action's stale flag.
   // The Workbench holds one operation at a time, so the busy flag of a render before that end belongs to this action (Workbench.tsx `blocked`).
   const ended = useRef(false);
@@ -319,18 +321,26 @@ export function ChangesPane(props: ChangesPaneProps) {
   async function run(entry: ChangeEntry, comparisonId: string) {
     const list = fileRows(rows[listOf(entry.category)]);
     running.current = true;
+    acting.current = markKey(entry);
     ended.current = false;
     let result: FileActionResult;
     try {
       result = await live.current.onFileAction({ direction: directionOf(entry.category), comparisonId, entryId: entry.entryId });
     } finally {
       running.current = false;
+      acting.current = null;
     }
     // A refused action started no operation, so a busy flag then belongs to another action.
     ended.current = result.state !== "refused" && live.current.fileActionRunning === true;
     if (!mounted.current) return;
     if (reasonShown.current === BUSY_REASON) reason(null);
-    if (result.state === "succeeded") moveFrom(listOf(entry.category), list, entry.pathBytes, true);
+    // A read or the user can move the focus to another file before the answer. The focus then stays, so the next key acts on the row that the user sees.
+    const here = focused.current;
+    const moved = result.state === "succeeded" && here !== null && markKey(here) !== markKey(entry);
+    // A hidden pane loses its focus without an `onFocus` or a blur target, so the waiting Space needs this check.
+    if (!moved || !root.current?.contains(document.activeElement)) pending.current = null;
+    if (moved) live.current.onSelect(here.entryId);
+    else if (result.state === "succeeded") moveFrom(listOf(entry.category), list, entry.pathBytes, true);
     else if (result.state === "refused") {
       reason(result.text, result.quiet === true);
       if (!live.current.operationRunning) status(result.text);
@@ -341,6 +351,8 @@ export function ChangesPane(props: ChangesPaneProps) {
   function actOnEntry(entry: ChangeEntry) {
     const p = live.current;
     if (isExtra(entry)) return reason(STAGE_UNCHANGED);
+    // A read can show the result of the running action before its answer. The focus is then on another row, and its Space waits for the answer.
+    if (acting.current !== null && !byKey.has(acting.current)) return void (pending.current = markKey(entry));
     if ((p.fileActionRunning && !ended.current) || running.current) return reason(BUSY_REASON);
     if (p.selection?.entryId !== entry.entryId) {
       pending.current = markKey(entry);
@@ -358,7 +370,7 @@ export function ChangesPane(props: ChangesPaneProps) {
     const entry = p.entries.find((e) => e.entryId === p.selection?.entryId);
     const comparisonId = p.selection?.comparisonId ?? null;
     if (pending.current === null || entry === undefined || markKey(entry) !== pending.current || comparisonId === null) return;
-    if (p.fileActionRunning && ended.current) return;
+    if (running.current || (p.fileActionRunning && ended.current)) return;
     pending.current = null;
     void run(entry, comparisonId);
   }

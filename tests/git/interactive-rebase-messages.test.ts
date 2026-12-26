@@ -10,8 +10,8 @@ import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
 import { groupMessage, groupsOf } from "../../src/contracts/rebase-todo";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { git, gitText, putHook, withService } from "./hunk-harness";
-import { commitsAfter, ownRebase, startRebase, twin, type Row } from "./rebase-oracle";
+import { git, gitText, putHook, readOk, withService } from "./hunk-harness";
+import { commitsAfter, ownRebase, reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
 import { caseTest } from "./service-harness";
 
 printOrigin("../../src/contracts/rebase-todo.ts", import.meta.dir);
@@ -98,6 +98,108 @@ describe("interactive-rebase message groups and hooks", () => {
       expect(log(t.app)).toContain("commit-msg\nB prepared\n");
       // sequencer.c sets VERIFY_MSG only for a Reword, so Git runs no commit-msg hook for the Squash group commit.
       expect(log(t.app)).not.toContain("commit-msg\nA and C\n");
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+describe("interactive-rebase messages with another encoding (T066, T067)", () => {
+  const TEXTS = ["Grüße A\n\nKörper\n", "Привет\n\nтекст\n", "Über C\n", "Größe D\n"];
+  const FILES = TEXTS.map((message, i) => ({ file: `f${i}.txt`, text: `${i}\n`, message }));
+  const REFUSED = { state: "failed", code: "COMMIT_ENCODING_UNSUPPORTED", result: undefined };
+  const seen = (r: { state: string; code?: string; result?: unknown }) => ({ state: r.state, code: r.code, result: r.result });
+  const pick = (oid: string): Row => ({ oid, action: "pick" });
+  // The object bytes of each commit after the base, oldest first. `latin1` keeps one unit per byte.
+  const objects = (repo: string, base: string) =>
+    gitText(repo, ["rev-list", "--reverse", "--topo-order", `${base}..HEAD`]).trim().split("\n").map((oid) => {
+      const raw = git(repo, ["cat-file", "commit", oid]);
+      const end = raw.indexOf("\n\n");
+      return { encoding: /^encoding (.*)$/m.exec(raw.subarray(0, end).toString("latin1"))?.[1] ?? null, message: raw.subarray(end + 2).toString("latin1") };
+    });
+  const utf8 = (text: string) => ({ encoding: null, message: Buffer.from(text).toString("latin1") });
+
+  caseTest(TASK, "i18n.logOutputEncoding: an unchanged Reword and an unchanged Squash message keep their exact bytes", SHELL, () =>
+    withService({ name: "f023-log-encoding" }, async (service) => {
+      const t = twin("log-encoding", FILES);
+      const [a, b, c, d] = t.ids as [string, string, string, string];
+      git(t.app, ["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
+      const { repositoryId } = await service.register(t.app);
+      const range = await service.request<{ commits: { oid: string; message: string }[] }>("readRebaseRange", { base: t.base }, { repositoryId, repositoryGeneration: (await readOk(service, repositoryId)).generation });
+      const texts = new Map(range.result!.commits.map((commit) => [commit.oid, commit.message]));
+      const rows: Row[] = [pick(b), { oid: a, action: "reword" }, pick(c), { oid: d, action: "squash" }];
+      const group = groupMessage(rows, groupsOf(rows)[2]!, (oid) => texts.get(oid)!);
+      const started = await startRebase(service, t.app, t.base, rows, [{ oid: a, text: texts.get(a)! }, { oid: d, text: group }]);
+      expect((started.run?.result as { outcome?: string }).outcome).toBe("done");
+      expect(objects(t.app, t.base)).toEqual([utf8(TEXTS[1]!), utf8(TEXTS[0]!), utf8("Über C\n\nGröße D\n")]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "i18n.commitEncoding refuses each action with a message of Arbareto, and the others equal Git's own run", SHELL, () =>
+    withService({ name: "f023-commit-encoding" }, async (service) => {
+      const t = twin("commit-encoding", [...FILES, { file: "f4.txt", text: "4\n", message: "e\n" }]);
+      const [a, b, c, d, e] = t.ids as [string, string, string, string, string];
+      const rest = [pick(c), pick(d), pick(e)];
+      for (const repo of [t.app, t.own]) git(repo, ["config", "i18n.commitEncoding", "ISO-8859-1"]);
+      const refused = async (rows: Row[], messages: { oid: string; text: string }[], rebaseMerges = false) => seen((await reviewRebase(service, t.app, t.base, rows, messages, { rebaseMerges })).review);
+      const typed = (oid: string) => [{ oid, text: "typed\n" }];
+      expect(await refused([{ oid: a, action: "reword" }, pick(b), ...rest], typed(a))).toEqual(REFUSED);
+      expect(await refused([{ oid: a, action: "reword" }, pick(b), ...rest], typed(a), true)).toEqual(REFUSED);
+      expect(await refused([pick(a), { oid: b, action: "squash" }, ...rest], typed(b))).toEqual(REFUSED);
+      const rows: Row[] = [pick(b), pick(c), { oid: d, action: "fixup-c" }, pick(a), { oid: e, action: "fixup" }];
+      expect((await startRebase(service, t.app, t.base, rows)).run?.state).toBe("succeeded");
+      ownRebase(t.own, t.base, rows);
+      expect(objects(t.app, t.base)).toEqual(objects(t.own, t.base));
+      // ISO-8859-1 holds no Cyrillic, so Git itself keeps the UTF-8 bytes of that Pick under the new label (pretty.c `repo_logmsg_reencode`).
+      expect(objects(t.app, t.base)).toEqual([utf8(TEXTS[1]!).message, TEXTS[3]!, TEXTS[0]!].map((message) => ({ encoding: "ISO-8859-1", message })));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a message that is not UTF-8 refuses Reword and Squash of its row, and the other rows keep each action", SHELL, () =>
+    withService({ name: "f023-invalid-message" }, async (service) => {
+      const t = twin("invalid-message", FILES.slice(0, 2));
+      const [a, b] = t.ids as [string, string];
+      // `git commit` turns invalid bytes into UTF-8 (commit.c `ensure_utf8`), so the object comes from `hash-object`.
+      const headers = `tree ${gitText(t.app, ["rev-parse", "HEAD^{tree}"]).trim()}\nparent ${b}\nauthor N <a@example.invalid> 1700000000 +0000\ncommitter N <a@example.invalid> 1700000000 +0000\n\n`;
+      const [bad] = [t.app, t.own].map((repo) => {
+        const oid = gitText(repo, ["hash-object", "-t", "commit", "-w", "--stdin"], { input: Buffer.from(`${headers}Größe\n`, "latin1") }).trim();
+        git(repo, ["update-ref", "refs/heads/main", oid, b]);
+        return oid;
+      }) as [string, string];
+      const review = async (rows: Row[], messages: { oid: string; text: string }[]) => seen((await reviewRebase(service, t.app, t.base, rows, messages)).review);
+      expect(await review([pick(a), pick(b), { oid: bad, action: "reword" }], [{ oid: bad, text: "typed\n" }])).toEqual(REFUSED);
+      expect(await review([pick(a), pick(b), { oid: bad, action: "squash" }], [{ oid: bad, text: "typed\n" }])).toEqual(REFUSED);
+      expect((await review([{ oid: a, action: "reword" }, pick(b), pick(bad)], [{ oid: a, text: "typed\n" }])).state).toBe("succeeded");
+      expect((await review([pick(a), pick(b), { oid: bad, action: "drop" }], [])).state).toBe("succeeded");
+      const rows = [pick(b), pick(a), pick(bad)];
+      expect((await startRebase(service, t.app, t.base, rows)).run?.state).toBe("succeeded");
+      ownRebase(t.own, t.base, rows);
+      expect(objects(t.app, t.base)).toEqual(objects(t.own, t.base));
+      // Git itself turns the invalid bytes of a Pick into UTF-8 (commit.c `ensure_utf8`).
+      expect(objects(t.app, t.base).at(-1)).toEqual(utf8("Größe\n"));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "i18n.commitEncoding that changes after the review refuses the run before any rebase process, and a run without a message goes on", SHELL, () =>
+    withService({ name: "f023-late-encoding" }, async (service) => {
+      const t = twin("late-encoding", FILES);
+      const [a, b, c, d] = t.ids as [string, string, string, string];
+      const run = async (rows: Row[], messages: { oid: string; text: string }[]) => {
+        git(t.app, ["config", "i18n.commitEncoding", "UTF-8"]);
+        const { repositoryId, review } = await reviewRebase(service, t.app, t.base, rows, messages);
+        expect(review.state).toBe("succeeded");
+        git(t.app, ["config", "i18n.commitEncoding", "ISO-8859-1"]);
+        const from = service.runner.calls.length;
+        const response = await service.response(sendRun(service, repositoryId, review));
+        return { response, rebased: service.runner.calls.slice(from).some((call) => call.arguments.includes("rebase")) };
+      };
+      const stopped = await run([{ oid: a, action: "reword" }, pick(b), pick(c), pick(d)], [{ oid: a, text: "Grüße\n" }]);
+      expect({ ...seen(stopped.response), rebased: stopped.rebased }).toEqual({ ...REFUSED, rebased: false });
+      expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).toBe(d);
+      const kept = await run([pick(b), pick(a), pick(c), pick(d)], []);
+      expect({ state: kept.response.state, rebased: kept.rebased }).toEqual({ state: "succeeded", rebased: true });
     }),
     TIMEOUT_MS,
   );

@@ -5,6 +5,7 @@ import type { RANGE_REFUSALS, RebaseRange, RebaseRowAction, WorkspaceSnapshot } 
 import { BLANK } from "../../contracts/rebase-todo";
 import { blockingText } from "../app/NoticeBand";
 import type { BridgeResponse } from "../bridge";
+import { ENCODING_UNSUPPORTED, refusalText } from "../commit/texts";
 import { NOT_STARTED, staleText, TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { shortId } from "../status/OperationStatus";
@@ -52,6 +53,8 @@ export const TEXTS = {
   messageHintMerges: "Set Reword to change a message.",
   messageSource: (oid: string, title: string) => `Git uses the message of ${shortId(oid)} ${title}.`,
   messageCut: "Arbareto cannot edit this message. It is above 64 KiB or holds a NUL character. Reword is not available, and no group with a Squash can hold this commit.",
+  // The Commit view text.
+  messageEncoding: ENCODING_UNSUPPORTED,
   // Options.
   autosquash: "Autosquash",
   autosquashNote: "Move fixup!, squash!, and amend! commits after their targets.",
@@ -116,10 +119,13 @@ export const RANGE_REFUSAL_TEXTS: Record<(typeof RANGE_REFUSALS)[number] | "OPER
   OPERATION_IN_PROGRESS: INTEGRATE.operationInProgress,
 };
 
+/** A review or a run that `i18n.commitEncoding` or the bytes of a message refuse, in the Commit view words. Null: another answer. */
+export const encodingText = (response: BridgeResponse): string | null => (response.code === "COMMIT_ENCODING_UNSUPPORTED" ? refusalText("Rebase", response) : null);
+
 /** Data-model §6: the text of a refused start review. The editor blocks most of these reasons before the review. */
 export function reviewRefusalText(response: BridgeResponse, payload: StartPayload): string {
-  const stale = staleText(response);
-  if (stale !== null) return stale;
+  const text = staleText(response) ?? encodingText(response);
+  if (text !== null) return text;
   if (needsTrust(response)) return INTEGRATE.trust;
   if (response.code === "OPERATION_IN_PROGRESS") return RANGE_REFUSAL_TEXTS.OPERATION_IN_PROGRESS;
   const reason = isObject(response.result) && typeof response.result.reason === "string" ? response.result.reason : null;

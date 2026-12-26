@@ -362,6 +362,44 @@ test("a cut message takes no Reword and no Squash group, and the row and the men
   expect(document.getElementById(reword.getAttribute("aria-describedby")!)!.textContent).toBe(reason);
 });
 
+test("a message that is not exact in UTF-8 takes no Reword and no Squash group, and keeps the other actions (T067)", async () => {
+  await mount(range({ commits: [commit(1), commit(2, { encodingUnsupported: true }), commit(3)] }, 3));
+  const reason = "Arbareto supports only commit messages in UTF-8.";
+  await press(list(), "ArrowDown");
+  expect(slotText("rebase-message")).toBe(reason);
+  for (const key of ["r", "s"]) {
+    await press(list(), key);
+    expect(option(2).dataset.action).toBe("pick");
+    expect(live()).toBe(reason);
+  }
+  for (const [key, action] of [["e", "edit"], ["f", "fixup"], ["c", "fixup-c"], ["d", "drop"], ["p", "pick"]] as const) {
+    await press(list(), key);
+    expect(option(2).dataset.action).toBe(action);
+  }
+});
+
+test("with each message marked, a group without a Squash still names the commit that gives the message (FR-014, T067)", async () => {
+  await mount(range({ commits: [1, 2, 3].map((n) => commit(n, { encodingUnsupported: true })) }, 3));
+  expect(slotText("rebase-message")).toBe("Arbareto supports only commit messages in UTF-8.");
+  await press(list(), "ArrowDown");
+  await press(list(), "f");
+  expect(slotText("rebase-message")).toBe(`Git uses the message of ${short(1)} Title 1.`);
+  await press(list(), "c");
+  expect(slotText("rebase-message")).toBe(`Git uses the message of ${short(2)} Title 2.`);
+});
+
+test("an autosquash order with a Squash of such a message keeps Start unavailable until the row changes (T067)", async () => {
+  const commits = [1, 2, 3].map((n) => commit(n, { encodingUnsupported: true }));
+  const autosquashOrder = order([1, "pick"], [3, "squash"], [2, "pick"]);
+  await mount(range({ commits, autoSquash: { value: true, scope: "local", file: "file:.git/config" }, autosquashOrder }, 3));
+  expect(option(3).dataset.action).toBe("squash");
+  expect(reasons()).toEqual(["Arbareto supports only commit messages in UTF-8."]);
+  await press(list(), "ArrowDown");
+  await press(list(), "f");
+  expect(option(3).dataset.action).toBe("fixup");
+  expect(reasons()).toEqual([]);
+});
+
 // The Commit view rule (commit-tray.test.tsx): neither the key event flag nor an open composition starts anything.
 test("Ctrl+Enter in the field starts the rebase, but not during a composition", async () => {
   const m = await mount();

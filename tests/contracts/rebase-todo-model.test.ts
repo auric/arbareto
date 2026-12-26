@@ -102,6 +102,13 @@ describe("review rules (data-model §6)", () => {
     const cut = range({ commits: [commit(A), commit(B, { messageCut: true }), commit(C)] });
     expect(reviewRule(cut, input(rows([A, "pick"], [B, "squash"], [C, "pick"]), [{ oid: B, text: "x" }]))).toBe("message-cut");
     expect(reviewRule(cut, input(rows([A, "pick"], [B, "fixup"], [C, "drop"])))).toBeNull();
+    // T067: only a message that Arbareto writes needs exact UTF-8.
+    const other = range({ commits: [commit(A), commit(B, { encodingUnsupported: true }), commit(C)] });
+    expect(reviewRule(other, input(rows([A, "pick"], [B, "reword"], [C, "pick"]), [{ oid: B, text: "x" }]))).toBe("COMMIT_ENCODING_UNSUPPORTED");
+    expect(reviewRule(other, input(rows([A, "pick"], [B, "squash"], [C, "pick"]), [{ oid: B, text: "x" }]))).toBe("COMMIT_ENCODING_UNSUPPORTED");
+    expect(reviewRule(other, input(rows([A, "pick"], [B, "reword"], [C, "pick"]), [{ oid: B, text: "x" }], { rebaseMerges: true }))).toBe("COMMIT_ENCODING_UNSUPPORTED");
+    expect(reviewRule(other, input(rows([A, "reword"], [B, "pick"], [C, "pick"]), [{ oid: A, text: "x" }]))).toBeNull();
+    for (const action of ["edit", "fixup", "fixup-c", "drop"] as const) expect(reviewRule(other, input(rows([A, "pick"], [B, action], [C, "pick"])))).toBeNull();
   });
 
   test("merges-present and merges-rules", () => {

@@ -13,7 +13,7 @@ import { leftRepository, needsTrust, reviewHere, WORKBENCH_TRUST, type AskTrust 
 import { DiscardDialog } from "./DiscardDialog";
 import { listChanged, type EditorState } from "./editor-state";
 import { RebaseEditor, type RangeState, type StartPayload } from "./RebaseEditor";
-import { endText, RANGE_REFUSAL_TEXTS, reviewRefusalText, TEXTS } from "./texts";
+import { encodingText, endText, RANGE_REFUSAL_TEXTS, reviewRefusalText, TEXTS } from "./texts";
 
 // Feature 023 spec FR-001, FR-022 to FR-024, FR-037, FR-047, plan.md D4, D8, D12. Data-model §6.
 
@@ -153,7 +153,7 @@ export function useRebase({ bridge, target, worktreeKey, snapshotId, generation,
       (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
         const ended = op.response;
-        const outcome = ended === null ? null : ended.code === "APPROVAL_EXPIRED" ? EXPIRED(TEXTS.start) : isStale(ended) ? TEXTS.stale : endText(ended.result, name);
+        const outcome = ended === null ? null : ended.code === "APPROVAL_EXPIRED" ? EXPIRED(TEXTS.start) : isStale(ended) ? TEXTS.stale : (encodingText(ended) ?? endText(ended.result, name));
         const opens = isObject(ended?.result) && ended.result.outcome === "not-started" && typeof ended.result.outputTail === "string";
         onOperation({ ...op, texts, ...(outcome === null ? {} : { outcome }), ...(opens ? { opens } : {}) });
       },
@@ -168,7 +168,7 @@ export function useRebase({ bridge, target, worktreeKey, snapshotId, generation,
       if (shown.current === id) close();
       return;
     }
-    end(response.code === "APPROVAL_EXPIRED" ? EXPIRED(TEXTS.start) : (endText(response.result, name) ?? failed(response)));
+    end(response.code === "APPROVAL_EXPIRED" ? EXPIRED(TEXTS.start) : (encodingText(response) ?? endText(response.result, name) ?? failed(response)));
   }
 
   return {

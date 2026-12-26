@@ -73,6 +73,10 @@
               },
               "invalidUtf8": {
                 "type": "boolean"
+              },
+              "encodingUnsupported": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [

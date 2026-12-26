@@ -1079,6 +1079,9 @@ describe("a stopped cherry-pick of several commits (feature 017 FR-060 to FR-062
     ["abort", "OUTPUT_LIMIT", {}, "Abort is unavailable: Git lists more than Arbareto reads for its check. Finish the operation in a terminal."],
     ["skip", "UNSUPPORTED_REPOSITORY", {}, "Skip is unavailable: Arbareto cannot check the files of this repository. Finish the operation in a terminal."],
     ["continue", "CONFLICTED", { unmerged: 2 }, "Resolve the 2 conflicted files first."],
+    // Feature 023 T067.
+    ["continue", "COMMIT_ENCODING_UNSUPPORTED", {}, "Continue did not start. Arbareto supports only commit messages in UTF-8."],
+    ["skip", "COMMIT_ENCODING_UNSUPPORTED", {}, "Skip did not start. Arbareto supports only commit messages in UTF-8."],
     ["continue", "SYNC_UNAVAILABLE", { reason: "nothing-to-commit" }, "Continue is unavailable: there is no change to commit."],
     ["skip", "SYNC_UNAVAILABLE", { reason: "no-skip-commit" }, "Skip is unavailable: Git names no commit at this stop."],
     ["skip", "SYNC_UNAVAILABLE", { reason: "no-operation" }, CHANGED],

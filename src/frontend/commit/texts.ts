@@ -46,6 +46,7 @@ export const targetBranchChanged = (kind: "fixup" | "squash") => `The current br
 export const targetEnded = (kind: "fixup" | "squash") => `Arbareto removed the ${kind} target, because the commit can exist. Check History before you commit again.`;
 export const AMEND_UNCONFIRMED = "Amend last commit needs your confirmation. Select Commit again.";
 export const REPOSITORY_UNAVAILABLE_TEXT = "Arbareto cannot read the repository.";
+export const ENCODING_UNSUPPORTED = "Arbareto supports only commit messages in UTF-8.";
 const REFUSED: Partial<Record<string, string>> = {
   UNKNOWN_TARGET: TEXTS.stale,
   BUSY: "Git is busy or too slow. Try again.",
@@ -60,7 +61,7 @@ const REFUSED: Partial<Record<string, string>> = {
   GIT_FAILED: "Git could not check the commit.",
   MALFORMED_GIT_OUTPUT: "Git could not check the commit.",
   PROCESS_OWNERSHIP_FAILED: "Git could not check the commit.",
-  COMMIT_ENCODING_UNSUPPORTED: "Arbareto supports only commit messages in UTF-8.",
+  COMMIT_ENCODING_UNSUPPORTED: ENCODING_UNSUPPORTED,
 };
 /** The text of a refused `reviewCommit` or a `rejected` commit, for the tray and the status bar. `name` is the refused action. Null for a code that shows as a code. */
 export function refusalText(name: string, response: BridgeResponse): string | null {

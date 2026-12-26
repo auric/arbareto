@@ -194,9 +194,11 @@ export function createFields(byId: CommitMap): (s: Pick<EditorState, "rows" | "d
 /** The rows of the group whose messages a field needs. */
 const members = (rows: Rows, group: Group) => (group.squash ? [group.head, ...group.folds] : rows[group.head]!.action === "reword" ? [group.head] : []);
 const groupAt = (rows: Rows, index: number) => groupsOf(rows).find((g) => g.head === index || g.folds.includes(index));
-const cutAt = (rows: Rows, index: number, byId: CommitMap) => {
+/** The reason that Arbareto cannot write the message of a commit, or null. */
+const refusedText = (commit: Commit) => (commit.messageCut ? TEXTS.messageCut : commit.encodingUnsupported ? TEXTS.messageEncoding : null);
+const refusedAt = (rows: Rows, index: number, byId: CommitMap): string | null => {
   const group = groupAt(rows, index);
-  return group !== undefined && members(rows, group).some((i) => byId.get(rows[i]!.oid)!.messageCut);
+  return group === undefined ? null : (members(rows, group).map((i) => refusedText(byId.get(rows[i]!.oid)!)).find((text) => text !== null) ?? null);
 };
 
 /** The reason that the row cannot take the action, or null. */
@@ -207,7 +209,7 @@ export function actionReason(s: Pick<EditorState, "rows" | "rebaseMerges">, inde
   if (action === "pick" || action === "edit" || action === "drop") return null;
   // A row that already sits in such a group keeps every action, so the user can repair the group.
   const next = s.rows.map((r, i) => (i === index ? { oid: r.oid, action } : r));
-  return !cutAt(s.rows, index, byId) && cutAt(next, index, byId) ? TEXTS.messageCut : null;
+  return refusedAt(s.rows, index, byId) === null ? refusedAt(next, index, byId) : null;
 }
 
 // The envelope.ts `RebaseMessage` bounds.
@@ -225,9 +227,12 @@ export function reviewEditor(s: EditorState, clean: boolean, fields: readonly Fi
     marks.set(first, TEXTS.foldFirst(first));
   }
   fields.forEach((field, i) => {
-    const cut = members(s.rows, field.group).filter((at) => byId.get(s.rows[at]!.oid)!.messageCut);
-    for (const at of cut) marks.set(s.rows[at]!.oid, TEXTS.messageCut);
-    if (cut.length > 0) return;
+    const refused = members(s.rows, field.group).flatMap((at) => {
+      const text = refusedText(byId.get(s.rows[at]!.oid)!);
+      return text === null ? [] : [[s.rows[at]!.oid, text] as const];
+    });
+    for (const [oid, text] of refused) marks.set(oid, text);
+    if (refused.length > 0) return;
     const { oid, text } = messages[i]!;
     if (BLANK.test(text)) marks.set(oid, TEXTS.messageEmpty(oid));
     else if (unsendable(text)) marks.set(oid, TEXTS.messageSize(oid));
@@ -248,10 +253,12 @@ export function paneOf(s: EditorState, fields: readonly Field[], byId: CommitMap
   const commit = byId.get(s.active)!;
   if (isFixed(s.rebaseMerges, commit)) return { kind: "text", text: TEXTS.mergeRow };
   const group = groupAt(s.rows, index);
-  if (commit.messageCut || cutAt(s.rows, index, byId)) return { kind: "text", text: TEXTS.messageCut };
+  const refused = commit.messageCut ? TEXTS.messageCut : refusedAt(s.rows, index, byId);
+  if (refused !== null) return { kind: "text", text: refused };
+  const hint = refusedText(commit) ?? (s.rebaseMerges ? TEXTS.messageHintMerges : TEXTS.messageHint);
   if (group === undefined) {
     const orphan = s.rows[index]!.action !== "drop";
-    return { kind: "text", text: orphan ? TEXTS.foldFirst(s.rows.find((row) => row.action !== "drop")!.oid) : s.rebaseMerges ? TEXTS.messageHintMerges : TEXTS.messageHint };
+    return { kind: "text", text: orphan ? TEXTS.foldFirst(s.rows.find((row) => row.action !== "drop")!.oid) : hint };
   }
   // Research.md R7: without a Squash, the last "Fixup, use message" row gives the message, else the head.
   const last = group.folds.findLast((i) => s.rows[i]!.action === "fixup-c");
@@ -259,5 +266,5 @@ export function paneOf(s: EditorState, fields: readonly Field[], byId: CommitMap
   const field = fields.find((f) => f.group.head === group.head);
   if (field !== undefined && (group.squash || group.head === index)) return { kind: "field", field, source: group.squash || last === undefined ? null : source };
   if (group.folds.length > 0) return { kind: "text", text: TEXTS.messageSource(source.oid, source.title) };
-  return { kind: "text", text: s.rebaseMerges ? TEXTS.messageHintMerges : TEXTS.messageHint };
+  return { kind: "text", text: hint };
 }

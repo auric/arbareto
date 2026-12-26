@@ -30,7 +30,7 @@
 | `autosquashOrder` | {oid, action}[] or null | `autosquash.ts` (plan.md D3); null when `cat-file --batch-check` stops on a name (research R6). The editor then offers no Autosquash order (approved 2026-12-11). |
 | `digest` | SHA-256 hex | canonical JSON of all fields but `clean` and `autosquashOrder` |
 
-RangeCommit: {oid, parents: ObjectId[], title, author, message, messageCut, invalidUtf8}. `title` follows Git's `format_subject`. `message` is the raw message up to `COMMIT_MESSAGE_BYTES`; `messageCut` marks a longer one. `invalidUtf8` marks a name, email, title, or full message that is not UTF-8. The text fields keep a leading BOM. `%B` ends at a NUL byte, so `message` holds only the part before the first NUL, and `messageCut` stays false (shortcut, research R15 "Probe results").
+RangeCommit: {oid, parents: ObjectId[], title, author, message, messageCut, invalidUtf8, encodingUnsupported?}. `title` follows Git's `format_subject`. `message` is the raw message up to `COMMIT_MESSAGE_BYTES`; `messageCut` marks a longer one. `invalidUtf8` marks a name, email, title, or full message that is not UTF-8. The text fields keep a leading BOM. `%B` ends at a NUL byte, so `message` holds only the part before the first NUL, and `messageCut` stays false (shortcut, research R15 "Probe results"). `encodingUnsupported` is true when the message is not UTF-8 or `i18n.commitEncoding` names another encoding. Else it is absent. The digest does not cover the mark of the setting (added 2026-12-26).
 
 ## 3. Review payload and bound facts (`interactive-rebase`)
 
@@ -83,6 +83,7 @@ Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a low
 | `rows-mismatch` | the payload rows are not exactly the range commits |
 | `fold-first` | the first row that is not Drop folds |
 | `message-keys`, `message-empty`, `message-cut` | the message keys differ from the §3 keys, a message holds only white space, or a Reword or group needs a cut message |
+| code `COMMIT_ENCODING_UNSUPPORTED`, no reason | a Reword or a group with a Squash needs a commit with `encodingUnsupported` (added 2026-12-26) |
 | `merges-present` | `merges` > 0 and `rebaseMerges` false |
 | `merges-rules` | with Rebase merges, a moved row, a changed merge row, or a fold action |
 | `published-unconfirmed` | `published.count` > 0 and `confirmPublished` false |

@@ -293,8 +293,8 @@ export async function settleOffers(plans: string, planId: string, dir: string | 
   runningPlans.delete(planId);
 }
 
-// Data-model §7 and §8 `messagesMaybeMissing`. `dir`: the `rebase-merge` path, or null when the rebase ended. A row that waits in the todo, or whose message Continue still delivers, is not missing.
-export async function missingMessages(plans: string, planId: string, dir: string | null, head: string | null): Promise<Fact<{ messagesMaybeMissing?: string[] }>> {
+// The rows whose message no run delivered, the row of the last `done` line, and the rows of the todo. `dir`: the `rebase-merge` path, or null when the rebase ended.
+async function undelivered(plans: string, planId: string, dir: string | null): Promise<Fact<{ rows: string[]; last?: string; waiting: ReadonlySet<string | undefined> }>> {
   let rows: string[];
   try {
     rows = (await readdir(join(plans, planId, "messages"))).sort();
@@ -303,20 +303,32 @@ export async function missingMessages(plans: string, planId: string, dir: string
   }
   const delivered = rows.length === 0 ? null : await readBounded(join(plans, planId, "delivered"), SYNC_REBASE_TODO_BYTES);
   const proved = new Set(delivered instanceof Uint8Array ? linesOf(delivered) : []);
-  let missing = rows.filter((row) => !proved.has(row));
-  if (dir !== null && missing.length > 0) {
-    const [done, todo] = await Promise.all(["done", "git-rebase-todo"].map((name) => readBounded(join(dir, name), SYNC_REBASE_TODO_BYTES)));
-    if (done === "unreadable" || todo === "unreadable") return { code: "GIT_FAILED" };
-    const last = rowOf((done && linesOf(done).at(-1)) || "");
-    const waiting = new Set((todo ? linesOf(todo) : []).map(rowOf));
-    missing = missing.filter((row) => !waiting.has(row));
-    if (last !== undefined && missing.includes(last)) {
-      // Git keeps MERGE_MSG while the commit of the row does not exist, and its Continue opens the editor.
-      const merging = (await readBounded(join(dir, "..", "MERGE_MSG"), COMMIT_MESSAGE_BYTES)) instanceof Uint8Array;
-      const noted = merging ? { value: last } : await notedAt(dir, plans, planId, head, "reword");
-      if (!("value" in noted)) return noted;
-      if (noted.value !== null) missing = missing.filter((row) => row !== last);
-    }
+  rows = rows.filter((row) => !proved.has(row));
+  if (dir === null || rows.length === 0) return { value: { rows, waiting: new Set() } };
+  const [done, todo] = await Promise.all(["done", "git-rebase-todo"].map((name) => readBounded(join(dir, name), SYNC_REBASE_TODO_BYTES)));
+  if (done === "unreadable" || todo === "unreadable") return { code: "GIT_FAILED" };
+  const last = rowOf((done && linesOf(done).at(-1)) || "");
+  return { value: { rows, ...(last === undefined ? {} : { last }), waiting: new Set((todo ? linesOf(todo) : []).map(rowOf)) } };
+}
+
+// A Continue or a Skip can still write a message of the plan. After a Skip of the last Squash row, Git opens the editor of its group, so the stopped row counts for both.
+export async function messagesWait(plans: string, planId: string, dir: string): Promise<Fact<boolean>> {
+  const facts = await undelivered(plans, planId, dir);
+  return "value" in facts ? { value: facts.value.rows.some((row) => row === facts.value.last || facts.value.waiting.has(row)) } : facts;
+}
+
+// Data-model §7 and §8 `messagesMaybeMissing`. `dir`: the `rebase-merge` path, or null when the rebase ended. A row that waits in the todo, or whose message Continue still delivers, is not missing.
+export async function missingMessages(plans: string, planId: string, dir: string | null, head: string | null): Promise<Fact<{ messagesMaybeMissing?: string[] }>> {
+  const facts = await undelivered(plans, planId, dir);
+  if (!("value" in facts)) return facts;
+  const { rows, last, waiting } = facts.value;
+  let missing = rows.filter((row) => !waiting.has(row));
+  if (dir !== null && last !== undefined && missing.includes(last)) {
+    // Git keeps MERGE_MSG while the commit of the row does not exist, and its Continue opens the editor.
+    const merging = (await readBounded(join(dir, "..", "MERGE_MSG"), COMMIT_MESSAGE_BYTES)) instanceof Uint8Array;
+    const noted = merging ? { value: last } : await notedAt(dir, plans, planId, head, "reword");
+    if (!("value" in noted)) return noted;
+    if (noted.value !== null) missing = missing.filter((row) => row !== last);
   }
   return { value: missing.length === 0 ? {} : { messagesMaybeMissing: missing } };
 }

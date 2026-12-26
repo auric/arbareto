@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import type { BridgeResponse } from "../bridge";
+import { refusalText } from "../commit/texts";
 import { NOT_STARTED, SEQUENCE_STOPPED, stoppedText, TEXTS } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import type { StatusOperation } from "../status/OperationStatus";
@@ -72,6 +73,7 @@ export function conflictRefusal(name: string, response: BridgeResponse): string 
   if (response.code === "OUTPUT_LIMIT") return `${name} is unavailable: Git lists more than Arbareto reads for its check. Finish the operation in a terminal.`;
   if (response.code === "UNSUPPORTED_REPOSITORY" && r.reason === undefined) return `${name} is unavailable: Arbareto cannot check the files of this repository. Finish the operation in a terminal.`;
   if (response.code === "CONFLICTED" && typeof r.unmerged === "number") return TEXTS.conflicted(r.unmerged);
+  if (response.code === "COMMIT_ENCODING_UNSUPPORTED") return refusalText(name, response);
   if (response.code !== "SYNC_UNAVAILABLE") return null;
   switch (r.reason) {
     case "unknown-operation":

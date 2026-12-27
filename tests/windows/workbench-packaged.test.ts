@@ -34,6 +34,7 @@ import {
   ControlType,
   descendantNames,
   find,
+  focusedWindowClass,
   foregroundPid,
   foregroundSkip,
   hasKeyboardFocus,
@@ -1272,12 +1273,14 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         await waitFocus(app.pid, "Cancel", MAX_WAIT_MS);
         keys(app.pid, "Tab");
         await waitFocus(app.pid, DELETE_BUTTON, MAX_WAIT_MS);
+        const windowAtEnter = focusedWindowClass();
         keys(app.pid, "Enter");
         await waitGit("the delete", () => branchOid(f, "t082-renamed") === "").catch(async (error: Error) => {
           const call = ipc.finished("run_workbench")[runs];
           const reply = await fact(async () => (call === undefined ? "no reply" : (({ state, code }) => ({ state, code }))(await ipc.body<{ state?: string; code?: string }>(call))));
-          const page = await fact(() => c.evaluate<unknown>("({ footer: document.querySelector('[data-slot=status-region] footer')?.textContent ?? null, dialogs: [...document.querySelectorAll('[role=dialog],[role=alertdialog]')].map((d) => d.textContent) })"));
-          throw new Error(`${error.message}: ${js({ reply, page, active: await fact(() => active(c)), before, after: await fact(status) })}`);
+          const windowNow = focusedWindowClass();
+          const page = await fact(() => c.evaluate<unknown>("({ hasFocus: document.hasFocus(), footer: document.querySelector('[data-slot=status-region] footer')?.textContent ?? null, dialogs: [...document.querySelectorAll('[role=dialog],[role=alertdialog]')].map((d) => d.textContent) })"));
+          throw new Error(`${error.message}: ${js({ reply, page, windowAtEnter, windowNow, active: await fact(() => active(c)), before, after: await fact(status) })}`);
         });
       } finally {
         c.close();

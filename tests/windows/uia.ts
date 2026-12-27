@@ -52,6 +52,8 @@ const open = () => ({
     GetWindowThreadProcessId: { args: [P, P], returns: u32 },
     IsWindow: { args: [P], returns: i32 },
     GetDlgCtrlID: { args: [P], returns: i32 },
+    GetGUIThreadInfo: { args: [u32, P], returns: i32 },
+    GetClassNameW: { args: [P, P, i32], returns: i32 },
     SendMessageW: { args: [P, u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
     OpenInputDesktop: { args: [u32, i32, u32], returns: P },
     GetUserObjectInformationW: { args: [P, i32, P, u32, P], returns: i32 },
@@ -802,6 +804,19 @@ export function foregroundPid(): number | null {
   const pid = new Uint32Array(1);
   lib().user32.GetWindowThreadProcessId(hwnd, ptr(pid));
   return pid[0]!;
+}
+
+// Microsoft Learn `GetGUIThreadInfo`: thread 0 is the foreground thread. x64 GUITHREADINFO has 72 bytes, with `hwndFocus` at 16.
+/** The class of the window that has the Windows keyboard focus. UIA focus follows the DOM focus of the page, also when no key reaches the page. */
+export function focusedWindowClass(): string {
+  const { user32 } = lib();
+  const info = Buffer.alloc(72);
+  info.writeUInt32LE(info.length, 0);
+  if (!user32.GetGUIThreadInfo(0, ptr(info))) return "unreadable";
+  const hwnd = Number(info.readBigUInt64LE(16));
+  if (hwnd === 0) return "none";
+  const name = Buffer.alloc(512);
+  return name.toString("utf16le", 0, 2 * user32.GetClassNameW(hwnd as Pointer, ptr(name), 256));
 }
 
 // Microsoft Learn `OpenProcess` and `QueryFullProcessImageNameW`.

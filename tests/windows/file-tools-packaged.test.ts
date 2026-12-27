@@ -691,7 +691,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     const target = fixtureDir("save-cancel-target");
     const s = await session("save-cancel", w);
     // src-tauri/src/process_requests.rs `REVISIONS`: the spool files of a session are below this folder.
-    const spooled = () => readdirSync(join(s.profile, "revisions"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
+    const spooled = () => readdirSync(join(s.profile, "data", "revisions"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
     const cancelHeld = async (n: number, held: Member[], removed: number) => {
       const cancel = `[...(document.querySelector('[data-slot=status-region] footer')?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Cancel') ?? null`;
       await until<boolean>(s.c, "Cancel in the status bar", `(${cancel}) !== null`, (v) => v, ACTION_WAIT_MS);

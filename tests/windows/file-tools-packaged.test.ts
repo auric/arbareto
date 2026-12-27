@@ -385,7 +385,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
   }
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
-  type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog; w: World };
+  type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog; w: World; profile: string };
   let starts = 0;
   // `mode`: the stub mode of the diff tool `arb` in the owned global configuration. A global value is no repository program, so no trust prompt runs for it.
   async function session(label: string, w: World, mode: "log" | "save" | "sleep" = "log"): Promise<Session> {
@@ -394,6 +394,8 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
     g(w.repo, ["config", "--file", env.set.GIT_CONFIG_GLOBAL, "diff.tool", "arb"]);
     g(w.repo, ["config", "--file", env.set.GIT_CONFIG_GLOBAL, "difftool.arb.cmd", `sh '${slashed(join(w.stubDir, "stub.sh"))}' '${slashed(join(w.stubDir, "ready"))}' ${mode} "$LOCAL" "$REMOTE"`]);
+    // Only a path with the attribute `filter=hold` runs it. The filter of a global configuration asks for no trust.
+    g(w.repo, ["config", "--file", env.set.GIT_CONFIG_GLOBAL, "filter.hold.smudge", `sh '${slashed(join(w.stubDir, "stub.sh"))}' '${slashed(join(w.stubDir, "ready"))}' sleep`]);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
     const app = startInstalledApp(installed!, env);
@@ -415,7 +417,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     }
     await toView(app.pid, c, "history");
     await until<boolean>(c, "the History rows", `${headRow} === ${js(w.c1)}`, (v) => v, ACTION_WAIT_MS);
-    return { app, c, ipc, w };
+    return { app, c, ipc, w, profile: env.set.ARBARETO_PROFILE_ROOT };
   }
   async function toView(pid: number, c: Cdp, view: "history" | "commit"): Promise<void> {
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="${view}"]')?.hidden !== false`)) await uia(pid, view === "history" ? HISTORY_VIEW : COMMIT_VIEW, ControlType.Button, invoke);
@@ -465,7 +467,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     }
     throw new Error(`${n} stub start records did not show within ${ACTION_WAIT_MS} ms`);
   }
-  type Reply = { state: string; code?: string; result?: { reason?: string } };
+  type Reply = { state: string; code?: string; result?: { reason?: string; removed?: number } };
   async function replyOf(s: Session, command: string, n: number): Promise<Reply> {
     const calls = await s.ipc.wait(command, n, ACTION_WAIT_MS);
     const reply = await s.ipc.body<Reply>(calls[n - 1]!);
@@ -639,7 +641,8 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
   const unlink = (link: string) => void Bun.spawnSync(["cmd.exe", "/d", "/c", "rmdir", link], { stdout: "ignore", stderr: "ignore" });
   // The control ID of the File name field in the Windows Save as dialog.
   const FILE_NAME_CONTROL = 1001;
-  async function saveAs(s: Session, path: string): Promise<Reply> {
+  // Ends with the Save button. The result is the number of the `save_files` call.
+  async function startSaveAs(s: Session, path: string): Promise<number> {
     const n = s.ipc.finished("save_files").length + 1;
     await toFile(s, s.w.c1, "a.txt");
     await press(s.c, "s", MOD.Ctrl);
@@ -650,8 +653,9 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
       expect(readValue(field)).toBe(path);
     });
     await uia(s.app.pid, "Save", ControlType.Button, invoke);
-    return replyOf(s, "save_files", n);
+    return n;
   }
+  const saveAs = async (s: Session, path: string): Promise<Reply> => replyOf(s, "save_files", await startSaveAs(s, path));
 
   test.skipIf(reason !== null)("SC-007: Save as through a junction into the worktree refuses in-repository; through a junction outside the repository it saves the bytes of cat-file", async () => {
     const w = build("junction");
@@ -675,6 +679,53 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
       unlink(outLink);
     }
   }, caseTimeout(40));
+
+  // The filter `hold` keeps Git in the version read, so Cancel always meets a running save.
+  test.skipIf(reason !== null)("T116, US3 scenario 5: Cancel during Save as, then during Save 2 files, ends canceled; no target file, no written file, and no spool file stays", async () => {
+    const w = build("save-cancel");
+    for (const name of ["a.txt", "wd.txt"]) writeFileSync(join(w.repo, name), `second ${name}\n`);
+    g(w.repo, ["commit", "-q", "--no-verify", "-am", "c2"]);
+    w.c1 = rev(w.repo, "HEAD");
+    const hold = (name: string) => writeFileSync(join(w.repo, ".gitattributes"), `${name} filter=hold\n`);
+    hold("a.txt");
+    const target = fixtureDir("save-cancel-target");
+    const s = await session("save-cancel", w);
+    // src-tauri/src/process_requests.rs `REVISIONS`: the spool files of a session are below this folder.
+    const spooled = () => readdirSync(join(s.profile, "revisions"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
+    const cancelHeld = async (n: number, held: Member[], removed: number) => {
+      const cancel = `[...(document.querySelector('[data-slot=status-region] footer')?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Cancel') ?? null`;
+      await until<boolean>(s.c, "Cancel in the status bar", `(${cancel}) !== null`, (v) => v, ACTION_WAIT_MS);
+      expect(spooled()).toBe(1);
+      await focusOn(s.c, cancel, "Cancel");
+      await press(s.c, "Enter");
+      const reply = await replyOf(s, "save_files", n);
+      expect({ state: reply.state, code: reply.code, removed: reply.result?.removed }).toEqual({ state: "canceled", code: "CANCELED", removed });
+      expect(readdirSync(target)).toEqual([]);
+      expect(spooled()).toBe(0);
+      expect((await waitEnded(held, GONE_MS)).map((m) => m.pid)).toEqual([]);
+    };
+    try {
+      const one = await startSaveAs(s, join(target, "copy.txt"));
+      const first = await stubStarted(w, 1);
+      expect(readdirSync(target)).toEqual([]);
+      await cancelHeld(one, first, 0);
+
+      // The first file is complete in the chosen folder while Git holds the second one, so Cancel must remove it.
+      hold("wd.txt");
+      const two = s.ipc.finished("save_files").length + 1;
+      await toFile(s, w.c1, "a.txt");
+      await press(s.c, "ArrowDown", MOD.Shift);
+      await until<number>(s.c, "two marked files", `document.querySelectorAll('[data-section=changedFiles] [role=treeitem][aria-selected=true]').length`, (v) => v === 2);
+      await press(s.c, "s", MOD.Ctrl);
+      await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, target));
+      await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);
+      const second = (await stubStarted(w, 2)).filter((m) => !first.some((f) => f.pid === m.pid));
+      expect(readdirSync(target)).toEqual(["a.txt"]);
+      await cancelHeld(two, second, 1);
+    } finally {
+      await end(s);
+    }
+  }, caseTimeout(50));
 
   // ---- Rename (spec FR-035 to FR-040) ----
 

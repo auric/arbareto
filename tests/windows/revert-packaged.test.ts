@@ -54,6 +54,8 @@ const WSL_NEEDS: WslCapability[] = ["wsl-fixture-fs-id", "distro-git-2.55", "per
 
 // `OPEN_FOLDER` in src/frontend/app/RepositorySwitcher.tsx.
 const OPEN_FOLDER = "Open folder… (Ctrl+O)";
+// src/frontend/changes/ChangesPane.tsx `menuGroups`.
+const ADD_TO_GITIGNORE = "Add to .gitignore…";
 // Plan.md D11 `NO_UNDO`.
 const NO_UNDO = "You cannot undo this.";
 // Plan.md D11 "Lines title, unstaged", "Lines body, unstaged", "Lines buttons", `REVERT_DONE` lines.
@@ -950,6 +952,68 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
         await waitStatus(s.app.pid, FILE_DONE, WSL_WAIT_MS);
         expect(state(dir)).toEqual(afterFile);
         expect(stats(dir)).toEqual(statsBefore);
+      } finally {
+        await end(s);
+      }
+    },
+    WSL_CASE_MS,
+  );
+
+  // ---- 005 T117 and 006 T069: Save of the ignore editor in the owned folder of Ubuntu-26.04 ----
+
+  test.skipIf(wslReason !== null)(
+    "005 FR-040 to FR-043: in a repository of Ubuntu-26.04, Add to .gitignore shows the preview, and Ctrl+S writes the editor bytes; mode, owner, group, link count, the index, and every other file stay",
+    async () => {
+      const w = host as WslHost;
+      const h: GitHost = distroGitHost(w, "t069", "[user]\n\tname = Arbareto Fixture\n\temail = fixture@arbareto.invalid\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n");
+      const dir = `${h.root}/repo`;
+      if (!dir.startsWith(`${w.folder}/`)) throw new Error(`outside the owned folder: ${dir}`);
+      const git = (args: string[]) => {
+        const r = h.run(dir, args, {});
+        if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")} exited ${r.exitCode}: ${r.stderr.toString()}`);
+        return r.stdout.toString("latin1");
+      };
+      const IGNORE = ".gitignore";
+      sh(w, 'mkdir -p -- "$1"', [dir]);
+      git(["init", "-q", "-b", "main"]);
+      h.write(`${dir}/${IGNORE}`, "*.tmp\n");
+      git(["add", "--", IGNORE]);
+      git(["commit", "-q", "--no-verify", "-m", "base"]);
+      for (const name of ["u1.txt", "u2.txt"]) h.write(`${dir}/${name}`, `${name}\n`);
+      const stat = () => sh(w, 'stat -c "%a %u %g %h" -- "$1"', [`${dir}/${IGNORE}`]).stdout.trim();
+      const others = () => Object.fromEntries(Object.entries(h.digests(dir)).filter(([p]) => p !== IGNORE));
+      const before = { stat: stat(), others: others(), index: git(["ls-files", "--stage", "-z"]) };
+      expect(Object.keys(before.others).sort()).toEqual(["u1.txt", "u2.txt"]);
+      console.log(`WSL ${TASK}: distro=${w.distro} folder=${uncPath(w, dir)} stat=${before.stat}`);
+
+      const s = await session("wsl-ignore", uncPath(w, dir), null, WSL_WAIT_MS);
+      try {
+        await uia(s.app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        const section = `document.querySelector('[data-file-tree=changes] [data-section-row=untracked]')`;
+        await until<boolean>(s.c, "the Untracked section", `!!(${section})`, (v) => v, WSL_WAIT_MS);
+        await keyTo(s.c, "F6", "the Changes list", (a) => a.tree === "changes");
+        await press(s.c, "Home");
+        await until<boolean>(s.c, "the focus on the Untracked section", `document.activeElement === (${section})`, (v) => v);
+        if ((await s.c.evaluate<string | null>(`(${section}).getAttribute('aria-expanded')`)) !== "true") await press(s.c, "ArrowRight");
+        await keyTo(s.c, "ArrowDown", "the row u1.txt", (a) => a.tree === "changes" && a.label === "u1.txt");
+        await press(s.c, "F10", MOD.Shift);
+        await until<string | null>(s.c, "the focused menu item", FOCUSED_ITEM, (v) => v !== null);
+        for (let i = 0; i < WALK && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== ADD_TO_GITIGNORE; i++) await press(s.c, "ArrowDown");
+        expect(await s.c.evaluate<string | null>(FOCUSED_ITEM)).toBe(ADD_TO_GITIGNORE);
+        await press(s.c, "Enter");
+        const editor = "document.querySelector('[data-slot=ignore-editor]')";
+        const field = `${editor}?.querySelector('textarea')`;
+        await until<string | null>(s.c, "the editor with the selected line", `(() => { const e = ${field}; return e && document.activeElement === e ? e.value.slice(e.selectionStart, e.selectionEnd) : null; })()`, (v) => v === "/u1.txt", WSL_WAIT_MS);
+        const preview = `({ groups: [...(${editor}?.querySelectorAll('[data-slot=preview-groups] h3') ?? [])].map((e) => e.textContent.trim()), paths: [...(${editor}?.querySelectorAll('[data-slot=preview-path]') ?? [])].map((e) => e.textContent.trim()) })`;
+        const shown = await until<{ groups: string[]; paths: string[] }>(s.c, "the preview", preview, (v) => v.paths.length > 0, WSL_WAIT_MS);
+        expect(shown).toEqual({ groups: ["Newly ignored (1)", "No longer ignored (0)"], paths: ["u1.txt"] });
+        const text = await s.c.evaluate<string>(`${field}.value`);
+        await press(s.c, "s", MOD.Ctrl);
+        const reply = await runReply(s.ipc, 1, WSL_WAIT_MS);
+        expect(reply.state).toBe("succeeded");
+        expect(sh(w, 'cat -- "$1"', [`${dir}/${IGNORE}`]).stdout).toBe(text);
+        expect(git(["ls-files", "-z", "--others", "--exclude-standard"])).toBe("u2.txt\0");
+        expect({ stat: stat(), others: others(), index: git(["ls-files", "--stage", "-z"]) }).toEqual(before);
       } finally {
         await end(s);
       }

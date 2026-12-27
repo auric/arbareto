@@ -75,6 +75,9 @@ const ADD_TO_GITIGNORE = "Add to .gitignore…";
 // src/frontend/changes/DeleteConfirm.tsx.
 const recycleTitle = (n: number) => `Move ${n} files to the Recycle Bin?`;
 const RECYCLE_BUTTON = "Move to Recycle Bin";
+// src/frontend/changes/file-actions.ts `DELETE_REASON` and the `STALE_REVIEW` text of a delete.
+const NESTED_TEXT = "This folder holds another Git repository.";
+const CHANGED_TEXT = "The files changed after the review. Arbareto deleted nothing.";
 // src/frontend/changes/file-actions.ts `reveal`.
 const absentText = (path: string) => `${path} does not exist. Select Refresh (F5).`;
 // src/frontend/state/workbench.ts: the discard modal of the ignore editor (D15 "Ignore editor texts").
@@ -412,6 +415,71 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       }
     },
     caseTimeout(30),
+  );
+
+  test.skipIf(reason !== null)(
+    "T027, FR-021, FR-026, SC-003: Delete permanently through the native shell refuses a folder with a nested repository, changes nothing on Cancel, deletes only the selected file, and keeps a file that changed after the review",
+    async () => {
+      const f = buildFiles(GIT!, "t027-permanent");
+      mkdirSync(join(f.repo, "holder"));
+      writeFileSync(join(f.repo, "holder", "note.txt"), "note\n");
+      cpSync(join(f.repo, "nested"), join(f.repo, "holder", "inner"), { recursive: true });
+      const before = workingFileDigests(f.repo);
+      const index = readFileSync(join(f.repo, ".git", "index"));
+      const s = await session("permanent", f.repo);
+      try {
+        const ipc = await watchIpc(s.c);
+        const dialog = dialogWith("Delete 1 file permanently?");
+        const openOn = async (path: string) => {
+          await revealRow(s.c, path);
+          await focusOn(s.c, changesRow(path), path);
+          await press(s.c, "Delete", MOD.Shift);
+          await until<boolean>(s.c, `the confirmation for ${path}`, `!!(${dialog})`, (v) => v, ACTION_WAIT_MS);
+          await until<Active>(s.c, "the first focus on Cancel", ACTIVE, (a) => a.text === "Cancel");
+        };
+        const confirm = async (n: number) => {
+          await press(s.c, "Tab");
+          await until<Active>(s.c, "the focus on the danger button", ACTIVE, (a) => a.text === "Delete permanently");
+          await press(s.c, "Enter");
+          const reply = await ipc.body<DeleteReply & { code?: string }>((await ipc.wait("run_workbench", n, ACTION_WAIT_MS))[n - 1]!);
+          console.log(`DELETE_REPLY ${TASK}: state=${reply.state} code=${reply.code ?? "-"} outcomes=${js(reply.result?.entries?.map((e) => e.outcome) ?? null)}`);
+          return reply;
+        };
+        await toCommitView(s.app.pid);
+
+        await revealRow(s.c, "holder/note.txt");
+        await focusOn(s.c, changesRow("holder"), "the folder row holder");
+        await press(s.c, "Delete", MOD.Shift);
+        await until<boolean>(s.c, "the nested repository text", `document.body.innerText.includes(${js(NESTED_TEXT)})`, (v) => v, ACTION_WAIT_MS);
+        expect(await s.c.evaluate<number>("document.querySelectorAll('[role=dialog],[role=alertdialog]').length")).toBe(0);
+
+        await openOn("u1.txt");
+        await press(s.c, "Enter");
+        await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
+        expect(ipc.finished("run_workbench").length).toBe(0);
+        expect(workingFileDigests(f.repo)).toEqual(before);
+
+        await openOn("u1.txt");
+        const done = await confirm(1);
+        expect({ state: done.state, outcomes: done.result?.entries.map((e) => e.outcome) }).toEqual({ state: "succeeded", outcomes: ["deleted"] });
+        expect(existsSync(join(f.repo, "u1.txt"))).toBe(false);
+        await until<boolean>(s.c, "the row u1.txt is gone", `!(${changesRow("u1.txt")})`, (v) => v, ACTION_WAIT_MS);
+
+        await openOn("u2.txt");
+        writeFileSync(join(f.repo, "u2.txt"), "changed after the review\n");
+        const stale = await confirm(2);
+        expect({ state: stale.state, code: stale.code }).toEqual({ state: "failed", code: "STALE_REVIEW" });
+        await until<boolean>(s.c, "the changed-file text", `document.body.innerText.includes(${js(CHANGED_TEXT)})`, (v) => v, ACTION_WAIT_MS);
+        expect(readFileSync(join(f.repo, "u2.txt"), "utf8")).toBe("changed after the review\n");
+
+        const others = (files: Record<string, unknown>) => Object.fromEntries(Object.entries(files).filter(([p]) => p !== "u1.txt" && p !== "u2.txt"));
+        expect(others(workingFileDigests(f.repo))).toEqual(others(before));
+        expect(readFileSync(join(f.repo, ".git", "index")).equals(index)).toBe(true);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
   );
 
   // Spec FR-028, research.md R16 N2: the warning needs a volume without a Recycle Bin. No probe creates and mounts one without elevation.

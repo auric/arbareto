@@ -90,6 +90,8 @@ const HIDE_DETAILS = "Hide details";
 // src/frontend/trust/TrustChip.tsx.
 const NOT_TRUSTED_CHIP = "Not trusted. Git does not run this repository's own programs.";
 const TRUST_ITEM = "Trust this repository…";
+const READS_TRUST_TEXT = "Arbareto reads no changes until you trust this repository.";
+const READS_TRUST_BUTTON = "Trust…";
 const COMMIT_TRUST_TEXT = "Commit needs trust. Select Not trusted in the status bar to trust this repository.";
 // src/frontend/branches/texts.ts and BranchActions.tsx `menuGroups`.
 const DELETE_BUTTON = "Delete";
@@ -442,7 +444,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   if (liveReason !== null) console.log(`SKIP live-input cases: ${liveReason}`);
   for (const line of MANUAL) console.log(`MANUAL ${TASK}: ${line}`);
 
-  async function start(fixture: WbFixture, label: string): Promise<OwnedProcess> {
+  // `gated`: the repository needs trust for reads. The page then knows no worktree root before the approval, so the trigger has no folder name.
+  async function start(fixture: WbFixture, label: string, gated = false): Promise<OwnedProcess> {
     const app = startInstalledApp(installed!, appEnv(fixtureDir(`${label}-app`), false));
     owned.add(app);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
@@ -452,6 +455,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
     await found(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, fixture.repo));
     await found(app.pid, "Select Folder", ControlType.Button, invoke);
+    if (gated) return app;
     // `RepositorySwitcher.tsx`: the trigger label is the folder name and the Git worktree root.
     const top = git(fixture, ["rev-parse", "--show-toplevel"]);
     await found(app.pid, `${basename(top)}, ${top}`, ControlType.Button);
@@ -640,6 +644,36 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       }
     },
     caseTimeout(30),
+  );
+
+  // 001 operations.md §7 "Include keys". Control mutation for an app build: remove `includes` from `all` in `buildListing` (src/git-service/trust.ts).
+  test.skipIf(reason !== null)(
+    "001 T453: a repository setting that includes an absent settings file shows the trust notice, the dialog names the key and its settings, and the change shows only after Trust",
+    async () => {
+      const f = fixture("amend-no-upstream", "include-repo");
+      git(f, ["config", "include.path", "../absent.gitconfig"]);
+      writeFileSync(join(f.repo, "m.txt"), "3\n");
+      expect(existsSync(join(f.repo, "absent.gitconfig"))).toBe(false);
+      expect(git(f, ["diff-files", "--name-only"])).toBe("m.txt");
+      const app = await start(f, "include", true);
+      try {
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        await found(app.pid, READS_TRUST_TEXT);
+        expect(await present(app.pid, "m.txt", ControlType.TreeItem)).toBe(false);
+        await found(app.pid, READS_TRUST_BUTTON, ControlType.Button, invoke);
+        await found(app.pid, TRUST_MAIN);
+        await found(app.pid, SHOW_DETAILS, undefined, invoke);
+        // dialogs.rs `trust_confirmation`: the details are one text, with the worktree root as Git prints it.
+        await found(app.pid, `Folder: ${git(f, ["rev-parse", "--show-toplevel"])}\nOther program: include.path (repository settings)\nArbareto remembers your choice for this folder.`);
+        await found(app.pid, TRUST, ControlType.Button, invoke);
+        await gone(app.pid, TRUST_MAIN);
+        await found(app.pid, "m.txt", ControlType.TreeItem);
+        await gone(app.pid, READS_TRUST_TEXT);
+      } finally {
+        await stop(app);
+      }
+    },
+    caseTimeout(16),
   );
 
   const shellSkip = reason === null ? shellOwnerSkip() : null;

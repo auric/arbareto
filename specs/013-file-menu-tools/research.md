@@ -839,6 +839,7 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - Checked with no defect: `running` is a required field of the Save as menu input, and both callers pass `tools.quiet`. A folder or limit reason still wins over the running reason. `saveText` gives the saved text for `canceled` with a numeric `saved`. Each new text has a caller.
 - Still not read: the WP6 test diff (T068, T069), a line-by-line read of the Rust shell after 616ef501, and an environment-policy check. T074 stays open. T110 waits for its heap cases.
 - Report in local scratch review-0118/followup-C.md.
+- 2026-12-27, Rest of the review (T074). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. Older findings for the next version: Save as replaces a file that appears after the dialog. The reason for a file without an extension misleads. Stop tracking or Rename can end without a shown result.
 
 ### 2026-12-21: Host Text size runs (T068)
 

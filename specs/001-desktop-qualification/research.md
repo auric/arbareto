@@ -2779,6 +2779,7 @@ Fixes: T389.
 - T420: f017 `s5-external-change` gave the same 12 pass, 0 fail, with the same 4 `ORIGIN` files in its own checkout. f017 does not count, because the code changed after that run.
 - T420: no control mutation ran on rc2. The control of 2026-11-23 ("T420 `restoreState` index rename" above) turned the cases red.
 - T420 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- 2026-12-27, T149, licence comparison repeated on d6f5d709. `notices.json` has 211 entries, and the app ships 182 packages. No package is missing, and no version is wrong. No copyleft licence is new since v0.1.8. Not covered: the Rust standard library and `nsis_tauri_utils.dll`. The next version adds them.
 
 ### Dependency reviews
 

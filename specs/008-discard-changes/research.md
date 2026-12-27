@@ -1027,3 +1027,4 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - Not proven: the SC-009 steps after the setup, in the constrained Commit view. They did not run.
 - The UIA `GetFocusedElement` check of T080 did not run.
 - Logs in local scratch `s150` and `s225`.
+- 2026-12-27, T080, system focus. In `revert-packaged.test.ts`, `uiaFocusOnCancel` calls `GetFocusedElement` when the app window is in the foreground. Otherwise it prints "system focus unverified". Run 20261227-015249 in the Windows Sandbox printed no such line. It gave 7 pass, 5 skip, 0 fail on app copy `930f68e9c7a9…`. The text size cases at 150% and 225% gave 1 pass each on app copy `381ff44a…`.

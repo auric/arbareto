@@ -731,6 +731,10 @@ WP6 (T043 to T046), review of 205a70b (diff fef5c75..205a70b), fixes in f72b3b7,
 - One suspicion is in a 005 path: `PoolReady` can call `pool.initialize()` while the Pierre provider starts its own initialize. T139 holds it.
 - Verify-fixed of the early 2026-12-10 review: none for 005. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
 - T140 stays open. The reviewer did not read the whole 005 scope of v0.1.7..v0.1.8.
+- 2026-12-27, Recycle Bin and permanent delete, T027 part B, Windows Sandbox. The five Recycle Bin tests of `file_delete.rs` gave 5 pass, 0 fail (run 20261227-034434). They print `OBSERVATION T012: N1 recycledPath is a file system path in $Recycle.Bin: true`. For N9, the names `x.` and `x ` each stay (`Kept`). They cover N1, N3 with a junction, N4, N9, and N11.
+- 2026-12-27, Packaged permanent delete, app copy `930f68e9c7a9…` of d6f5d709, tests of 5c9ec27d: 1 pass (run 20261227-032740). A folder with a nested repository is refused. Cancel changes nothing. Only the selected file goes, and a file that changed after the review stays. The Q12 case shows the Recycle Bin result in the package.
+- 2026-12-27, N5 and N7 have cases in `delete-facts.test.ts`. N6 and N10 have cargo tests. Not verified: a volume without a Recycle Bin (N2 and N3b), and the folder reveal (N8). The guest has no such volume, and its shell runs as another user. N3 with a folder symbolic link has no Recycle Bin record.
+- 2026-12-27, Review of the 0.1.8 code (T140). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. Older findings for the next version: a slow open drops the text of the ignore editor. Edit .gitignore opens behind a panel. A save of the ignore editor marks old text as saved.
 
 ## Plan review 2026-10-21
 

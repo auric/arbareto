@@ -323,6 +323,7 @@ Build: code `9fef4a7c` on branch `v0.1.3`. It holds `b2006241` (`git merge-base 
 - Follow-up review E (2026-12-20) read the whole `BranchActions.tsx` diff. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is the stale comment at `BranchActions.tsx:514` (017 tasks.md owns it). The 017 G20 item after X1 on a remote-tracking branch is an explicit 017 amendment of 011 plan D1. Report in local scratch review-0118/followup-E.md.
 - Verify-fixed of the early 2026-12-10 review: none for 011.
 - Not proven read: the whole diffs of `sync.ts`, `ref-facts.ts`, `ask.ts`, and the 8f8d11f8 part of `branches/texts.ts` (tasks.md T032). T032 stays open, Target 0.1.9.
+- 2026-12-27, Rest of the review (T032). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. Older findings for the next version: a local branch can be checked out while a remote delete waits. Push sends the branch by name in place of the reviewed commit.
 
 ### Host Text size runs (2026-12-21)
 

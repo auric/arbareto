@@ -417,6 +417,7 @@ Known items for after v0.1.0:
 - Follow-up review E (2026-12-20) read the whole `commit-texts.ts` diff and the 4d0157c0 part of `CommitActions.tsx`, and `commit-actions.ts` lines 240 to 369 as context only. In 4d0157c0, a single Cherry-pick sends `commits: [oid]` and `recordOrigin: false`, so Git gets no `-x`, as in 010. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 owns it). Report in local scratch review-0118/followup-E.md.
 - Verify-fixed of the early 2026-12-10 review: none for 010.
 - Not proven read: the other `CommitActions.tsx` commits, the 4d0157c0 and 638dad07 parts of `commit-actions.ts`, and the `submodule-review.ts` commits (tasks.md T028). T028 stays open, Target 0.1.9.
+- 2026-12-27, Rest of the review (T028). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. No older finding is in a 010 file.
 
 ### Host Text size runs (2026-12-21)
 

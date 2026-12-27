@@ -648,7 +648,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
 
   // 001 operations.md §7 "Include keys". Control mutation for an app build: remove `includes` from `all` in `buildListing` (src/git-service/trust.ts).
   test.skipIf(reason !== null)(
-    "001 T453: a repository setting that includes an absent settings file shows the trust notice, the dialog names the key and its settings, and the change shows only after Trust",
+    "001 T453: an include key of the repository needs approval, and the trust dialog names the key",
     async () => {
       const f = fixture("amend-no-upstream", "include-repo");
       git(f, ["config", "include.path", "../absent.gitconfig"]);

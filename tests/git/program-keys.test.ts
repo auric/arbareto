@@ -547,7 +547,7 @@ describeGit("each program key asks the trust question", () => {
 
 // Contract §7 "Repository-controlled resolution": an include entry of the repository asks in each class, because an action can make its target active.
 // Control mutations: remove `includes` from `all` in `buildListing`, accept only the section `include`, replace `entryControlled` with `repositoryScope` in `includes`, or keep `inputLimited` for `reads`.
-describeGit("a repository setting that includes another settings file asks the trust question", () => {
+describeGit("include keys and a hooks folder of the repository need approval", () => {
   const LATE = "late.gitconfig";
   const ran = (f: Fixture) => existsSync(native(f.log));
   const monitorText = (f: Fixture) => `[core]\n\tfsmonitor = '${f.canary}'\n`;
@@ -633,7 +633,7 @@ describeGit("a repository setting that includes another settings file asks the t
     ["Add worktree", nothing, act((f, service, r) => ({ action: "worktree-add", branch: { new: "added", start: oid(f, "main") }, bootstrapId: service.runner.addWorktreeAdd(native(`${f.h.root}/added`), r.repositoryId) })), branchInclude("added")],
   ];
 
-  caseTest(TASK, "one action of each family: a refusal without the program, and success after the approval", ["shell-double"], async () => {
+  caseTest(TASK, "an include key needs approval for each action family", ["shell-double"], async () => {
     await withSync("include-families", async (service) => {
       const rows: unknown[] = [];
       for (const [name, prepare, run, include = plain] of FAMILIES) {
@@ -654,7 +654,7 @@ describeGit("a repository setting that includes another settings file asks the t
   }, TIMEOUT_MS);
 
   // Contract Δ7: these actions have no trust class. A read of the workspace gives their snapshot, so the read refuses first.
-  caseTest(TASK, "the file actions without a class: the workspace read refuses first, and an old snapshot is stale", ["shell-double"], async () => {
+  caseTest(TASK, "an include key needs approval for the file actions without a class", ["shell-double"], async () => {
     const f = late("include-classless");
     const change = oid(f, "side");
     await withSync("include-classless", async (service) => {
@@ -690,7 +690,7 @@ describeGit("a repository setting that includes another settings file asks the t
   }, TIMEOUT_MS);
 
   // The included file names the program. The control runs plain Git after the switch.
-  caseTest(TASK, "each program type in the included file: the switch that brings the file asks", ["shell-double"], async () => {
+  caseTest(TASK, "an include key needs approval for each program type", ["shell-double"], async () => {
     const TYPES: [string, (f: Fixture) => string, (f: Fixture) => void][] = [
       ["core.fsmonitor", monitorText, (f) => void gitRun(f.h, f.repo, ["status"])],
       ["filter.<driver>.clean", (f) => `[filter "x"]\n\tclean = '${f.canary}'\n`, (f) => (dirty(f), void gitRun(f.h, f.repo, ["add", "f"]))],
@@ -723,7 +723,7 @@ describeGit("a repository setting that includes another settings file asks the t
     const trust = (await service.readTrust(r.repositoryId)).result as unknown as { approvalRequired: object; programs: { other: { names: object[] } } };
     return { read: (await service.readWorkspace(r.repositoryId)).code ?? null, approvalRequired: trust.approvalRequired, other: trust.programs.other.names };
   };
-  caseTest(TASK, "each include key asks in each class with an absent target, and the report names the key", ["shell-double"], async () => {
+  caseTest(TASK, "each include key needs approval in each class, and the report names the key", ["shell-double"], async () => {
     const f = fixture("include-forms");
     const missing = `${f.h.root}/missing.gitconfig`;
     await withSync("include-forms", async (service) => {
@@ -750,7 +750,7 @@ describeGit("a repository setting that includes another settings file asks the t
     }, { environment: nativeEnv() });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "an include of the user asks nothing, and an include inside an included file of the worktree asks", ["shell-double"], async () => {
+  caseTest(TASK, "an include key of the user with a target outside the repository needs no approval, and one in a file of the worktree does", ["shell-double"], async () => {
     for (const inside of [false, true]) {
       const f = fixture(`include-user-${inside}`);
       const outer = `${inside ? f.repo : f.h.root}/outer.gitconfig`;
@@ -763,7 +763,7 @@ describeGit("a repository setting that includes another settings file asks the t
   }, TIMEOUT_MS);
 
   // Control mutation: remove the target check from `includes` in `buildListing`.
-  caseTest(TASK, "an include of the user with a target inside the repository asks, also with an absent target", ["shell-double"], async () => {
+  caseTest(TASK, "an include key of the user with a target inside the repository needs approval", ["shell-double"], async () => {
     for (const [key, target] of [
       ["include", (f) => absoluteIn(f)],
       // Git resolves a relative target from the folder of the global file.
@@ -784,7 +784,7 @@ describeGit("a repository setting that includes another settings file asks the t
   }, TIMEOUT_MS);
 
   // Git reads no target of an inactive condition, so an unreadable one must not end the listing. Control mutation: return the failure of each target in `buildListing`.
-  caseTest(TASK, "an include of the user with a target of unknown location asks, and the repository opens after the approval", ["shell-double"], async () => {
+  caseTest(TASK, "an include key of the user with a target of unknown location needs approval", ["shell-double"], async () => {
     const f = fixture("include-unknown");
     const target = `${f.h.root}/locked/user.gitconfig`;
     await withSync("include-unknown", async (service) => {
@@ -797,8 +797,114 @@ describeGit("a repository setting that includes another settings file asks the t
     }, { environment: nativeEnv(globalWith(f.h, `[includeIf "gitdir:never/"]\n\tpath = ${target}\n`)) });
   }, TIMEOUT_MS);
 
-  // Contract §7 "Mutation trust": Git runs a hook of the new files inside the same step. Control mutation: remove the `hooksPath` term from `hooksFolder` in `buildListing`.
-  caseTest(TASK, "core.hooksPath of the user with a folder inside the repository asks, also when the folder is absent or holds no hook", ["shell-double"], async () => {
+  // Without HOME, as in a normal Windows start, Git takes the folder of HOMEDRIVE and HOMEPATH. Control mutation: remove the `gitHome` read from `buildListing`.
+  caseTest(TASK, "a ~/ value of the user takes the home folder of Git when the environment has no HOME", ["shell-double", "windows-path-rules"], async () => {
+    const f = fixture("include-home");
+    const homeOf = (path: string) => nativeEnv({ ...globalWith(f.h, `[gpg]\n\tprogram = ~/bin/gpg\n[include]\n\tpath = ~/${path}\n`), HOME: undefined, HOMEDRIVE: native(f.h.root).slice(0, 2), HOMEPATH: native(f.h.root).slice(2), USERPROFILE: native(f.h.root) });
+    for (const [path, approvalRequired, other] of [
+      ["repo/absent.gitconfig", ALL, [{ key: "include.path", scope: "global" }]],
+      ["absent.gitconfig", NONE, []],
+    ] as const) {
+      const environment = homeOf(path);
+      expect(Object.keys(environment)).not.toContain("HOME");
+      await withSync("include-home", async (service) => {
+        const r = await register(service, f.repo);
+        // The value of the repository never answers for the home folder.
+        gitRun(f.h, f.repo, ["config", "arbareto.home", "elsewhere"]);
+        expect({ path, ...(await answerOf(service, r)) }).toEqual({ path, read: approvalRequired === ALL ? "TRUST_REQUIRED" : null, approvalRequired, other: [...other] });
+        await service.readTrust(r.repositoryId);
+        expect(service.runner.calls.filter((c) => c.arguments.includes("arbareto.home")).length).toBe(1);
+      }, { environment });
+    }
+  }, TIMEOUT_MS);
+
+  // Control mutation: give `decide` no bound, or forget the path.
+  caseTest(TASK, "an include key of the user with a target that gives no answer needs approval, and only the first listing waits", ["shell-double"], async () => {
+    const f = fixture("include-slow");
+    const target = `${f.h.root}/slow/user.gitconfig`;
+    await withSync("include-slow", async (service) => {
+      const asked = () => service.runner.identityCalls.filter((call) => call.paths.includes(native(target))).length;
+      // Only a stop ends an identity request for the target.
+      service.runner.inject.holdWalk = (kind) => (kind === "identity" && service.runner.identityCalls.at(-1)?.paths.includes(native(target)) ? new Promise(() => {}) : Promise.resolve());
+      const r = await register(service, f.repo);
+      // The bound of the target ends before the read deadline.
+      expect((await service.readWorkspace(r.repositoryId)).code).toBe("TRUST_REQUIRED");
+      const other = [{ key: "include.path", scope: "global" }];
+      expect(await answerOf(service, r)).toEqual({ read: "TRUST_REQUIRED", approvalRequired: ALL, other });
+      await approve(service, r.repositoryId);
+      expect((await service.readWorkspace(r.repositoryId)).state).toBe("succeeded");
+      expect(asked()).toBe(1);
+    }, { environment: nativeEnv(globalWith(f.h, `[include]\n\tpath = ${target}\n`)) });
+  }, TIMEOUT_MS);
+
+  // Control mutation: decide each target in its own call.
+  caseTest(TASK, "the targets of all user includes take one identity request", ["shell-double"], async () => {
+    const f = fixture("include-many");
+    const targets = ["a", "b", "c"].map((name) => `${f.h.root}/${name}.gitconfig`);
+    await withSync("include-many", async (service) => {
+      const r = await register(service, f.repo);
+      const from = service.runner.identityCalls.length;
+      await service.readTrust(r.repositoryId);
+      expect(service.runner.identityCalls.slice(from).map((call) => targets.filter((target) => call.paths.includes(native(target))).length).filter((n) => n > 0)).toEqual([3]);
+    }, { environment: nativeEnv(globalWith(f.h, targets.map((target) => `[include]\n\tpath = ${target}\n`).join(""))) });
+  }, TIMEOUT_MS);
+
+  // Git `read-cache.c` `verify_path` keeps the name `.git` out of a commit, and no other folder name. Control mutation: remove `openStore` from `all`.
+  caseTest(TASK, "a Git folder inside the worktree needs approval in each class, unless .git is a part of its path", ["shell-double"], async () => {
+    const f = fixture("store");
+    const root = f.h.root;
+    const git = (cwd: string, ...args: string[]) => gitRun(f.h, cwd, args);
+    git(root, "init", "-q", "-b", "main", "--separate-git-dir", `${root}/plain/store`, "--", `${root}/plain`);
+    git(root, "init", "-q", "-b", "main", "--separate-git-dir", `${root}/named/store`, "--", `${root}/named`);
+    git(`${root}/named`, "config", "core.worktree", `${root}/named`);
+    // A bare folder beside its worktrees, a linked worktree inside its main worktree, and a submodule.
+    git(root, "clone", "-q", "--bare", "--", f.repo, `${root}/side/.bare`);
+    git(`${root}/side/.bare`, "worktree", "add", "-q", "--detach", `${root}/side/tree`);
+    git(f.repo, "worktree", "add", "-q", "--detach", `${f.repo}/linked`);
+    git(f.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "--", `${root}/side/.bare`, "sub");
+    await withSync("store", async (service) => {
+      for (const [path, approvalRequired, other] of [
+        [`${root}/plain`, ALL, []],
+        [`${root}/named`, ALL, [{ key: "core.worktree", scope: "local" }]],
+        [`${root}/side/tree`, NONE, []],
+        [`${f.repo}/linked`, NONE, []],
+        [`${f.repo}/sub`, NONE, []],
+        [f.repo, NONE, []],
+      ] as const) {
+        const r = await register(service, path);
+        const read = approvalRequired === ALL ? "TRUST_REQUIRED" : null;
+        expect({ path, ...(await answerOf(service, r)) }).toEqual({ path, read, approvalRequired, other: [...other] });
+        if (read !== null) await approve(service, r.repositoryId);
+        expect({ path, state: (await service.readWorkspace(r.repositoryId)).state }).toEqual({ path, state: "succeeded" });
+      }
+    }, { environment: nativeEnv() });
+  }, TIMEOUT_MS);
+
+  // Control mutation: compare only an entry of an unlinked hooks folder, or count only a target of the worktree.
+  caseTest(TASK, "a hook link counts in a linked hooks folder and with a target in the Git folder", ["shell-double", "symlink"], async () => {
+    await withSync("hooks-link-git", async (service) => {
+      for (const [name, link] of Object.entries({
+        "linked folder": (f: Fixture, hooks: string) => {
+          mkdirSync(native(`${f.repo}/tools`));
+          symlinkSync(native(`${f.repo}/late`), native(`${f.repo}/tools/post-checkout`), "file");
+          symlinkSync(native(`${f.repo}/tools`), hooks, "dir");
+        },
+        "entry into the Git folder": (f: Fixture, hooks: string) => (mkdirSync(hooks), symlinkSync(native(`${f.repo}/.git/late`), resolve(hooks, "post-checkout"), "file")),
+        "folder into the Git folder": (f: Fixture, hooks: string) => symlinkSync(native(`${f.repo}/.git/late`), hooks, "dir"),
+      })) {
+        const f = fixture("hooks-link-git");
+        const hooks = native(`${f.repo}/.git/hooks`);
+        rmSync(hooks, { recursive: true, force: true });
+        link(f, hooks);
+        const r = await register(service, f.repo);
+        const { approvalRequired } = (await service.readTrust(r.repositoryId)).result as unknown as { approvalRequired: object };
+        expect({ name, approvalRequired }).toEqual({ name, approvalRequired: { reads: false, commit: name === "folder into the Git folder", sync: true, workbench: true, mergetool: name === "folder into the Git folder" } });
+      }
+    }, { environment: nativeEnv() });
+  }, TIMEOUT_MS);
+
+  // Contract §7 "Hooks folder inside the repository". Control mutation: remove the `hooksPath` term from `hooksFolder` in `buildListing`.
+  caseTest(TASK, "a core.hooksPath folder inside the repository needs approval, also when it is absent or empty", ["shell-double"], async () => {
     const HOOKS = { ...ALL, reads: false };
     const hook = (f: Fixture) => `#!/bin/sh\necho ran >> '${f.log}'\n`;
     // `side` brings the hooks. In `git worktree add`, the inner `git reset` runs in the new worktree, so `post-index-change` comes from there.
@@ -850,7 +956,7 @@ describeGit("a repository setting that includes another settings file asks the t
   }, TIMEOUT_MS);
 
   // Control mutation: give `absentLink` the value false.
-  caseTest(TASK, "a link of the hooks folder to an absent file or folder of the worktree counts as a hook", ["shell-double", "symlink"], async () => {
+  caseTest(TASK, "a hook link without a target counts as a hook", ["shell-double", "symlink"], async () => {
     await withSync("hooks-link", async (service) => {
       for (const folder of [false, true]) {
         const f = fixture("hooks-link");
@@ -874,7 +980,7 @@ describeGit("a repository setting that includes another settings file asks the t
     }, { environment: nativeEnv() });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "an include that comes between the review and the run refuses the run, before and after the approval", ["shell-double"], async () => {
+  caseTest(TASK, "each run checks the include keys", ["shell-double"], async () => {
     const f = late("include-race");
     gitRun(f.h, f.h.root, ["init", "-q", "--bare", "-b", "main", "--", `${f.h.root}/origin.git`]);
     gitRun(f.h, f.repo, ["remote", "add", "origin", native(`${f.h.root}/origin.git`)]);
@@ -901,7 +1007,7 @@ describeGit("a repository setting that includes another settings file asks the t
   }, TIMEOUT_MS);
 
   // Contract §3 `reviewSubmodules`: the read rule gates the superproject. A changed listing refuses a reviewed update.
-  caseTest(TASK, "a submodule update of a superproject with an include asks", ["shell-double"], async () => {
+  caseTest(TASK, "an include key of the superproject needs approval for a submodule update", ["shell-double"], async () => {
     const w = miniWorld("include-submodules", [{ name: "solo", path: "solo", url: "../solo.git" }]);
     const include = (value: string) => miniGit(w, w.sup.dir, ["config", "include.path", value]);
     await withMini(w, "include-submodules", async (service) => {

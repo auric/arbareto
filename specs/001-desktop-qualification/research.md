@@ -4109,7 +4109,8 @@ Known limits (2026-12-25), with no question and no code:
 - A `core.excludesFile`, `core.attributesFile`, or `include.path` value of the repository can be a UNC path. Git reads it when the repository opens, so Windows contacts that host before any question.
 - Network path (2026-12-25): a `file://<host>` URL, and each path that is no plain local path. A plain local path is a drive path, a relative path, or one leading slash and then ordinary Windows names. So a UNC path, a device path (`\\?\`, `\\.\`), and an NT path (`\??\UNC\<host>`) name a host, with each mix of slashes and with percent codes in a file URL. A leading `/proc` or `/dev`, and a `..` name after a leading slash, count as a host too, because the MSYS2 shell of Git for Windows changes such a path.
 - A mapped drive letter also names a host, and no Git output shows that.
-- The service cannot resolve each include target of the user: `~/` in WSL and `%(prefix)/`. Such an entry does not count by the location of its target (2026-12-27).
+- The service cannot resolve an include target of the user with `%(prefix)/` or `~<user>/`. Such an entry does not count by the location of its target (2026-12-27).
+- The service compares only the identities of the roots. So a junction or a link alias of a subfolder of the repository counts as outside (2026-12-27).
 - A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
 - Update of a submodule without a `remote.<name>` key can read a legacy remote file in the Git folder of the submodule. The review then says that the submodule has no remote. A clone does not bring such a file.
 

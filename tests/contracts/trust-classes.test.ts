@@ -51,6 +51,54 @@ describe("the workbench class implies the sync class", () => {
   });
 });
 
+// The listing of a WSL workspace takes the POSIX rules. The runner double gives the facts, so no distro runs.
+describe("a listing with the POSIX rules", () => {
+  type List = typeof trust.listSubmoduleTrust;
+  const guid = "{00000000-0000-4000-8000-000000000000}";
+  const unc = (path: string) => `\\\\wsl.localhost\\D${path.replaceAll("/", "\\")}`;
+  const workspace = { gitInstallationId: crypto.randomUUID(), repositoryId: "r", worktreeRoot: unc("/home/u/r"), gitDirectory: unc("/home/u/r/.git"), commonDirectory: unc("/home/u/r/.git"), worktreeIdentity: [{}, {}], commonIdentity: {}, wsl: { distro: "D", guid, pathEnv: "/usr/bin" } } as unknown as Parameters<List>[1]["workspace"];
+  const entry = (key: string, value: string): trust.ConfigEntry => ({ scope: "global", origin: "file:/etc/x", key, value, exact: true, originBytes: new Uint8Array(), keyValueBytes: new Uint8Array() });
+  // One session has one environment object.
+  const environment = {};
+  const stamp = { size: 1, lastWrite: "0" };
+  const list = async (entries: trust.ConfigEntry[], hooks: string | null, facts: Record<string, object>, runs: string[][] = []) => {
+    const runner = {
+      identities: async (_id: string, _context: object, paths: string[]) => paths.map(() => ({ code: "UNSUPPORTED_REPOSITORY", reason: "absent" })),
+      fileFacts: async ({ files, digest }: { files: { path: string[] }[]; digest: boolean }) =>
+        files.map(({ path }) => {
+          const fact = facts[path.join("/")] ?? { kind: "absent" };
+          return digest ? { ...fact, digest: "0".repeat(64) } : fact;
+        }),
+      run: async ({ arguments: args, stdout }: { arguments: string[]; stdout: { push(bytes: Uint8Array): void } }) => {
+        runs.push(args);
+        stdout.push(new TextEncoder().encode("/home/u/\0"));
+        return { exitCode: 0 };
+      },
+    } as unknown as Parameters<List>[0];
+    const listed = await trust.listSubmoduleTrust(runner, { operationId: "o", signal: new AbortController().signal, workspace }, environment, entries, hooks, { root: "/home/u/r", gitDirectory: null });
+    if (!listed.ok) throw new Error(JSON.stringify(listed));
+    return listed.listing;
+  };
+
+  // Control mutation: count only a link to an absent file.
+  test("a linked hook entry counts without the execute bit, and a plain file does not", async () => {
+    const plain = { kind: "file", executable: false, ownerExecute: false, ...stamp };
+    // The paths are relative to their root, so `hooks` lies in the Git folder.
+    const events = async (facts: Record<string, object>) => (await list([], "/home/u/r/.git/hooks", { hooks: { kind: "directory", executable: true }, ...facts })).hooks.folder.map((h) => h.event);
+    expect(await events({ "hooks/pre-commit": plain })).toEqual([]);
+    expect(await events({ "hooks/pre-commit": { kind: "link", component: 2, relative: true, target: "../../run" }, run: plain })).toEqual(["pre-commit"]);
+    expect(await events({ "hooks/pre-commit": { ...plain, executable: true } })).toEqual(["pre-commit"]);
+  });
+
+  // Control mutation: remove the `gitHome` read from `buildListing`.
+  test("the distro Git gives the home folder of a ~/ value, once for each installation", async () => {
+    const runs: string[][] = [];
+    const required = async (value: string) => (await list([entry("include.path", value)], null, {}, runs)).approvalRequired.reads;
+    expect([await required("~/r/absent"), await required("~/absent"), await required("~other/absent")]).toEqual([true, false, false]);
+    expect(runs.length).toBe(1);
+  });
+});
+
 // git-config(1) of Git 2.56. Control mutation: empty `TUNING_KEYS`, or empty `CREDENTIAL_KEYS`.
 test("a documented tuning key is no connection key, and each other http key is one", () => {
   const is = (key: string) => trust.connectionKey(trust.keyParts(key)!);

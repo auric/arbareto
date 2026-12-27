@@ -215,7 +215,7 @@ caseTest(TASK, "FR-046 and research.md P2: a repository with hooks asks no trust
   expect(upstreamOf(f, "held")).toBe("");
 }, TIMEOUT_MS);
 
-caseTest(TASK, "FR-046: Set upstream and Remove upstream never run an unapproved core.fsmonitor program, set before the open or after the review", SHELL, async () => {
+caseTest(TASK, "FR-046: the index stage read of Set upstream and Remove upstream starts no file system monitor", SHELL, async () => {
   for (const late of [false, true]) {
     const f = build();
     const monitor = canary(f.root, "monitor");

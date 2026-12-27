@@ -91,6 +91,11 @@ export function configGlobalPathArgs(): string[] {
   return [NO_LAZY_FETCH, "var", "GIT_CONFIG_GLOBAL"];
 }
 
+// Contract §7 "Home folder": the empty file holds no key, so the default answers.
+export function homeFolderArgs(): string[] {
+  return read("config", "-z", "--file", "/dev/null", "--type=path", "--default", "~/", "--get", "arbareto.home");
+}
+
 // Research R2 "Machine-readable reads". `--ignore-submodules=dirty` starts no status child in a submodule (research R5).
 export function statusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--find-renames", "--ignore-submodules=dirty");

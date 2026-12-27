@@ -1168,8 +1168,8 @@ The spec requires all seven stories for qualification. No partial increment coun
   - Done 2026-12-26: control on the code of 7f16a90c: when the Escape mark stays, the F10 case of `clone-dialog.test.tsx` is red. The file came back byte for byte.
 - [ ] T450 [US3] Keep a waiting Space or row button when the focus leaves the lists. The press waits for the comparison of its file. Today it is canceled without a text, as in 0.1.8. With the change, it acts on its own file, and the focus stays. The focus or the selection on another file still cancels it. Plan: "Stage key (Space)" row. The code is in the branch `w135-waiting-space`. On 2026-12-27 it was not committed, and the rule waits for the user's approval. Merge it with its cases in `tests/contracts/mark-resolved.test.tsx`. Target: next version (the user confirms).
 - [ ] T453 Trust: a repository-controlled include key requires approval in each class (001 contract §7, 004 FR-069). Tests: `tests/git/program-keys.test.ts`.
-  - Status 2026-12-27: built, with the cases and the red controls. An include key of any scope with a target inside the repository counts too. The approved folders stay approved. Open: the user's approval of the FR-069 sentence, and the WSL run of `tests/wsl/commit-options-wsl.test.ts`.
+  - Status 2026-12-27: built. Open: the user's approval of the two new FR-069 sentences, and the WSL runs.
 - [ ] T454 The index stage read starts no file system monitor (003 contract read 7).
-  - Status 2026-12-27: built. `indexStageArgs` passes `-c core.fsmonitor=false`. Tests: `tests/contracts/sync-commands.test.ts`, `tests/git/upstream.test.ts`, `tests/git/git-settings.test.ts`. The control without the option is red.
-- [ ] T455 Trust: a hooks folder inside the repository requires approval, also when it is absent or empty (001 contract §7).
-  - Status 2026-12-27: built for the classes `commit`, `sync`, `workbench`, and `mergetool`. A link of the hooks folder to an absent file or folder of the worktree counts too. Tests: `tests/git/program-keys.test.ts`, `tests/git/trust.test.ts`. The controls are red.
+  - Status 2026-12-27: built. Tests: `tests/contracts/sync-commands.test.ts`, `tests/git/upstream.test.ts`.
+- [ ] T455 Trust: a hooks folder inside the repository requires approval, also when it is absent or empty (001 contract §7). Tests: `tests/git/program-keys.test.ts`.
+  - Status 2026-12-27: built, with the rules for a hook link and for a Git folder inside the worktree.

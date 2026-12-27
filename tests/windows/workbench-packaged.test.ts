@@ -1234,6 +1234,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const f = fixture("branches", "live-branch-repo");
       const { app, c } = await cdpStart(f, "live-branch");
       try {
+        const ipc = await watchIpc(c);
         await branchActions(c);
         // SC-003: open the list, type, and press Enter. The UIA focus on the branch button is the start state, not an input.
         await pageFocus(app.pid, c, BRANCH_BUTTON);
@@ -1263,12 +1264,21 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         await until<(string | null)[]>(c, "the renamed branch in the new branch list", `[${rowActions("merged")}, ${rowActions("t082-renamed")}]`, ([old, renamed]) => old === "no row" && renamed === "menu");
         await actionsReady(c, "t082-renamed");
         await pageFocus(app.pid, c, localRow("t082-renamed"));
+        // The status read must not refresh the index of the reviewed repository.
+        const status = () => git(f, ["--no-optional-locks", "status", "--porcelain=v2", "-z"]);
+        const before = status();
+        const runs = ipc.finished("run_workbench").length;
         keys(app.pid, "Delete");
         await waitFocus(app.pid, "Cancel", MAX_WAIT_MS);
         keys(app.pid, "Tab");
         await waitFocus(app.pid, DELETE_BUTTON, MAX_WAIT_MS);
         keys(app.pid, "Enter");
-        await waitGit("the delete", () => branchOid(f, "t082-renamed") === "");
+        await waitGit("the delete", () => branchOid(f, "t082-renamed") === "").catch(async (error: Error) => {
+          const call = ipc.finished("run_workbench")[runs];
+          const reply = await fact(async () => (call === undefined ? "no reply" : (({ state, code }) => ({ state, code }))(await ipc.body<{ state?: string; code?: string }>(call))));
+          const page = await fact(() => c.evaluate<unknown>("({ footer: document.querySelector('[data-slot=status-region] footer')?.textContent ?? null, dialogs: [...document.querySelectorAll('[role=dialog],[role=alertdialog]')].map((d) => d.textContent) })"));
+          throw new Error(`${error.message}: ${js({ reply, page, active: await fact(() => active(c)), before, after: await fact(status) })}`);
+        });
       } finally {
         c.close();
         sockets.delete(c);

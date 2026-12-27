@@ -474,12 +474,14 @@ description: "Task list for the History Inspection and Commit View File Actions 
 
 ### Stale reasons of Commit view file actions
 
-- [ ] T138 Add Commit view Delete (`file-actions`) and the ignore-save to the stale-reason list. Today they show "Delete did not start: STALE_REVIEW" or a general refusal. The 005 contract names no reason for them. Moved to 0.1.9 (release lead 2026-12-15).
+- [x] T138 Add Commit view Delete (`file-actions`) and the ignore-save to the stale-reason list. Today they show "Delete did not start: STALE_REVIEW" or a general refusal. The 005 contract names no reason for them. Moved to 0.1.9 (release lead 2026-12-15).
   - Status (2026-12-22): the code and its cases are merged. Control: no stale text turns the T138 cases of `inspection-delete.test.tsx` and `inspection-ignore.test.tsx` red. Open: the user approves the text, as 010 T025.
+  - Done 2026-12-27: the user approved the text on 2026-12-26 (row 246 of the text list for 0.1.9). The code shows exactly that text. The two older texts for changed files and a changed ignore file are the same as in 0.1.8.
 
 ### Post-0.1.8 records (2026-12-20)
 
-- [ ] T139 [US1] Check that a second `pool.initialize()` call is safe in @pierre/diffs 1.5.1. Case: `PoolReady` in `src/frontend/changes/PatchView.tsx` (commit e0bb7500, T105) calls `pool.initialize()` when `isInitialized()` is false. If the Pierre provider starts its own initialize at the same time, the pool gets two calls. Source: post-release review 2026-12-20, unverified suspicion (local scratch review-0118/026-late.md). Smallest step: read the library source. If a second call is not idempotent, let `PoolReady` wait for the start that runs and not start a new one. Then add one failing case in `tests/contracts/patch-pool-ready.test.tsx` first. Related: review-0118/016-019-020.md names a second `PoolReady` suspicion, a start that never settles. Target 0.1.9 (orchestrator default 2026-12-20). Spec: FR-005 to FR-014. Agent: investigator, then implementer. No task dependency.
+- [x] T139 [US1] Check that a second `pool.initialize()` call is safe in @pierre/diffs 1.5.1. Case: `PoolReady` in `src/frontend/changes/PatchView.tsx` (commit e0bb7500, T105) calls `pool.initialize()` when `isInitialized()` is false. If the Pierre provider starts its own initialize at the same time, the pool gets two calls. Source: post-release review 2026-12-20, unverified suspicion (local scratch review-0118/026-late.md). Smallest step: read the library source. If a second call is not idempotent, let `PoolReady` wait for the start that runs and not start a new one. Then add one failing case in `tests/contracts/patch-pool-ready.test.tsx` first. Related: review-0118/016-019-020.md names a second `PoolReady` suspicion, a start that never settles. Target 0.1.9 (orchestrator default 2026-12-20). Spec: FR-005 to FR-014. Agent: investigator, then implementer. No task dependency.
+  - Done 2026-12-27: a second call is safe in @pierre/diffs 1.5.1. `WorkerPoolManager.initialize` returns at once after a finished start. During a start, it returns the promise of that start. So `PoolReady` needs no change and no new case.
 - [ ] T140 Post-release review of the 0.1.8 code of feature 005 (orchestrator default 2026-12-20, rule 6). Read the whole v0.1.7..v0.1.8 diff of the 005 files in `src` and `src-tauri`, with `ponytail-review`, the heuristics review, and `web-design-guidelines` for the UI files. Record the result in research.md R17. Status (2026-12-20): the review in local scratch review-0118/026-late.md read only the late commit e0bb7500 for 005. Not read as a 005 scope: the other v0.1.7..v0.1.8 changes in 005 files, for example `CommitChanges.tsx`, `SubmodulePreview.tsx`, and `commit-changes.ts`. They came with features 013, 016, 024, 025, and 026, and their reviews name unread parts. Target 0.1.9. Agent: reviewer. No task dependency.
 
 ### Submodule change preview (user decisions of 2026-10-30 and 2026-10-31, WP9)
@@ -497,8 +499,10 @@ description: "Task list for the History Inspection and Commit View File Actions 
 
 - [ ] T063 Run the batch 4 verification: `bun install --frozen-lockfile`, `bun run build`, `bun run typecheck`, `bun run export:schemas --check`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`, `bun run test:all` with `ARBARETO_WSL_DISTRO=Ubuntu-26.04`, then `bun run build:service` and `bun run test:windows`. `Local: Rust`. `Local: WSL`. `Local: package`. Pass condition: every command exits 0 with `ORIGIN` lines under this checkout. Copy every record into research.md R17. Control mutation: in `tests/windows/inspection-perf.test.ts`, lower the 500 ms bound to 1 ms. The test must fail. Undo the edit and rerun green. The task passes only after one independent review of batch 4 is recorded in research.md. Spec: SC-001 to SC-011. Depends on T059 to T062, T078 to T086, T093 to T097, T101, and T103.
   - Status (2026-12-20): waits for the T027 part B run. Target 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-27: This is the last full verification with a speed control. The Delete evidence stays in T027 for 0.1.9. Target: next version (moved 2026-12-27; the user confirms).
 - [ ] T064 Run `/speckit-converge` and record the result. Spec: all. Depends on T063.
   - Status (2026-12-20): waits for the T027 part B run. Target 0.1.9 (user decision 2026-12-20).
+  - Status 2026-12-27: It waits for T063. Target: next version (moved 2026-12-27; the user confirms).
 
 ### Shell `content` bytes (finding of 008 batch 3, 2026-11-01)
 

@@ -630,3 +630,4 @@ Then WP10:     T033 -> T034 -> T035
   - Not excluded: a key that Windows accepted and the page did not get, a refusal, and a run that hangs. The red run has no log of the reply or the footer.
   - 77a7245d adds the reply, the footer, and the open dialogs to the error of the case. Two deliberate red runs prove it: each names `STALE_REVIEW`.
   - The ID T194 is in use in the next version, so this task has the ID T195.
+  - 6ef48ae7 adds the class of the focused window to the failure log. With it, the workbench file gave 18 pass, 1 skip.

@@ -457,6 +457,17 @@ Build: full run f014 (the v0.1.2 full run, 2026-11-15 to 2026-11-16) on code `2d
 - T096 control (`t096-c1`), "remove the check from the `force-push` block": the refusal case failed. All 8 refusal entries gave `"code": undefined` in place of `SYNC_UNAVAILABLE`, with `calls: []` expected.
 - T096 depends on 011 T027. 011 research.md R7 "v0.1.2 records (T027, T029, T030)" holds its record.
 
+## R26 Packaged sync typing test (T078), 2026-12-27
+
+- Symptom: the push case of `tests/windows/sync-packaged.test.ts` was sometimes red with an empty commit message.
+- Cause: the UIA `SetFocus` call of the test sometimes puts the Windows focus on an inner WebView window (`Chrome_RenderWidgetHostHWND`). The page then gets no key. No typed text was lost.
+- Old test on app copy `f122377fed3c…` (e86505b3): 1 red in 8 whole-file runs, then 1 red in 24. In the 24 runs, the focus was on that window in 8 of 72 cases. 7 of the 8 recovered.
+- Real input: 450 rounds used only the mouse or the keyboard. 230 of them followed a native dialog without a click. No round was without the page focus. One round read the text length too early; the page had the focus and got the key.
+- Repair (6ef48ae7): the test clicks into the message and requires `document.hasFocus()` before every key. A failure names the class of the focused window.
+- Proof on the same app copy: 20 of 20 whole files were green (4 pass, 1 skip each). The worst response was 77 ms against the 500 ms limit. A forced state was red and named the class.
+- Forced state: a click into the message, a click elsewhere, or Alt+Tab repaired it in 10 of 10 tries each. Tab and F6 did not repair it.
+- Limit: a screen reader can also set the focus through UIA. No test covers that. The check of the natural state is still open.
+
 ## Batch reviews
 
 Each batch verification task passes only after one independent review of its batch is recorded here.

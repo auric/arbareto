@@ -322,6 +322,22 @@ describe("marks (spec FR-011)", () => {
     expect(popover()).toBeNull();
   });
 
+  test("the late question of a mark does not replace the Stop dialog that opened during its review (T452)", async () => {
+    const world = leaving();
+    const respond = world.answers.reviewWorkbench as (args: unknown[]) => unknown;
+    world.answers.reviewWorkbench = undefined;
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(MARK_GOOD));
+    const review = double.pending("reviewWorkbench")!;
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    await answer(review, respond(review.args));
+    expect(text(dialog()!)).toContain("Stop bisect?");
+    expect(popover() === null).toBe(true);
+    expect(runs(double)).toBe(0);
+  });
+
   test("Check out next commit and Stop bisect ask with the same text", async () => {
     const double = await mountWorkbench(workbench, leaving());
     await click(button("Check out next commit", document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));

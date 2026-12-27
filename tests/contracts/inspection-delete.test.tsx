@@ -11,6 +11,7 @@ import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { b64, contextMenu, describedBy, entry, expectChromiumFocus, item, menuItem, menuItems, menuLabels, openCommitView, pressKey, statusBar, tree } from "./commit-fake";
 import { stubLayout } from "./history-fake";
+import { alertDialog, filesPlan, filesReviewed, revertAllUnstaged, rowKey, unstagedPlan, unstagedReviewed } from "./revert-fake";
 import { answer, button, click, createWorld, settle, snapshot, succeeded, text, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 // tasks.md T048 (feature 005, WP7). Stories US2, US4, US7. Spec FR-017 to FR-033, FR-053, FR-054, FR-067. Plan D5, D6, D15 ("Commit view row menu", "Delete confirmation", "Delete run texts"), contract Δ3, Δ8.
@@ -433,6 +434,119 @@ describe("Delete confirmation (DeleteConfirm board, FR-026 to FR-029)", () => {
     expect(dialog()).toBeNull();
     expect(double.count("runWorkbench")).toBe(0);
   });
+});
+
+// tasks.md T452: only the last request opens a dialog, and a late review changes nothing.
+describe("a second request while a delete review runs (plan D15 \"Delete confirmation\", T452)", () => {
+  const A = entry("untracked", "a.txt");
+  const B = entry("unstaged", "b.txt");
+  const FOLDER = [entry("untracked", "logs/1.log"), entry("untracked", "logs/2.log")];
+  const TOKEN_B = fixtureId(0x7d8);
+  const reviews = (double: Awaited<ReturnType<typeof setup>>["double"]) => double.calls.filter((c) => c.operation === "reviewWorkbench");
+  const reviewedB = (p: Plan) => succeeded({ action: "delete", plan: p, workbenchToken: TOKEN_B });
+  const shown = () => [...dialog()!.querySelectorAll("li")].map((li) => text(li));
+  const refusals = { status: rejected("STALE_SELECTION"), "in place": rejected("WORKBENCH_UNAVAILABLE", { reason: "long-path" }) };
+  const byMenu = async (row: HTMLElement, label: string) => {
+    await contextMenu(row);
+    await click(menuItem(label));
+  };
+
+  for (const [name, second, listed, entries, folder] of [
+    ["Del on another file", () => deleteBy(item("Changes", "b.txt")), ["b.txt"], [B], null],
+    ["Shift+Del on another file", () => deleteBy(item("Changes", "b.txt"), true), ["b.txt"], [B], null],
+    ["Delete… of the row menu", () => byMenu(item("Changes", "b.txt"), "Delete…"), ["b.txt"], [B], null],
+    ["Del on a folder", () => deleteBy(item("Changes", "logs")), ["logs/1.log", "logs/2.log"], FOLDER, b64("logs")],
+  ] as const) {
+    test(`${name}: its dialog keeps its files when the first review answers late, and the button deletes them`, async () => {
+      const { double } = await setup([A, B, ...FOLDER]);
+      await deleteBy(item("Changes", "a.txt"));
+      await second();
+      const [first, last] = reviews(double);
+      await answer(last, reviewedB(plan([...entries], { folder })));
+      expect(shown()).toEqual([...listed]);
+      await answer(first, reviewed(plan([A])));
+      expect(shown()).toEqual([...listed]);
+      await click(button("Move to Recycle Bin"));
+      expect(double.calls.filter((c) => c.operation === "runWorkbench").map((c) => c.args[1])).toEqual([{ workbenchToken: TOKEN_B, start: true }]);
+      expect(dialog() === null).toBe(true);
+    });
+  }
+
+  for (const [where, refusal] of Object.entries(refusals)) {
+    test(`a late refusal (${where}) of the first review shows no text and leaves the dialog of the second`, async () => {
+      const { double } = await setup([A, B]);
+      await deleteBy(item("Changes", "a.txt"));
+      await deleteBy(item("Changes", "b.txt"));
+      const [first, last] = reviews(double);
+      await answer(last, reviewedB(plan([B])));
+      const status = statusBar();
+      await answer(first, refusal);
+      expect(shown()).toEqual(["b.txt"]);
+      expect(statusBar()).toBe(status);
+    });
+  }
+
+  test("the first review answers first: no dialog opens for it, and the dialog of the second file opens", async () => {
+    const { double } = await setup([A, B]);
+    await deleteBy(item("Changes", "a.txt"));
+    await deleteBy(item("Changes", "b.txt"));
+    const [first, last] = reviews(double);
+    await answer(first, reviewed(plan([A])));
+    expect(dialog() === null).toBe(true);
+    await answer(last, reviewedB(plan([B])));
+    expect(shown()).toEqual(["b.txt"]);
+  });
+
+  test("Del twice on one file opens one dialog, and Cancel does not bring it back", async () => {
+    const { double } = await setup([A]);
+    await deleteBy(item("Changes", "a.txt"));
+    await deleteBy(item("Changes", "a.txt"));
+    const [first, last] = reviews(double);
+    await answer(last, reviewedB(plan([A])));
+    await click(button("Cancel"));
+    await answer(first, reviewed(plan([A])));
+    expect(dialog() === null).toBe(true);
+  });
+
+  test("Del on a row that refuses is the last request too: the first review opens nothing, and the reason stays", async () => {
+    const { double } = await setup([A, entry("unstaged", "gone.ts", { xy: ".D" })]);
+    await deleteBy(item("Changes", "a.txt"));
+    await deleteBy(item("Changes", "gone.ts"));
+    await answer(reviews(double)[0], reviewed(plan([A])));
+    expect(dialog() === null).toBe(true);
+    expect(statusBar()).toContain("This file is already deleted from the working tree.");
+  });
+
+  test("marked files: another selection during the review does not change the files of the dialog", async () => {
+    const C = entry("untracked", "c.txt");
+    const { double } = await setup([A, B, C]);
+    await click(item("Changes", "a.txt"));
+    await act(async () => void item("Changes", "b.txt").dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
+    await settle();
+    await deleteBy(item("Changes", "b.txt"));
+    await click(item("Changes", "c.txt"));
+    await answer(reviews(double)[0], reviewed(plan([A, B])));
+    expect(shown()).toEqual(["a.txt", "b.txt"]);
+    await click(button("Move to Recycle Bin"));
+    expect(double.pending("runWorkbench")!.args[1]).toEqual({ workbenchToken: TOKEN, start: true });
+  });
+
+  for (const [name, start, answered] of [
+    ["Revert file… on another file", () => rowKey(item("Changes", "b.txt")), () => filesReviewed(filesPlan(["b.txt"]))],
+    ["Revert all unstaged changes…", revertAllUnstaged, () => unstagedReviewed(unstagedPlan(["b.txt"]))],
+  ] as const) {
+    test(`${name}: the late delete review opens nothing over the revert confirmation`, async () => {
+      const { double } = await setup([A, B]);
+      await deleteBy(item("Changes", "a.txt"));
+      await start();
+      const [first, last] = reviews(double);
+      await answer(last, answered());
+      expect(alertDialog() === null).toBe(false);
+      await answer(first, reviewed(plan([A])));
+      expect(alertDialog() === null).toBe(false);
+      expect(dialog() === null).toBe(true);
+    });
+  }
 });
 
 describe("Delete run (plan D15 Delete run texts, FR-033, contract Δ8)", () => {

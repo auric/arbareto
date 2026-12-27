@@ -498,8 +498,11 @@ export function ChangesPane(props: ChangesPaneProps) {
     return { entries: marks === null ? [row.entry] : entries.filter((e) => marks.has(e.entryId)) };
   };
   const deleteWhy = (set: readonly ChangeEntry[]) => deleteReason(set) ?? (files === undefined ? null : files.running ? files.reason : (files.deleteBlock ?? null));
+  // The newest Delete or Revert request. An older delete review opens nothing and shows no text.
+  const asked = useRef(0);
   async function startDelete(row: TreeRow, mode: DeletePlan["mode"], anchor: HTMLElement) {
     if (files === undefined || row.kind === "section" || running.current || (row.kind === "file" && isExtra(row.entry))) return;
+    const mine = ++asked.current;
     const set = deleteSet(row);
     const why = deleteWhy(set.entries);
     if (why !== null) return void (files.running || status(why));
@@ -509,7 +512,7 @@ export function ChangesPane(props: ChangesPaneProps) {
       set.folder,
       files.wsl === true ? "permanent" : mode,
     );
-    if (!mounted.current) return;
+    if (!mounted.current || mine !== asked.current) return;
     if (review.ok || review.inPlace) setConfirm({ review, anchor });
     else status(review.text);
   }
@@ -529,6 +532,7 @@ export function ChangesPane(props: ChangesPaneProps) {
   async function startRevert(row: TreeRow, list: ListName, anchor: HTMLElement) {
     const revert = files?.revert;
     if (files === undefined || revert === undefined || reverting.current) return;
+    asked.current++;
     const set = row.kind === "file" ? revertSet(row, list) : [];
     const why = revertWhy(row, set);
     if (why !== null) return void (files.running || status(why));
@@ -549,6 +553,7 @@ export function ChangesPane(props: ChangesPaneProps) {
   async function startRevertUnstaged(anchor: HTMLElement) {
     const revert = files?.revert;
     if (files === undefined || revert === undefined || reverting.current) return;
+    asked.current++;
     if (unstagedWhy !== null) return void (files.running || status(unstagedWhy));
     const label = actionName(REVERT_UNSTAGED_LABEL);
     const hidden = query === "" ? 0 : covered.filter((e) => !matches(e.path, query)).length;

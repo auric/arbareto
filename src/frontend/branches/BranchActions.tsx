@@ -247,7 +247,8 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (!confirm && error === null && runsAtOnce(plan)) return run(reviewed.token, "switch", display);
     const shown: Overlay = { kind: "switch", anchor, display, target: switchTarget, heldBy: null, preset: known ? choice : null, choice, plan, token: reviewed.token, error };
     // A confirmation that the user closed during the review stays closed.
-    setOverlay((o) => (!confirm || (o?.kind === "switch" && o.display === display) ? { ...shown, ...(o?.kind === "switch" && o.commit ? { commit: true as const } : {}) } : o));
+    // A switch without a dialog never replaces the form that the user opened during the review.
+    setOverlay((o) => ((confirm ? o?.kind === "switch" && o.display === display : o === null) ? { ...shown, ...(o?.kind === "switch" && o.commit ? { commit: true as const } : {}) } : o));
   }
 
   function confirmSwitch(o: Extract<Overlay, { kind: "switch" }>) {
@@ -331,6 +332,9 @@ export function useBranchActions(options: BranchActionsOptions) {
     }, isShown(o));
   }
 
+  /** Opens the dialog of a finished review. A form that the user opened during the review stays. */
+  const openReviewed = (next: Overlay) => setOverlay((o) => o ?? next);
+
   function startDelete(entry: BranchEntry) {
     const reason = reasons(entry).delete;
     if (reason !== null) return onNotice(reason);
@@ -338,10 +342,10 @@ export function useBranchActions(options: BranchActionsOptions) {
       const response = await review({ action: "delete-branch", ref: entry.ref });
       if (response === null) return;
       const reviewed = reviewedOf(response);
-      if (reviewed !== null && !isRefused(response)) return setOverlay({ kind: "delete", entry, plan: reviewed.plan as DeletePlan, token: reviewed.token, error: null, remote: remoteBox(entry) ? { checked: false, plan: null, token: null, error: null } : null });
+      if (reviewed !== null && !isRefused(response)) return openReviewed({ kind: "delete", entry, plan: reviewed.plan as DeletePlan, token: reviewed.token, error: null, remote: remoteBox(entry) ? { checked: false, plan: null, token: null, error: null } : null });
       // Plan D15: the confirmation states `config-in-include`. Other refusals go to the status bar.
       const reason = isObject(response.result) ? response.result.reason : undefined;
-      if (reason === "config-in-include") setOverlay({ kind: "delete", entry, plan: null, token: null, error: refusalText(response, entry.name), remote: null });
+      if (reason === "config-in-include") openReviewed({ kind: "delete", entry, plan: null, token: null, error: refusalText(response, entry.name), remote: null });
       else onNotice(refusalText(response, entry.name));
     });
   }
@@ -357,7 +361,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       const response = await waited(sync.review({ action: "delete-remote-branch", ref: entry.ref }));
       if (response === null) return;
       const reviewed = syncReviewedOf(response);
-      if (reviewed !== null) return setOverlay({ kind: "remote-delete", entry, plan: reviewed.plan, token: reviewed.token });
+      if (reviewed !== null) return openReviewed({ kind: "remote-delete", entry, plan: reviewed.plan, token: reviewed.token });
       onRefusal(remoteRefusalText(response, { tracking: entry.name, branch: null }));
     });
   }

@@ -417,7 +417,7 @@ Then WP10:     T033 -> T034 -> T035
 | FR-117 (US12) | T166, T167, T169, T170, T171, T172, T173 |
 | FR-118 (US4) | T174, T175 |
 | SC-001, SC-002 | T021, T035 |
-| SC-003 | T040, T082 |
+| SC-003 | T040, T082, T195 |
 | SC-004 | T022, T035 |
 | SC-005 | T023, T098 |
 | SC-006 | T004, T024, T025 |
@@ -428,7 +428,7 @@ Then WP10:     T033 -> T034 -> T035
 | SC-011 | T052 |
 | SC-012 | Moved to a later feature (T078) |
 | SC-013 | T035, T063, T084 |
-| SC-014 | T038, T040, T042, T082, T101, T179, T180 |
+| SC-014 | T038, T040, T042, T082, T101, T179, T180, T195 |
 | SC-015 | T053 |
 | SC-016 | T054, T062 |
 | SC-017 | T130, T132, T133, T134, T135, T179 |
@@ -624,3 +624,9 @@ Then WP10:     T033 -> T034 -> T035
   - (8) Default branch: "Arbareto does not know the default branch of {remote}. Fetch {remote}, then try again."
   - (9) Detached HEAD: "HEAD is detached. Switch to a branch first."
   - (10) Edit the commit list: "To edit the list of commits, right-click a commit in History and select Rebase current branch interactively onto here…"
+- [ ] T195 [US2] Find why a packaged branch delete did not happen in one run. Case: "a toolbar switch in three inputs, then create, rename, and delete a branch by keyboard" in `tests/windows/workbench-packaged.test.ts`. On app copy `f122377fed3c…` of e86505b3, `t082-renamed` was still there 30 s after Enter. The task closes when a red run names the cause, and the repair of that cause is proved. Whether 0.1.9 ships with this open task is the user's decision. That decision is open. `Local: package`. Spec: SC-003, SC-014. No task dependency.
+  - Facts, 2026-12-27, Windows Sandbox: 1 of 33 runs of the case is red. A loop under a planned CPU load made 211 deletes, with 0 red. 10 deletes without load gave 0 red. 20 fresh Sandbox runs in the same order gave 0 red. Two load files ended red for another reason: they made fewer than the wanted 100 deletes.
+  - The focus was on Delete before Enter. A check of all code and test paths found no path that ends without a text.
+  - Not excluded: a key that Windows accepted and the page did not get, a refusal, and a run that hangs. The red run has no log of the reply or the footer.
+  - 77a7245d adds the reply, the footer, and the open dialogs to the error of the case. Two deliberate red runs prove it: each names `STALE_REVIEW`.
+  - The ID T194 is in use in the next version, so this task has the ID T195.

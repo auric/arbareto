@@ -794,6 +794,10 @@ Open: the merge tool start stall (plan O-19, R21 N3). 874152e adds its diagnosti
 - 2026-12-27, Time of that wait is the comparison read. Its median is 202 ms with 20 files and 218 ms with 30,000 files. With a 1 MB diff, it is 515 ms. After a stage, the sum is about 0.4 s in a small repository and 1.5 s in a large one.
 - 2026-12-27, Other files on app copy `930f68e9c7a9…`, Windows Sandbox, 0 fail. Pass and skip counts follow. Interactive rebase 10 and 0, sync typing 4 and 1, commit menu 16 and 2. Commit options 1 and 0, options access 3 and 0. App start 20 and 0, inspection 21 and 2, revert 7 and 5, typed text 1 and 1.
 - 2026-12-27, Continue after a resolved conflict of a cherry-pick gives the same result as Git (1 pass, tests 4d86f53f). Contracts on d6f5d709: 11,586 pass, 45 skip, 0 fail. Typecheck and schemas are current.
+- 2026-12-27, Source e86505b3. Contracts: 11,603 pass, 45 skip, 0 fail. Typecheck and schemas are current.
+- 2026-12-27, App copy `f122377fed3c…` of e86505b3, Windows Sandbox. T135 is green in 5 of 5 runs. Green too: the Space focus case, permanent delete, Cancel in Save as, and the late review (005 T452).
+- 2026-12-27, Other files on app copy `f122377fed3c…`, 0 fail. Pass counts follow. Inspection 22, revert 7, commit menu 17, remote delete 7, tags and branches 8. Bisect 1, bisect access 4, file tools 12.
+- 2026-12-27, One open red on app copy `f122377fed3c…`: the delete step of the branch case in `workbench-packaged.test.ts`. T195 holds the facts.
 
 ## R31 Submodules tree and branch marks (user decisions of 2026-11-03)
 

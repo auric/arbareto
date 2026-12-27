@@ -821,6 +821,36 @@ caseTest("T035", "Apply and Pop count an ignored file in a folder that HEAD or t
   expect(got).toEqual(want);
 }, TIMEOUT_MS);
 
+// Feature 015 FR-038. Git lists a renamed folder as single files, so the review counts the file that the entry adds there. A review without a run is a Cancel.
+// Control: drop the added files in `replacedCount` (stash.ts). Each row must then lose the file with no count.
+caseTest("T035", "Apply, Pop, and Create branch count an ignored file that the entry adds below its renamed folder, and Cancel changes nothing", SHELL, async () => {
+  const h = hostFor("ignored-loss-entry-folder");
+  const from = template(h);
+  const got: Record<string, string> = {};
+  const actions = ["stash apply", "stash pop", "stash branch"];
+  for (const action of actions) {
+    const { repo, git } = copyWith(h, from, "*.log", []);
+    const file = `${repo}/new/extra.log`;
+    for (const name of ["one", "two"]) h.write(`${repo}/old/${name}.txt`, `${name}\n1\n2\n3\n`);
+    git("add", "old");
+    git("commit", "-q", "-m", "base");
+    git("mv", "old", "new");
+    h.write(file, "entry\n");
+    git("add", "-f", "new/extra.log");
+    git("stash", "push", "-q");
+    h.write(file, "mine\n");
+    const state = () => [h.read(file)?.toString(), readdirSync(repo).sort(), git("status", "--porcelain"), git("for-each-ref"), git("stash", "list"), git("symbolic-ref", "HEAD")];
+    const before = state();
+    let reviewed: unknown = null;
+    const said = await reviewAndRun(repo, ACTIONS[action]!.payload((rev) => git("rev-parse", "--verify", rev)), () => {
+      reviewed = state();
+    });
+    expect({ action, reviewed }).toEqual({ action, reviewed: before });
+    got[action] = `${said}, ${h.read(file)?.toString() === "mine\n" ? "kept" : "LOST"}`;
+  }
+  expect(got).toEqual(Object.fromEntries(actions.map((action) => [action, "succeeded, counts 1, LOST"])));
+}, TIMEOUT_MS);
+
 // Feature 010 FR-043 and FR-044 for a pick. Control: drop `undecided` in `pickWay` (commit-actions.ts). The row `later` must then lose the file with no word.
 caseTest("T035", "a pick of two commits refuses or warns at a folder that Git cannot list, and other names of that kind give no question", SHELL, async () => {
   const h = hostFor("ignored-loss-pick");

@@ -90,6 +90,7 @@ A preview release for Windows 11 x64.
 - Rename of a remote now refuses a name that would stop Git halfway. "Prune…" shows how many branches Git deleted, also after a failure.
 - "Open in merge tool", "Choose ours", and "Choose theirs" now work at once after you approve the trust question.
 - A double click on Stage or Unstage no longer acts on the next file too.
+- When you stage or resolve a file and then go to the commit message or to another file at once, the focus stays there. Before, the next Space could act on a different file.
 - "Next hunk" and "Previous hunk" now scroll to each hunk, also in long diffs. In History and in a comparison of commits, they now also work in the word diff.
 - "Show diff" (D) in "Find in files…" now goes to the line of the match, not to the start of the block. The diff of another file no longer jumps. Back from Blame also keeps your selected file.
 - In 0.1.8, a match in the selected commit did not show while a comparison was open, for example "Compare with working tree". Now the comparison closes and the match shows.

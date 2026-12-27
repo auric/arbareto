@@ -378,7 +378,7 @@ Added 2026-12-22. The user approved the texts below on 2026-12-26.
 - Skip when the commit can go: tooltip "Skip can leave the current commit out of the rebased branch."; title "Skip this step?"; body "Skip can leave commit <short> out of the rebased branch."; button "Skip step".
 - Keyboard shortcut list: heading "Rebase: commit list"; rows "Move the commit up" and "Move the commit down".
 
-Added 2026-12-26 (T067). These texts join two approved Commit view sentences, and they wait for approval.
+Added 2026-12-26 (T067). These texts join two approved Commit view sentences. The user approved them on 2026-12-27.
 
 - A message that Arbareto cannot write in exact UTF-8, in the message pane, on the row, and as a reason for Start: "Arbareto supports only commit messages in UTF-8."
 - A refused review or run: "Rebase did not start. Arbareto supports only commit messages in UTF-8."

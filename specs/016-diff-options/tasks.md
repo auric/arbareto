@@ -244,6 +244,7 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B2, B4, B5, and B6 are met. B1 is missed: at most 197.1 ms against 150 ms. B3 is missed: 772 ms cold and 743.4 ms warm against 300 ms. Each miss waits for the user's decision. Open: B7 by hand. The records are in research.md R7.
   - Status 2026-12-26: accepted by the user on 2026-12-26. B1 at most 197.1 ms (150 ms). B3 772 ms cold and 743.4 ms warm (300 ms). Repair planned after 0.1.9. Open: B7 by hand.
   - Status 2026-12-26: open: only B7, the comparison by hand with Git Extensions. The user has the question to move B7 to the next version.
+  - Status 2026-12-27: B7, the comparison by hand with Git Extensions, moves to the next version (user decision 2026-12-27). B7 is not verified in 0.1.9. Target: next version.
 
 ---
 

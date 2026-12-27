@@ -168,7 +168,7 @@ A developer opens a large commit workspace. Many untracked files sit in their ow
 
 1. **Given** 1,248 untracked files and 10 modified files. **When** the workspace opens. **Then** the modified files show first, and the Untracked section shows its count and starts collapsed.
 2. **Given** the tree layout. **When** I right-click an untracked folder. **Then** the menu offers Stage folder, Add to .gitignore, Add to info/exclude, Copy path, and Show in Explorer.
-3. **Given** a file row with pointer hover or keyboard focus. **When** I select its stage button or press Space. **Then** only that file is staged, and focus moves to the next row.
+3. **Given** a file row with pointer hover or keyboard focus. **When** I select its stage button or press Space. **Then** only that file is staged, and focus moves to the next row. When I moved the focus to another control before the answer, it stays there (changed 2026-12-27; 001 plan.md "Stage key").
 4. **Given** three selected files. **When** I select "Stage selected (3)". **Then** all three are staged in one index update, or none is staged and the reason shows.
 5. **Given** a diff with three hunks. **When** I select "Stage hunk" on the second hunk. **Then** only that hunk is staged, as in feature 001.
 6. **Given** a selection of three changed lines in the diff. **When** I select "Stage 3 lines" or press S while the diff has focus. **Then** only those lines are staged, and the working file stays unchanged.

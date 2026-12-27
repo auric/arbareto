@@ -786,6 +786,14 @@ Open: the merge tool start stall (plan O-19, R21 N3). 874152e adds its diagnosti
 - T135 (SC-017) passed in f017 in 59.2 s. The case changed after v0.1.4 (commit 62502c15).
 - The f017 driver also set the screenshots folder for this step. So this time does not compare with f011 to f015.
 - 2026-12-27, T135 on app copy `ab4676cef3d8…` of 1afac335, Windows Sandbox. The live file gave 16 pass, 1 skip (N5, own shell user), 1 fail. T135 failed with "Mark resolved of b.txt did not happen within 30000 ms". Three more runs of T135 were green.
+- 2026-12-27, T179, app copy `930f68e9c7a9…` of d6f5d709, Windows Sandbox. T135 is green in 10 of 10 runs alone and in 3 runs of the live file. At tests 4d86f53f, the live file gave 18 pass, 1 skip (N5, own shell user).
+- 2026-12-27, T179, focus case: Space on a file, then a click into the commit message. 6 of 6 runs are green. The click came 40 to 54 ms after Space, and the answer after 698 to 1,151 ms. Control on the app of 1afac335: 6 of 6 runs are red, and only the focus is wrong.
+- 2026-12-27, T179, random orders of keys in the DOM tests: no unexplained loss, and no act on a wrong file. Four presses did nothing, because the row came back while the action ran (busy rule). Two presses did nothing, because Unstage is refused during a merge.
+- 2026-12-27, T179, contrast of the reason line. `ReasonLine` uses Muted text, and the comparison pane has the Canvas background. `inspection-packaged` measured this pair in the same pane on app copy `930f68e9c7a9…` ("term Commit"). Light 5.74:1, dark 6.88:1, forced colors 21:1. The need is 4.5:1. No case measures the reason line itself.
+- 2026-12-27, Known limit, the same in 0.1.8. A Space on a file whose comparison still loads waits. When the focus leaves the lists, the Space is canceled without a text. Nothing is staged, and no other file changes. The next version changes this rule.
+- 2026-12-27, Time of that wait is the comparison read. Its median is 202 ms with 20 files and 218 ms with 30,000 files. With a 1 MB diff, it is 515 ms. After a stage, the sum is about 0.4 s in a small repository and 1.5 s in a large one.
+- 2026-12-27, Other files on app copy `930f68e9c7a9…`, Windows Sandbox, 0 fail. Pass and skip counts follow. Interactive rebase 10 and 0, sync typing 4 and 1, commit menu 16 and 2. Commit options 1 and 0, options access 3 and 0. App start 20 and 0, inspection 21 and 2, revert 7 and 5, typed text 1 and 1.
+- 2026-12-27, Continue after a resolved conflict of a cherry-pick gives the same result as Git (1 pass, tests 4d86f53f). Contracts on d6f5d709: 11,586 pass, 45 skip, 0 fail. Typecheck and schemas are current.
 
 ## R31 Submodules tree and branch marks (user decisions of 2026-11-03)
 

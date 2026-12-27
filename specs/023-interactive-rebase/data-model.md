@@ -28,7 +28,7 @@
 | `clean` | boolean | porcelain v2 without untracked and submodules |
 | `autoSquash` | {value, scope, file} or null | the trust listing (`--show-scope --show-origin`), last value of `rebase.autoSquash` |
 | `autosquashOrder` | {oid, action}[] or null | `autosquash.ts` (plan.md D3); null when `cat-file --batch-check` stops on a name (research R6). The editor then offers no Autosquash order (approved 2026-12-11). |
-| `digest` | SHA-256 hex | canonical JSON of all fields but `clean` and `autosquashOrder` |
+| `digest` | SHA-256 hex | canonical JSON of all fields but `clean`, `autosquashOrder`, and the `encodingUnsupported` mark of the setting (§2 RangeCommit) |
 
 RangeCommit: {oid, parents: ObjectId[], title, author, message, messageCut, invalidUtf8, encodingUnsupported?}. `title` follows Git's `format_subject`. `message` is the raw message up to `COMMIT_MESSAGE_BYTES`; `messageCut` marks a longer one. `invalidUtf8` marks a name, email, title, or full message that is not UTF-8. The text fields keep a leading BOM. `%B` ends at a NUL byte, so `message` holds only the part before the first NUL, and `messageCut` stays false (shortcut, research R15 "Probe results"). `encodingUnsupported` is true when the message is not UTF-8 or `i18n.commitEncoding` names another encoding. Else it is absent. The digest does not cover the mark of the setting (added 2026-12-26).
 

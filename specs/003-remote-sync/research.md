@@ -466,7 +466,8 @@ Build: full run f014 (the v0.1.2 full run, 2026-11-15 to 2026-11-16) on code `2d
 - Repair (6ef48ae7): the test clicks into the message and requires `document.hasFocus()` before every key. A failure names the class of the focused window.
 - Proof on the same app copy: 20 of 20 whole files were green (4 pass, 1 skip each). The worst response was 77 ms against the 500 ms limit. A forced state was red and named the class.
 - Forced state: a click into the message, a click elsewhere, or Alt+Tab repaired it in 10 of 10 tries each. Tab and F6 did not repair it.
-- Limit: a screen reader can also set the focus through UIA. No test covers that. The check of the natural state is still open.
+- Natural state: 90 short starts gave the state 8 times, each time after the UIA call. One click repaired each: 6 of 6 on the message, 2 of 2 on the window header. In one earlier whole-file run, a click on the header did not repair it, and Alt+Tab did. The reason for that difference is not known.
+- Limit: a screen reader can also set the focus through UIA. No test covers that.
 
 ## Batch reviews
 

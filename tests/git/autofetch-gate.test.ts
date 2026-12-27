@@ -454,6 +454,7 @@ const noFetch = (reason: string, value?: string) => (ran: Ran) => {
 
 caseTest(TASK, "`trust`: a program without approval skips without a prompt or a fetch", ["shell-double"], async () => {
   await gateCase("t027-trust", { setup: (h, clone) => gitRun(h, clone, ["config", "remote.origin.uploadpack", "git-upload-pack"]) }, noFetch("trust"));
+  await gateCase("t453-include", { setup: (h, clone) => gitRun(h, clone, ["config", "includeIf.onbranch:never.path", "missing.gitconfig"]) }, noFetch("trust"));
 }, 120_000);
 
 // 003 contract Δ3 `sync` step 2: with `approvalRequired.sync`, a changed fingerprint after the review gives TRUST_CHANGED.

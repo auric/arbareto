@@ -830,6 +830,8 @@ describe("change check with suppressed hints (contract §8 \"Change check\")", (
         const built = buildF18(gitPath(), "t088-new-candidate", "files");
         const repo = repoOf(built);
         const { repositoryId } = await service.register(repo);
+        // The include below needs an approval (contract §7).
+        expect((await service.approveTrust(repositoryId)).state).toBe("succeeded");
         await read(service, repositoryId, FULL);
         // The first listing names every candidate file first.
         expect(ranFullRead((await read(service, repositoryId, CHANGES)).calls)).toBe(true);

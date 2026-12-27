@@ -466,7 +466,8 @@ caseTest(TASK, "FR-067 and contract §7: the read and the save run no configured
   const editor = canary(f.root, "editor");
   const helper = canary(f.root, "helper");
   const tool = canary(f.root, "tool");
-  for (const [key, v] of [["core.editor", editor.command], ["credential.helper", `!${helper.command}`], ["merge.tool", "canary"], ["mergetool.canary.cmd", tool.command], ["mergetool.canary.path", tool.command], ["commit.template", "https://user:secret@host.invalid/t"]]) git(f, ["config", "set", "--local", key!, v!]);
+  const monitor = canary(f.root, "monitor");
+  for (const [key, v] of [["core.editor", editor.command], ["core.fsmonitor", monitor.command], ["credential.helper", `!${helper.command}`], ["merge.tool", "canary"], ["mergetool.canary.cmd", tool.command], ["mergetool.canary.path", tool.command], ["commit.template", "https://user:secret@host.invalid/t"]]) git(f, ["config", "set", "--local", key!, v!]);
   await withConfig("t050-programs", f, async (service) => {
     const { r, gitInstallationId } = await open(service, f.repo);
     const s = await settings(service, gitInstallationId, f, r.repositoryId);
@@ -477,5 +478,5 @@ caseTest(TASK, "FR-067 and contract §7: the read and the save run no configured
     expect(outcome(response)).toEqual({ state: "succeeded", code: undefined });
     expect(JSON.stringify([s, shown, response, service.log()])).not.toContain("secret");
   });
-  for (const c of [editor, helper, tool]) expect({ log: c.log, exists: existsSync(c.log) }).toEqual({ log: c.log, exists: false });
+  for (const c of [editor, helper, tool, monitor]) expect({ log: c.log, exists: existsSync(c.log) }).toEqual({ log: c.log, exists: false });
 }, TIMEOUT_MS);

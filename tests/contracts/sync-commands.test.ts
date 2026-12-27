@@ -68,7 +68,7 @@ const READS: [string, string[], string[]][] = [
   ["IDs and parents of the todo commits", sync.commitParentsArgs(), [...R, "rev-list", "--no-walk=unsorted", "--parents", "--stdin"]],
   ["options of a sequence", sync.stdinConfigArgs(), [...R, "config", "--file", "-", "--no-includes", "--null", "--list"]],
   ["changed working files", sync.worktreeChangesArgs(), [...R, "diff-files", "--name-only", "-z", "--no-relative"]],
-  ["continue index listing", sync.indexStageArgs(), [...R, "ls-files", "--stage", "-z"]],
+  ["continue index listing", sync.indexStageArgs(), [...R, "-c", "core.fsmonitor=false", "ls-files", "--stage", "-z"]],
   ["Git-resolved path", sync.gitPathArgs("index.lock"), [...R, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"]],
   ["merge message preview", sync.mergeMessageArgs(), [...R, "fmt-merge-msg"]],
 ];

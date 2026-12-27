@@ -4025,7 +4025,7 @@ Sources: the Bun documentation in `bun-types` `1.4.2` (`docs/bundler/html-static
 
 ## R16. Configuration keys that start a program (2026-12-24)
 
-Sources: the installed git-config(1) of Git 2.56.0.windows.2 with its linked pages, and the git-config page for 2.55.0 on git-scm.com. Each program key of the 2.55 page is also in the 2.56 page. Git 2.56 adds no key that starts a program. "Listed" means that `programKey` in `src/git-service/trust.ts` returns the key. "Case" names a test in `tests/git/program-keys.test.ts` that runs the program with a real Git. "Probe" means a one-time run of Git 2.56.0.windows.2 with a canary program.
+Sources: the installed git-config(1) of Git 2.56.0.windows.2 with its linked pages, and the git-config page for 2.55.0 on git-scm.com. Each program key of the 2.55 page is also in the 2.56 page. Git 2.56 adds no key that starts a program. "Listed" means that `programKey` in `src/git-service/trust.ts` returns the key. The include row is the exception: `buildListing` counts these entries. "Case" names a test in `tests/git/program-keys.test.ts` that runs the program with a real Git. "Probe" means a one-time run of Git 2.56.0.windows.2 with a canary program.
 
 The classes are the trust classes of contract §7: `reads`, `commit`, `sync`, `workbench`, `mergetool`, `difftool`, and `revision`.
 
@@ -4035,7 +4035,8 @@ The classes are the trust classes of contract §7: `reads`, `commit`, `sync`, `w
 |---|---|---|
 | `filter.<driver>.clean`, `.smudge`, `.process` | `status`, `commit`, `checkout`, `merge`, `rebase`, `stash`, `cat-file --filters` | As before. |
 | `core.fsmonitor` | Each command that refreshes the index | As before. |
-| `core.hooksPath`, `hook.<name>.command` | `commit`, `merge`, `rebase`, `push`, `checkout` | The hook rules of contract §7. `hook.<name>.command` has no class of its own. |
+| `core.hooksPath`, `hook.<name>.command` | `commit`, `merge`, `rebase`, `push`, `checkout` | The hook rules of contract §7. `hook.<name>.command` has no class of its own. **Changed (2026-12-27):** `core.hooksPath` from any scope counts when its folder lies inside the repository, also when the folder is absent or holds no hook. Classes `commit`, `sync`, `workbench`, `mergetool`. Cases. |
+| `include.path`, `includeIf.<condition>.path` | Each command that reads the configuration | **New (2026-12-27).** Each class. The key names no program, but its target can, and an action can make the target active. So an entry of the repository counts, and so does an entry of any scope with a target inside the repository. The target can be absent and the condition inactive. Cases. |
 | `gc.recentObjectsHook` | `commit`, `fetch`, `merge`, and `rebase`: `git maintenance run --auto` with `maintenance.strategy=gc` | **New.** `commit`, `sync`, `workbench`. Git runs each value, so an empty last value hides nothing. Case. |
 | `core.sshCommand`, `core.askPass`, `credential.helper`, `credential.<url>.helper` | `fetch`, `push`, `ls-remote`, and submodule updates. Also each smudge run of the LFS filter, because it downloads files | `sync` as before. **New:** the classes of `filter.<driver>.smudge`. Cases with a branch switch. |
 | `remote.<name>.uploadpack`, `.receivepack` | `fetch`, `push` | `sync`. **Changed:** each value counts. Git uses the first value (`remote.c` `handle_config`), and the service read the last one. Cases. |
@@ -4055,7 +4056,6 @@ The classes are the trust classes of contract §7: `reads`, `commit`, `sync`, `w
 | Key | Reason |
 |---|---|
 | `submodule.<name>.update` with `!` | The submodule review shows each local value that Git did not write, before the update. |
-| `include.path`, `includeIf.<condition>.path` | They start no program. The listing holds each entry of an included file with its scope, so the rules above see it. |
 | `core.editor`, `sequence.editor` | The environment policies set `GIT_EDITOR`, and the rebase policy also sets `GIT_SEQUENCE_EDITOR`. `commit --file=-` starts no editor. |
 | `core.pager`, `pager.<cmd>` | Git starts a pager only for a terminal. The service gives Git a pipe. |
 | `uploadpack.packObjectsHook` | Git reads it only from protected configuration, not from the repository (git-config(1)). |
@@ -4109,6 +4109,7 @@ Known limits (2026-12-25), with no question and no code:
 - A `core.excludesFile`, `core.attributesFile`, or `include.path` value of the repository can be a UNC path. Git reads it when the repository opens, so Windows contacts that host before any question.
 - Network path (2026-12-25): a `file://<host>` URL, and each path that is no plain local path. A plain local path is a drive path, a relative path, or one leading slash and then ordinary Windows names. So a UNC path, a device path (`\\?\`, `\\.\`), and an NT path (`\??\UNC\<host>`) name a host, with each mix of slashes and with percent codes in a file URL. A leading `/proc` or `/dev`, and a `..` name after a leading slash, count as a host too, because the MSYS2 shell of Git for Windows changes such a path.
 - A mapped drive letter also names a host, and no Git output shows that.
+- The service cannot resolve each include target of the user: `~/` in WSL and `%(prefix)/`. Such an entry does not count by the location of its target (2026-12-27).
 - A `.lfsconfig` file can hold an LFS URL, and the configuration listing does not show it.
 - Update of a submodule without a `remote.<name>` key can read a legacy remote file in the Git folder of the submodule. The review then says that the submodule has no remote. A clone does not bring such a file.
 

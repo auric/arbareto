@@ -354,6 +354,7 @@ describe("020 T039 commit options in the distro", () => {
     h.write(included, `[commit]\n\ttemplate = ${path}\n`);
     await withWsl(w, `t039-${builds}`, async (s) => {
       const { repositoryId } = await open(s, w, repo);
+      await approve(s, repositoryId);
       for (const [scope, set, origin] of [
         ["local", [["include.path", included]], `file:${included}`],
         ["worktree", [["--unset", "include.path"], ["extensions.worktreeConfig", "true"], ["--worktree", "commit.template", path]], "file:.git/config.worktree"],

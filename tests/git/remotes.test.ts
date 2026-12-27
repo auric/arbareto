@@ -229,7 +229,9 @@ describeGit("listRemotes (T007)", () => {
     f.h.write(`${f.repo}/.git/extra.config`, '[remote "inc"]\n\turl = https://example.invalid/inc.git\n');
     git(f, ["config", "include.path", "extra.config"]);
     await withSync("t007-include", async (service) => {
-      const v = await list(service, await register(service, f.repo));
+      const r = await register(service, f.repo);
+      expect((await service.approveTrust(r.repositoryId)).state).toBe("succeeded");
+      const v = await list(service, r);
       expect(rowOf(v, "inc").fetchUrls.map((u) => u.scope)).toEqual(["local"]);
       expect(rowOf(v, "inc").editable).toEqual({ reason: "remote-outside-repository-config", source: "include" });
       expect(rowOf(v, "own").editable).toBe(true);

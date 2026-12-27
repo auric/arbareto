@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 011 plan.md D9 "Trust" (T008): `approvalRequired.workbench` implies `approvalRequired.sync`, so the one `sync` gate covers the combined delete.
-// trust.ts builds both flags from the same input, folder, and hooks-path terms, then from the hook events and the program classes below.
+// trust.ts builds both flags from the same input, include, folder, and hooks-path terms, then from the hook events and the program classes below.
 
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { printOrigin } from "../origin";
 import * as trust from "../../src/git-service/trust";
 
@@ -31,6 +32,22 @@ describe("the workbench class implies the sync class", () => {
   test("every workbench hook event is a sync hook event", () => {
     expect(trust.WORKBENCH_EVENTS.size).toBeGreaterThan(0);
     expect([...trust.WORKBENCH_EVENTS].filter((event) => !trust.SYNC_EVENTS.has(event))).toEqual([]);
+  });
+
+  // The listing of local entries without a hooks folder sends no runner request. Control mutation: keep `inputLimited` in one class of `buildListing`.
+  test("an include key of the repository sets each class, so also both of these", async () => {
+    const root = import.meta.dir;
+    const workspace = { repositoryId: "r", worktreeRoot: root, gitDirectory: join(root, ".git"), commonDirectory: join(root, ".git"), worktreeIdentity: [{}, {}], commonIdentity: {} } as unknown as Parameters<typeof trust.listSubmoduleTrust>[1]["workspace"];
+    const classes = async (key: string) => {
+      const entry: trust.ConfigEntry = { scope: "local", origin: "file:.git/config", key, value: "absent", exact: true, originBytes: new Uint8Array(), keyValueBytes: new Uint8Array() };
+      const listed = await trust.listSubmoduleTrust({} as Parameters<typeof trust.listSubmoduleTrust>[0], { operationId: "o", signal: new AbortController().signal, workspace }, {}, [entry], null, { root, gitDirectory: null });
+      if (!listed.ok) throw new Error("no listing");
+      const { open: _always, ...rest } = listed.listing.approvalRequired;
+      expect(listed.listing.inputLimited).toBe(false);
+      return Object.values(rest);
+    };
+    for (const key of ["include.path", "includeif.onbranch:x.path"]) expect([key, await classes(key)]).toEqual([key, Array(7).fill(true)]);
+    for (const key of ["include.x.path", "includeif.path", "include.other"]) expect([key, await classes(key)]).toEqual([key, Array(7).fill(false)]);
   });
 });
 

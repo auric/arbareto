@@ -847,7 +847,7 @@ describe("approval required for reads and for commit (contract §7 \"Mutation tr
       const { environment } = ownGlobal(built, [["core.hooksPath", ".githooks"]]);
       await withService({ name: "t071-global-hooks-path", environment }, async (service) => {
         const { repositoryId, generation } = await service.register(repo);
-        expect((await trustOf(service, repositoryId)).approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: false, mergetool: false });
+        expect((await trustOf(service, repositoryId)).approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: true, mergetool: true });
         const { workspace } = await readBoth(service, repositoryId, generation);
         expect(outcome(workspace)).toEqual(SUCCEEDED);
         expect(ran([canary.log])).toEqual([]);
@@ -1995,6 +1995,7 @@ describe("shared listing (contract §7 \"Shared listing\")", () => {
         config(repo, "include.path", slash(target));
         expect(existsSync(target)).toBe(false);
         const { repositoryId } = await service.register(repo);
+        await approve(service, repositoryId);
         // The first read after registration keeps no tuple (contract §7 "Shared listing").
         expect(outcome(await service.readWorkspace(repositoryId))).toEqual(SUCCEEDED);
 
@@ -2143,7 +2144,7 @@ describe("inside and outside (contract §7 \"Inside and outside\")", () => {
       expect(service.runner.calls.slice(from).map((c) => c.arguments.join(" ")).sort()).toEqual([configListArgs().join(" "), hooksPathArgs().join(" ")].sort());
       const hooks = (trust.hooks as ClassifiedHook[]).filter((h) => h.event === "pre-commit");
       expect(hooks.map((h) => ({ folder: h.path !== undefined, repositoryControlled: h.repositoryControlled }))).toEqual([{ folder: true, repositoryControlled: true }]);
-      expect(trust.approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: false, mergetool: false });
+      expect(trust.approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: true, mergetool: true });
       // A hooks-folder hook blocks no read (contract §7 "Mutation trust").
       expect(outcome(await service.readWorkspace(repositoryId))).toEqual(SUCCEEDED);
     });

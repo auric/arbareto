@@ -1292,7 +1292,7 @@ export const TRUST_DIALOG_NAMES = 20;
 const dialogNames = <T extends z.ZodType>(item: T) => z.strictObject({ names: z.array(item).max(TRUST_DIALOG_NAMES), more: Count });
 // Contract Δ6 `details` and data-model §10 `programs`: the repository-controlled programs by name and scope, never a value.
 // A hooks-folder hook names its folder. A `hook.<name>.event` hook names the scope of its command.
-// `other` names each other program key and the keys `core.hooksPath` and `protocol.allow`. Contract Δ6 lists no kind for them.
+// `other` names each other program key and the keys `core.hooksPath`, `protocol.allow`, and the include keys. Contract Δ6 lists no kind for them.
 export const TrustDetails = z
   .strictObject({
     // Plan.md D14: `unlisted` names a hooks folder that the listing cannot read, so approval is needed without a named hook.

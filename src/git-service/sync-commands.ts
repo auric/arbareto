@@ -183,9 +183,9 @@ export function mergeMessageArgs(): string[] {
   return read("fmt-merge-msg");
 }
 
-// Contract Δ3 read 7.
+// Contract Δ3 read 7. An index load can run a command-valued `core.fsmonitor`, and this read also runs without a trust gate. The listing does not depend on the monitor.
 export function indexStageArgs(): string[] {
-  return read("ls-files", "--stage", "-z");
+  return read("-c", "core.fsmonitor=false", "ls-files", "--stage", "-z");
 }
 
 // One Git-resolved path in the Git folder, such as `index.lock`.

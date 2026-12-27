@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
 import { buildRepo, printOrigins, read, SHELL } from "./commit-options-harness";
 import { FIXTURE_HOME, fixtureDir, serviceEnv, useFixtureRoot } from "./fixture-root";
-import { git, outcome, readOk, SUCCEEDED, TIMEOUT_MS, withService } from "./hunk-harness";
+import { approve, git, outcome, readOk, SUCCEEDED, TIMEOUT_MS, withService } from "./hunk-harness";
 import { caseTest, type Service } from "./service-harness";
 
 printOrigins();
@@ -119,7 +119,9 @@ describe("readCommitTemplate (FR-022 to FR-028)", () => {
       const included = join(dir, "inc.gitconfig");
       writeFileSync(included, `[commit]\n\ttemplate = ${file.replaceAll("\\", "/")}\n`);
       git(repo, ["config", "include.path", included.replaceAll("\\", "/")]);
-      const t = await template(service, repo, true);
+      const reg = await service.register(repo);
+      await approve(service, reg.repositoryId);
+      const t = await template(service, reg, true);
       expect({ state: t.state, scope: t.scope, origin: t.origin }).toEqual({ state: "loaded", scope: "local", origin: `file:${included.replaceAll("\\", "/")}` });
     }), TIMEOUT_MS);
 

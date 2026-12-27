@@ -5,14 +5,14 @@
 // The oracle is a second build of the same fixture with Git's own `branch --set-upstream-to` and `branch --unset-upstream`.
 
 import { expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { FIXTURE_GLOBAL_CONFIG, useFixtureRoot } from "./fixture-root";
 import { nativeEnv } from "./remote-fixtures";
 import { caseTest, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { gitExe, native, TIMEOUT_MS, withSync } from "./sync-harness";
-import { buildWorkbench, hookEvents, logHooks, repoOf, wb, type WbFixture } from "./workbench-fixtures";
+import { buildWorkbench, canary, hookEvents, logHooks, repoOf, wb, type WbFixture } from "./workbench-fixtures";
 
 for (const module of ["upstream", "workbench-review", "session"]) {
   printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -213,6 +213,28 @@ caseTest(TASK, "FR-046 and research.md P2: a repository with hooks asks no trust
   });
   expect(hookEvents(log)).toEqual([]);
   expect(upstreamOf(f, "held")).toBe("");
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-046: Set upstream and Remove upstream never run an unapproved core.fsmonitor program, set before the open or after the review", SHELL, async () => {
+  for (const late of [false, true]) {
+    const f = build();
+    const monitor = canary(f.root, "monitor");
+    const arm = () => git(f, ["config", "core.fsmonitor", monitor.command]);
+    if (!late) arm();
+    await withSync(`t030-monitor-${late}`, async (service) => {
+      const r = await open(service, f.repo);
+      for (const payload of [{ action: "set-upstream", branch: "refs/heads/held", upstream: "refs/remotes/origin/held" }, { action: "unset-upstream", branch: "refs/heads/held" }]) {
+        const rv = await reviewed(service, r, payload);
+        if (late) arm();
+        expect({ late, payload, ...outcome(await service.response(sendRun(service, r, rv.workbenchToken!))) }).toEqual({ late, payload, ...SUCCEEDED });
+        expect({ late, payload, ran: existsSync(monitor.log) }).toEqual({ late, payload, ran: false });
+      }
+      expect((await service.readTrust(r.repositoryId)).result).toMatchObject({ state: "untrusted", approvalRequired: { reads: true } });
+    });
+    // The control: an index load of plain Git runs the program.
+    git(f, ["ls-files", "--stage"]);
+    expect({ late, ran: existsSync(monitor.log) }).toEqual({ late, ran: true });
+  }
 }, TIMEOUT_MS);
 
 caseTest(TASK, "FR-041 and FR-045: Set upstream on a branch with an upstream changes the two keys, keeps pushRemote and rebase, and equals Git's own command on a copy", SHELL, async () => {

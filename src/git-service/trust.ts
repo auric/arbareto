@@ -1082,6 +1082,9 @@ function createFactReader(runner: ListingRunner, target: ListingTarget, roots: R
   };
 }
 
+// A link to an absent file of the worktree. An action can bring the target.
+const absentLink = (walked: Walked): boolean => walked.kind === "fact" && walked.fact.kind === "absent" && walked.hops.length > 0 && walked.at.root === "worktreeRoot";
+
 // Contract §7 fact table, column "Listed as a hook". hook.c `find_hook`: POSIX Git lists an entry after `access(X_OK)`.
 // Git for Windows lists each existing entry.
 function listedHook(walked: Walked, rules: Rules): boolean {
@@ -1173,7 +1176,20 @@ export interface ChangeFiles {
   complete: boolean;
 }
 
-// Git `config.c` `do_git_config_sequence` and `handle_path_include`, resolved from the `git var` lines, the environment seam, and the listing.
+// Git `config.c` `git_config_include`: `include.path` has no subsection, and `includeIf.<condition>.path` has one.
+const includeKey = (parts: KeyParts | null): boolean => parts !== null && parts.variable === "path" && (parts.section === "include" ? parts.subsection === null : parts.section === "includeif" && parts.subsection !== null);
+
+// Git `config.c` `handle_path_include`: the target file of an include entry. Null: the service cannot resolve it.
+// Undefined: a relative target without a file origin, which Git refuses.
+function includeTarget(entry: ConfigEntry, layout: Layout): string | null | undefined {
+  const target = entry.value === null || !entry.exact ? null : interpolatePath(entry.value, layout.home);
+  if (target === null) return null;
+  if (layout.rules.isAbsolute(target)) return resolveIn(layout, target);
+  const file = originFile(entry, layout);
+  return file === null ? undefined : layout.rules.path.resolve(layout.rules.path.dirname(file), target);
+}
+
+// Git `config.c` `do_git_config_sequence`, resolved from the `git var` lines, the environment seam, and the listing.
 // `configFiles` holds the kept `git var` lines of the installation (contract §7 "Configuration file paths"). Git already applied its overrides to them.
 function configPaths(entries: readonly ConfigEntry[], roots: Roots, layout: Layout, configFiles: readonly string[] | undefined): { paths: string[]; complete: boolean } {
   const { rules } = layout;
@@ -1190,15 +1206,10 @@ function configPaths(entries: readonly ConfigEntry[], roots: Roots, layout: Layo
   // Contract §8: `config.worktree` is a candidate when `extensions.worktreeConfig` is set.
   if (entries.some((e) => e.key === "extensions.worktreeconfig" && parseMaybeBool(e.value) === 1)) add(rules.path.join(roots.paths.gitDirectory, "config.worktree"));
   for (const entry of entries) {
-    const parts = keyParts(entry.key);
-    if (parts === null || parts.variable !== "path" || !(parts.section === "include" ? parts.subsection === null : parts.section === "includeif" && parts.subsection !== null)) continue;
-    if (entry.value === null) continue;
-    const target = interpolatePath(entry.value, layout.home);
-    const file = originFile(entry, layout);
-    if (target === null || !entry.exact) complete = false;
-    else if (rules.isAbsolute(target)) add(target);
-    // A relative include needs a file origin. Git refuses another one.
-    else if (file !== null) paths.push(rules.path.resolve(rules.path.dirname(file), target));
+    if (!includeKey(keyParts(entry.key)) || entry.value === null) continue;
+    const target = includeTarget(entry, layout);
+    if (target === null) complete = false;
+    else if (target !== undefined) paths.push(target);
   }
   const seen = new Set<string>();
   return { paths: paths.filter((path) => !seen.has(folded(rules, path)) && seen.add(folded(rules, path))), complete };
@@ -1362,6 +1373,16 @@ async function buildListing(
   }
   const originFailure = await places.decide(origins);
   if (originFailure !== null) return originFailure;
+  // Git reads no target of an inactive condition, so a target without a place must not end the listing. It counts as inside the roots.
+  const unplaced = new Set<string>();
+  for (const entry of entries) {
+    const target = repositoryScope(entry) || !includeKey(keyParts(entry.key)) ? null : includeTarget(entry, layout);
+    if (typeof target !== "string") continue;
+    const failure = await places.decide([target]);
+    if (failure === null) continue;
+    if ("stop" in failure || failure.code !== "REPOSITORY_UNAVAILABLE") return failure;
+    unplaced.add(target);
+  }
   const entryControlled = (entry: ConfigEntry): boolean => {
     if (repositoryScope(entry)) return true;
     const file = originFile(entry, layout);
@@ -1466,15 +1487,16 @@ async function buildListing(
       for (const suffix of rules.hookSuffixes) {
         const entry = walkedAt(eventAt(folderPlace, event + suffix));
         // hook.c `find_hook`: Git for Windows tries `<event>.exe` only when `<event>` does not exist.
-        if (entry.kind === "fact" && entry.fact.kind === "absent") continue;
-        if (listedHook(entry, rules)) listedFolder.push({ hook: { event, path: rules.path.join(hooksDirectory!, event + suffix) }, walked: entry });
+        const linked = folderWalk!.hops.length === 0 && absentLink(entry);
+        if (entry.kind === "fact" && entry.fact.kind === "absent" && !linked) continue;
+        if (linked || listedHook(entry, rules)) listedFolder.push({ hook: { event, path: rules.path.join(hooksDirectory!, event + suffix) }, walked: entry });
         break;
       }
     }
   }
   // Only a folder inside a root lists entries, so each listed hook is repository-controlled.
   const folder = listedFolder.map(({ hook }) => ({ ...hook, repositoryControlled: true }));
-  const folderUnlisted = folderWalk !== null && folderWalk.kind !== "fact";
+  const folderUnlisted = folderWalk !== null && (folderWalk.kind !== "fact" || absentLink(folderWalk));
 
   // Fingerprint order: program integrations in listing order, then hooks-folder hooks in event order.
   const lookups = new Map<ProgramIntegration, BareLookup>();
@@ -1601,16 +1623,27 @@ async function buildListing(
     return p !== null && (connectionKey(p) || (layout.rules.path.sep === "\\" && urlKey(p) && namesHost(e.value ?? ""))) && entryControlled(e);
   });
   const connection = connectionEntries.length > 0;
+  // Contract §7 "Repository-controlled resolution": an action can make the target of an include active, and Git can then start its programs inside that action.
+  const includes = entries.filter((e) => {
+    if (!includeKey(keyParts(e.key))) return false;
+    if (entryControlled(e)) return true;
+    const target = includeTarget(e, layout);
+    return typeof target === "string" && (unplaced.has(target) || inRepository(target));
+  });
+  const all = inputLimited || includes.length > 0;
+  // An action can bring a hook into a hooks folder inside the roots, and Git then runs it inside that action.
+  const hooksPathCounts = hooksPath !== undefined && (hooksPathControlled || folderPlace.inside);
+  const hooksFolder = hooksPathCounts || folderUnlisted;
   const approvalRequired = {
-    reads: inputLimited || integrations.some((i) => i.reads && i.repositoryControlled),
-    commit: inputLimited || hooksPathControlled || folderUnlisted || commitHooks || integrations.some((i) => i.commit && i.repositoryControlled),
-    sync: inputLimited || hooksPathControlled || folderUnlisted || protocolControlled || connection || activeHooks.some((h) => SYNC_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.sync && i.repositoryControlled),
-    workbench: inputLimited || hooksPathControlled || folderUnlisted || connection || activeHooks.some((h) => WORKBENCH_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.workbench && i.repositoryControlled),
+    reads: all || integrations.some((i) => i.reads && i.repositoryControlled),
+    commit: all || hooksFolder || commitHooks || integrations.some((i) => i.commit && i.repositoryControlled),
+    sync: all || hooksFolder || protocolControlled || connection || activeHooks.some((h) => SYNC_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.sync && i.repositoryControlled),
+    workbench: all || hooksFolder || connection || activeHooks.some((h) => WORKBENCH_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.workbench && i.repositoryControlled),
     // Feature 004 plan.md D12: the script runs `git add`, which can run `post-index-change` (research.md R9).
-    mergetool: inputLimited || hooksPathControlled || folderUnlisted || connection || activeHooks.some((h) => h.event === "post-index-change" && h.repositoryControlled) || integrations.some((i) => i.mergetool && i.repositoryControlled),
+    mergetool: all || hooksFolder || connection || activeHooks.some((h) => h.event === "post-index-change" && h.repositoryControlled) || integrations.some((i) => i.mergetool && i.repositoryControlled),
     // Feature 013 plan.md D4: `git difftool` and `cat-file --filters` run no hook, and both pass `--no-optional-locks`, so no index write runs one.
-    difftool: inputLimited || connection || integrations.some((i) => i.difftool && i.repositoryControlled),
-    revision: inputLimited || connection || integrations.some((i) => i.revision && i.repositoryControlled),
+    difftool: all || connection || integrations.some((i) => i.difftool && i.repositoryControlled),
+    revision: all || connection || integrations.some((i) => i.revision && i.repositoryControlled),
     open: true as const,
   };
   const config = configPaths(entries, roots, layout, configFiles);
@@ -1624,7 +1657,7 @@ async function buildListing(
       fingerprint: digest.hex(),
       inputLimited,
       approvalRequired,
-      programs: programNames(activeHooks, hooksDirectory, integrations, [...(hooksPathControlled ? [hooksPath!] : []), ...protocolEntries], connectionEntries, folderUnlisted),
+      programs: programNames(activeHooks, hooksDirectory, integrations, [...(hooksPathCounts ? [hooksPath] : []), ...protocolEntries, ...includes], connectionEntries, folderUnlisted),
       changeFiles: { configPaths: config.paths, programFiles: reader.programFiles, complete: config.complete },
       files: { integrations: integrationFiles, folder: folderFiles },
       ...(hooksOutside ? { hooksOutside: true as const } : {}),
@@ -1654,7 +1687,7 @@ export const shownName = (text: string, exact = true): string => (!exact || text
 
 // Feature 004 data-model §10 `programs` and contract Δ6 `details`: each repository-controlled program by name and scope, never a value.
 // Every text is redacted (contract §7 "URL user information") and passes `shownName`. A kind lists at most 20 names, then the count of the others.
-// `keys`: the repository-controlled `core.hooksPath` and `protocol.allow` entries, which need approval without a program of their own.
+// `keys`: the `core.hooksPath`, `protocol.allow`, and include entries that need approval without a program of their own.
 // `folderUnlisted`: plan.md D14. The listing cannot read the hooks folder, which then needs approval without a named hook.
 function programNames(
   hooks: readonly ((ConfiguredHook & { repositoryControlled: boolean }) | (FolderHook & { repositoryControlled: boolean }))[],

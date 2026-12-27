@@ -119,6 +119,7 @@ describeGit("combined remote and local branch delete (011 T010)", () => {
         setup(a);
         const before = stateOf(a);
         const r = await register(service, a.repo);
+        if (name === "config-in-include") await approve(service, r.repositoryId);
         const from = service.runner.calls.length;
         const refused = refusalOf(await reviewSync(service, r, payloadOf(FEATURE, LOCAL)));
         const result = refused.result as Record<string, unknown> | undefined;
@@ -168,6 +169,7 @@ describeGit("combined remote and local branch delete (011 T010)", () => {
         setup(a);
         const before = stateOf(a);
         const r = await register(service, a.repo);
+        if (name === "config-in-include and push-urls") await approve(service, r.repositoryId);
         for (const [ref, local, expected] of reviews) {
           const from = service.runner.calls.length;
           const refused = refusalOf(await reviewSync(service, r, payloadOf(ref, local)));

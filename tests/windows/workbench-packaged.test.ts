@@ -225,23 +225,23 @@ function keys(pid: number, ...strokes: string[]): void {
 
 // winuser.h, x64: INPUT has `type` at 0 and MOUSEINPUT at 8, with `dwFlags` at 12 in MOUSEINPUT.
 const INPUT_MOUSE = 0;
-const MOUSEEVENTF_RIGHTDOWN = 0x8;
-const MOUSEEVENTF_RIGHTUP = 0x10;
+// MOUSEEVENTF_LEFTDOWN, _LEFTUP, _RIGHTDOWN, and _RIGHTUP.
+const CLICK = { left: [0x2, 0x4], right: [0x8, 0x10] } as const;
 
 // The click goes to the window under the pointer, so that pixel must belong to the app.
-function rightClick(pid: number, rect: Rect): void {
+function click(pid: number, rect: Rect, button: keyof typeof CLICK): void {
   requireForeground(pid);
   const x = rect.x + (rect.width >> 1);
   const y = rect.y + (rect.height >> 1);
   if (!ownsPixels(pid, { x, y, width: 1, height: 1 })) throw new Error(`the app (PID ${pid}) does not own the pixel ${x},${y}, so the case sends no input`);
   if (!win().SetCursorPos(x, y)) throw new Error(`SetCursorPos(${x}, ${y}) failed`);
   const bytes = Buffer.alloc(2 * INPUT_BYTES);
-  for (const [i, flags] of [MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP].entries()) {
+  for (const [i, flags] of CLICK[button].entries()) {
     bytes.writeUInt32LE(INPUT_MOUSE, i * INPUT_BYTES);
     bytes.writeUInt32LE(flags, i * INPUT_BYTES + 8 + 12);
   }
-  insert(2, bytes, "right-click");
-  console.log(`INPUT ${TASK}: right-click at ${x},${y}`);
+  insert(2, bytes, `${button}-click`);
+  console.log(`INPUT ${TASK}: ${button}-click at ${x},${y}`);
 }
 
 // ---- Fixture helpers ----
@@ -1148,7 +1148,7 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       try {
         await branchActions(c);
         await pageFocus(app.pid, c, row);
-        rightClick(app.pid, await found(app.pid, row, undefined, boundingRect));
+        click(app.pid, await found(app.pid, row, undefined, boundingRect), "right");
         await found(app.pid, "Switch", ControlType.MenuItem);
         keys(app.pid, "Escape");
         await gone(app.pid, "Switch", ControlType.MenuItem);
@@ -1344,6 +1344,44 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       }
     },
     caseTimeout(20) + 3 * GIT_WAIT_MS,
+  );
+
+  test.skipIf(liveReason !== null)(
+    "SC-014 US4: Space on the shown file, then at once a click into the commit message and typing: only this file gets staged, the message holds the whole text, and the focus stays there",
+    async () => {
+      const f = fixture("amend-no-upstream", "live-space-click-repo");
+      const files = ["f0.txt", "f1.txt", "f2.txt"];
+      for (const file of files) writeFileSync(join(f.repo, file), "1\n");
+      git(f, ["add", "--", ...files]);
+      git(f, ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", "commit", "-q", "--no-verify", "-m", "three files"]);
+      for (const file of files) writeFileSync(join(f.repo, file), "2\n");
+      const FOOTER = "(document.querySelector('[data-slot=status-region] footer')?.textContent ?? '')";
+      // The outcome of the action and the count of the status read after it.
+      const ended = (count: string) => `${FOOTER}.includes('File staged') && ${FOOTER}.includes(${js(count)}) && ${SETTLED}`;
+      const { app, c } = await cdpStart(f, "live-space-click");
+      try {
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        // The stage of f0.txt selects f1.txt and moves the focus to it.
+        await pageFocus(app.pid, c, "f0.txt");
+        keys(app.pid, "Space");
+        // Workbench.tsx `shownComparison`: Stage file is available only while the current comparison of the selected file is shown.
+        await until<boolean>(c, "the selected f1.txt with its comparison", `(() => { const a = document.activeElement; return a?.getAttribute('aria-label') === 'f1.txt' && a.getAttribute('aria-selected') === 'true' && [...document.querySelectorAll('[data-view="commit"] button')].some((b) => b.textContent.trim() === 'Stage file (Space)' && !b.disabled && b.getAttribute('aria-disabled') !== 'true') && ${ended("1 staged file.")}; })()`, (v) => v);
+        const box = await found(app.pid, MESSAGE, ControlType.Edit, boundingRect);
+        const text = "one two three";
+        keys(app.pid, "Space");
+        click(app.pid, box, "left");
+        keys(app.pid, `text:${text}`);
+        await until<boolean>(c, "the end of the stage of f1.txt", ended("2 staged files."), (v) => v);
+        await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+        const message = `document.querySelector('textarea[aria-label="${MESSAGE}"]')`;
+        expect({ staged: git(f, ["diff", "--cached", "--name-only"]).trim().split("\n"), text: await c.evaluate<string>(`${message}.value`), focused: await c.evaluate<boolean>(`document.activeElement === ${message}`) }).toEqual({ staged: ["f0.txt", "f1.txt"], text, focused: true });
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(20),
   );
 
   // Injected keys reach the page only while `document.hasFocus()` is true.

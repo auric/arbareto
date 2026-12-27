@@ -790,6 +790,37 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
   );
 
   test.skipIf(reason !== null)(
+    "017: a pick of three commits stops at a conflict, and Continue after the resolution gives the result of git cherry-pick --continue",
+    async () => {
+      const w = buildPicks("t38-continue", true);
+      const resolve = (repo: string) => {
+        const paths = [...new Set(g(repo, ["ls-files", "-u", "-z"]).split("\0").filter((x) => x !== "").map((x) => x.slice(x.indexOf("\t") + 1)))];
+        expect(paths.length).toBeGreaterThan(0);
+        for (const path of paths) writeFileSync(join(repo, path), "resolved\n");
+        g(repo, ["add", "--", ...paths]);
+      };
+      const copy = oracle(w);
+      g(copy, ["cherry-pick", w.p1, w.p2, w.p3], [1]);
+      resolve(copy);
+      g(copy, ["-c", "core.editor=true", "cherry-pick", "--continue"]);
+      const s = await session("continue", w);
+      try {
+        await stopAtConflict(s, w);
+        resolve(w.repo);
+        await focusButton(s, BAND_ROW, "Continue");
+        await press(s.c, "Enter");
+        await waitRepo("the end of the cherry-pick", () => !gitFile(w.repo, "CHERRY_PICK_HEAD") && !gitFile(w.repo, "sequencer"));
+        await bandGone(s);
+        expect(messages(w.repo, w.m1)).toEqual(messages(copy, w.m1));
+        expect(line(w.repo, w.m1)).toEqual(line(copy, w.m1));
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
+  );
+
+  test.skipIf(reason !== null)(
     "017: a pick of three commits stops at a conflict, and Skip commit gives the result of git cherry-pick --skip",
     async () => {
       const w = buildPicks("t38-skip", true);

@@ -2045,6 +2045,32 @@ describe("Cancel, Escape, or an edit during the review of a branch action runs n
     expect(footer()).not.toContain(WAITS);
   }, 30_000);
 
+  // tasks.md T452: a form that the user opened during a review keeps its place, so no button changes its object below the pointer.
+  const lease = { trackingRef: "refs/remotes/origin/login-page", expect: oid(9), count: 0, commits: [] };
+  const destination = { remote: "origin", ref: "refs/heads/login-page", trackingRef: lease.trackingRef, url: "ssh://example.test/r.git", setUpstream: false, upstreamRebase: false, source: "tracking-ref" };
+  for (const [name, row, item, operation, late] of [
+    ["Delete", "login-form", "Delete…", "reviewWorkbench", reviewed("delete-branch", { ref: LOGIN_REF, oid: oid(4), onlyHere: 2, reflogKeeps: true, heldBy: null, current: false })],
+    ["Delete that an included file refuses", "login-form", "Delete…", "reviewWorkbench", { requestId: fixtureId(0x5ff), state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "config-in-include" } }],
+    ["Delete of a remote branch", "origin/login-page", "Delete remote branch…", "reviewSync", succeeded({ action: "delete-remote-branch", plan: { remotes: ["origin"], destination, lease }, syncReviewToken: fixtureId(0x301) })],
+    ["Switch", "login-form", "Switch", "reviewWorkbench", reviewed("switch", switchPlan({ trackedChanges: 4 }))],
+  ] as const) {
+    test(`${name}: its late dialog does not replace the Create branch form that opened during the review (T452)`, async () => {
+      const world = branchWorld(respond);
+      world.answers.reviewWorkbench = undefined;
+      world.answers.reviewSync = undefined;
+      const double = await mountWorkbench(workbench, world);
+      await fromMenu(row, item);
+      const call = double.pending(operation)!;
+      await FLOWS.find((f) => f.name === "Create branch")!.open();
+      const shown = text(popup()!);
+      await answer(call, late);
+      expect(text(popup()!)).toBe(shown);
+      expect(field("Branch name").value).toBe("topic");
+      expect(buttons("Create")).toHaveLength(1);
+      expect(double.count("runWorkbench") + double.count("sync")).toBe(0);
+    }, 30_000);
+  }
+
   test("a refusal after Cancel does not open the form again", async () => {
     const { double, call } = await hold(FLOWS[0]!);
     await click(button("Cancel"));

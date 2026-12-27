@@ -305,7 +305,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       const start = () => void run(token, RUN[payload.action], (r) => (payload.action === "bisect-mark" && isBisectChanged(r) ? { outcome: REASON["bisect-changed"] } : bisectDone(r, succeeded)), control);
       const { unreachable } = reviewed.plan;
       if (typeof unreachable !== "string") return start();
-      setOverlay({ kind: "bisect-leave", anchor, oid: unreachable, name: RUN[payload.action][0], start });
+      // A popover or dialog that opened during the review stays.
+      setOverlay((o) => o ?? { kind: "bisect-leave", anchor, oid: unreachable, name: RUN[payload.action][0], start });
     });
   }
 

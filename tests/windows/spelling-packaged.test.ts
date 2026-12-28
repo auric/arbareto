@@ -18,7 +18,7 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { languageFixture } from "../support/language-fixture";
 import type { CatalogEntry } from "../../src/contracts/dictionaries";
-import { assertTextScale, MOD, type Cdp } from "./cdp";
+import { assertTextScale, MOD, stillPicture, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke, type KeyEvent as InputEvent } from "./inject";
 import { appEnv, COMMIT_VIEW, HOOK_LIMIT_MS, powershellJson, windowsTextSize } from "./installed-app";
@@ -135,14 +135,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
 
 // The text contrast in each element, measured in a CDP screenshot at device pixels (T179 `measure`).
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));

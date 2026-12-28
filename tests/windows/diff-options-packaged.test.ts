@@ -16,7 +16,7 @@ import { GIT } from "../git/git-binary";
 import { repositoryDigest } from "../git/history-fixtures";
 import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
-import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, showReferences, type Cdp, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, showReferences, stillPicture, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, readUninstallEntry, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
@@ -138,14 +138,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
   await settle(c);
 }
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));

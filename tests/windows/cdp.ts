@@ -395,3 +395,19 @@ export async function connectPage(port: number, ms: number): Promise<Cdp> {
   console.log(`RECORD page on port ${port}: prefers-reduced-motion=${reducedMotion ? "reduce" : "no-preference"}`);
   return { url: url!, reducedMotion, send, evaluate, poll, key, on, close: () => ws.close() };
 }
+
+export type Place = { x: number; y: number; width: number; height: number; dpr: number };
+const PLACE_MS = 10_000;
+// A part of the page that arrives late can move an element. The picture counts only when each element has the same position before and after it.
+export async function stillPicture(c: Pick<Cdp, "send" | "evaluate">, label: string, targets: readonly [string, string][]): Promise<{ data: string; places: (Place | null)[] }> {
+  const place = () => c.evaluate<(Place | null)[]>(`[${targets.map(([, expression]) => `(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`).join(",")}]`);
+  const end = performance.now() + PLACE_MS;
+  for (let places = await place(); ; ) {
+    const { data } = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
+    const after = await place();
+    if (JSON.stringify(after) === JSON.stringify(places)) return { data, places };
+    console.log(`MOVED ${label}: ${JSON.stringify(places)} then ${JSON.stringify(after)}`);
+    if (performance.now() >= end) throw new Error(`an element moved for ${PLACE_MS} ms: ${label}`);
+    places = after;
+  }
+}

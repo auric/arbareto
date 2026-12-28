@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureDir } from "../git/fixture-root";
 import { ACTION_WAIT_MS, js, uia, until, type Session, type useApps } from "./autofetch-app";
-import { keyEvents, MOD, type Cdp } from "./cdp";
+import { keyEvents, MOD, stillPicture, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { descendants, processRecords, waitExit } from "./installed-app";
 import { closeWindow, contrastThemeOn, ControlType, expand, findWindow, invoke, MAX_WAIT_MS } from "./uia";
@@ -89,13 +89,13 @@ export async function contrast(task: string, c: Cdp, scheme: Scheme, targets: [s
   for (const [pair, expression] of targets) {
     // The capture holds only the visible part of a scroll area.
     await c.evaluate("((" + expression + ")?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), true)");
-    const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-    const png = Buffer.from(shot.data, "base64");
+    const { data, places } = await stillPicture(c, task + " " + scheme, [[pair, expression]]);
+    const png = Buffer.from(data, "base64");
     const file = join(fixtureDir("evidence"), scheme + "-" + crypto.randomUUID() + ".png");
     writeFileSync(file, png);
     console.log("CAPTURE_PNG " + task + ": " + file);
     const image = decodePng(new Uint8Array(png));
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>("(() => { const e = " + expression + "; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()");
+    const r = places[0] ?? null;
     if (r === null) throw new Error("no element for " + pair);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));

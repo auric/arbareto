@@ -15,7 +15,7 @@ import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { startHttp401 } from "../git/http-401";
 import { printOrigin } from "../origin";
-import { keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
+import { keyEvents, MOD, stillPicture, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { ACTION_WAIT_MS, appGate, ATTEMPT_MS, backgroundOn, connectionProfile, END_MS, isEnd, js, LINE, START_MS, STEP_MS, tapped, uia, until, useApps, waitEvent, type Session } from "./autofetch-app";
 import { contrastThemeOn, ControlType, expand, invoke } from "./uia";
@@ -73,14 +73,14 @@ async function emulate(c: Cdp, scheme: Exclude<Scheme, "windows-contrast">): Pro
   await settle(c);
 }
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));

@@ -19,7 +19,7 @@ import { REPO } from "../groups";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { processEntries } from "../git/win32";
-import { assertTextScale, connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, MOD, stillPicture, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import type { JobAccounting } from "../git/win32";
 import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
@@ -840,14 +840,14 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
   }
   // The commit-menu-packaged.test.ts method: one capture, then the `tests/windows/contrast.ts` measure of each element box.
   async function contrastOf(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-    const capture = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-    const png = Buffer.from(capture.data, "base64");
+    const { data, places } = await stillPicture(c, `${T164} ${scheme}`, targets);
+    const png = Buffer.from(data, "base64");
     const file = join(fixtureDir("t164-evidence"), `${scheme}-${crypto.randomUUID()}.png`);
     writeFileSync(file, png);
     console.log(`CAPTURE_PNG ${T164}: ${file}`);
     const image = decodePng(new Uint8Array(png));
-    for (const [pair, expression] of targets) {
-      const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+    for (const [i, [pair]] of targets.entries()) {
+      const r = places[i] ?? null;
       if (r === null) throw new Error(`no element for ${pair}`);
       const x = Math.max(0, Math.round(r.x * r.dpr));
       const y = Math.max(0, Math.round(r.y * r.dpr));

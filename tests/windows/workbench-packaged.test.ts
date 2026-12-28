@@ -21,7 +21,7 @@ import { GIT } from "../git/git-binary";
 import { processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { buildWorkbench, repoOf, wb, type WbFixture, type WbFixtureName } from "../git/workbench-fixtures";
 import { CaptureError, DISPLAY_OFF, displayState, encodePng, keepDisplayOn, openDuplication, releaseDisplay } from "./capture";
-import { connectPage, freePort, keyEvents, MOD, showReferences, watchIpc, type Cdp } from "./cdp";
+import { connectPage, freePort, keyEvents, MOD, showReferences, stillPicture, watchIpc, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD, type Image } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke } from "./inject";
 import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, localRow, PROBE_TIMEOUT_MS, processRecords, selectGit, SETTLED, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
@@ -812,8 +812,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     await c.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
     const focus = await c.evaluate<{ outline: string; width: string; shadow: string }>(FOCUS_STYLE);
     expect({ scheme, focusVisible: (focus.outline !== "none" && Number.parseFloat(focus.width) > 0) || focus.shadow !== "none" }).toEqual({ scheme, focusVisible: true });
-    const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-    const png = Buffer.from(shot.data, "base64");
+    const { data, places } = await stillPicture(c, `T135 ${scheme}`, targets);
+    const png = Buffer.from(data, "base64");
     const file = join(fixtureDir("evidence"), `t135-${scheme}-${crypto.randomUUID()}.png`);
     writeFileSync(file, png);
     console.log(`CAPTURE_PNG T135: ${file}`);
@@ -823,8 +823,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       console.log(`CAPTURE_PNG T135: ${join(shotsDir, basename(file))}`);
     }
     const image = decodePng(new Uint8Array(png));
-    for (const [pair, expression] of targets) {
-      const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+    for (const [i, [pair]] of targets.entries()) {
+      const r = places[i] ?? null;
       if (r === null) throw new Error(`no element for ${pair}`);
       const x = Math.max(0, Math.round(r.x * r.dpr));
       const y = Math.max(0, Math.round(r.y * r.dpr));

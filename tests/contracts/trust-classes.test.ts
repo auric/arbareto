@@ -61,9 +61,10 @@ describe("a listing with the POSIX rules", () => {
   // One session has one environment object.
   const environment = {};
   const stamp = { size: 1, lastWrite: "0" };
-  const list = async (entries: trust.ConfigEntry[], hooks: string | null, facts: Record<string, object>, runs: string[][] = []) => {
+  const list = async (entries: trust.ConfigEntry[], hooks: string | null, facts: Record<string, object>, runs: string[][] = [], o: { identities?: object; home?: { exitCode: number; text: string }; session?: object } = {}) => {
     const runner = {
       identities: async (_id: string, _context: object, paths: string[]) => paths.map(() => ({ code: "UNSUPPORTED_REPOSITORY", reason: "absent" })),
+      ...(o.identities === undefined ? {} : { identities: o.identities }),
       fileFacts: async ({ files, digest }: { files: { path: string[] }[]; digest: boolean }) =>
         files.map(({ path }) => {
           const fact = facts[path.join("/")] ?? { kind: "absent" };
@@ -71,11 +72,11 @@ describe("a listing with the POSIX rules", () => {
         }),
       run: async ({ arguments: args, stdout }: { arguments: string[]; stdout: { push(bytes: Uint8Array): void } }) => {
         runs.push(args);
-        stdout.push(new TextEncoder().encode("/home/u/\0"));
-        return { exitCode: 0 };
+        stdout.push(new TextEncoder().encode(o.home?.text ?? "/home/u/\0"));
+        return { exitCode: o.home?.exitCode ?? 0 };
       },
     } as unknown as Parameters<List>[0];
-    const listed = await trust.listSubmoduleTrust(runner, { operationId: "o", signal: new AbortController().signal, workspace }, environment, entries, hooks, { root: "/home/u/r", gitDirectory: null });
+    const listed = await trust.listSubmoduleTrust(runner, { operationId: "o", signal: new AbortController().signal, workspace }, o.session ?? environment, entries, hooks, { root: "/home/u/r", gitDirectory: null });
     if (!listed.ok) throw new Error(JSON.stringify(listed));
     return listed.listing;
   };
@@ -97,6 +98,35 @@ describe("a listing with the POSIX rules", () => {
     expect([await required("~/r/absent"), await required("~/absent"), await required("~other/absent")]).toEqual([true, false, false]);
     expect(runs.length).toBe(1);
   });
+
+  // Git exits 128 without a home folder and for a configuration file that it cannot read. Control mutation: keep the answer null in `homes`.
+  test("a ~/ target counts while Git gives no home folder, and the session keeps only a home folder", async () => {
+    const runs: string[][] = [];
+    const session = {};
+    const required = async (value: string, home: { exitCode: number; text: string }) => (await list([entry("include.path", value)], null, {}, runs, { home, session })).approvalRequired.reads;
+    const none = { exitCode: 128, text: "" };
+    expect([await required("~/absent", none), await required("~other/absent", none)]).toEqual([true, false]);
+    for (const home of [{ exitCode: 1, text: "" }, { exitCode: 0, text: "" }, { exitCode: 0, text: "/home/u/" }]) await expect(required("~/absent", home)).rejects.toThrow("GIT_FAILED");
+    const answer = { exitCode: 0, text: "/home/u/\0" };
+    expect([await required("~/absent", answer), await required("~/r/absent", answer)]).toEqual([false, true]);
+    expect(runs.length).toBe(5);
+  });
+
+  // Control mutation: make a new timeout signal for each `decide` call.
+  test("the requests for the include targets of one listing share one deadline", async () => {
+    const live: boolean[] = [];
+    const identities = async (_id: string, _context: object, paths: string[], signal: AbortSignal) => {
+      if (!paths.some((path) => path.includes("\\inc\\"))) return paths.map(() => ({ code: "UNSUPPORTED_REPOSITORY", reason: "absent" }));
+      live.push(!signal.aborted);
+      // A reply without an answer for each path fails the request of all targets.
+      if (live.length === 1) return [];
+      if (!signal.aborted) await new Promise((done) => signal.addEventListener("abort", done));
+      return { stop: "canceled" };
+    };
+    const listing = await list(["/inc/a", "/inc/b", "/inc/c"].map((path) => entry("include.path", path)), null, {}, [], { identities, session: {} });
+    expect(live).toEqual([true, true, false, false]);
+    expect(listing.approvalRequired.reads).toBe(true);
+  }, 30_000);
 });
 
 // git-config(1) of Git 2.56. Control mutation: empty `TUNING_KEYS`, or empty `CREDENTIAL_KEYS`.

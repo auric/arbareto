@@ -955,7 +955,7 @@ describeGit("include keys and a hooks folder of the repository need approval", (
     expect(rows).toEqual(wanted);
   }, TIMEOUT_MS);
 
-  // Control mutation: give `absentLink` the value false.
+  // Control mutation: give `linked`, or `folderUnlisted`, the value false.
   caseTest(TASK, "a hook link without a target counts as a hook", ["shell-double", "symlink"], async () => {
     await withSync("hooks-link", async (service) => {
       for (const folder of [false, true]) {

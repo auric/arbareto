@@ -26,6 +26,14 @@ const PROGRAMS = {
     writeFileSync(join(w.sup.dir, ".git", "info", "attributes"), ".gitmodules filter=m\n");
   },
   "a command-valued core.fsmonitor": (w: ReturnType<typeof world>, marker: string) => g(w, w.sup.dir, ["config", "--local", "core.fsmonitor", `printf x >> '${slash(marker)}'`]),
+  "a hooks folder path of the user that names the new submodule": (w: ReturnType<typeof world>, marker: string) => {
+    const src = join(w.root, "src");
+    writeFileSync(join(src, "post-checkout"), `#!/bin/sh\nprintf x >> '${slash(marker)}'\n`);
+    g(w, src, ["add", "--chmod=+x", "--", "post-checkout"]);
+    g(w, src, ["commit", "-q", "-m", "solo 3"]);
+    g(w, src, ["push", "-q", w.solo.url, "HEAD:refs/heads/main"]);
+    g(w, w.sup.dir, ["config", "--global", "core.hooksPath", slash(join(w.sup.dir, "libs/new"))]);
+  },
 };
 
 describe("T018 Add and parent programs", () => {

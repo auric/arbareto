@@ -623,9 +623,9 @@ interface View {
 }
 
 // The facts that the listings of one service session keep. A session has one environment object.
-// `homes`: the home folder of each Git installation, or null when Git finds none. `silent`: the include targets that gave no answer in time.
+// `homes`: the home folder of each Git installation, when Git gave one. `silent`: the include targets that gave no answer in time.
 interface Memory {
-  homes: Map<string, string | null>;
+  homes: Map<string, string>;
   silent: Set<string>;
 }
 const memories = new WeakMap<ServiceEnvironment, Memory>();
@@ -643,7 +643,7 @@ export const gitPathOnHost = (w: Pick<Workspace, "wsl">, path: string): string =
 // The bare-name rule takes the `PATH` of the Git probe.
 function viewOf(w: Workspace, environment: ServiceEnvironment): View {
   const roots = { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory };
-  const home = memoryOf(environment).homes.get(w.gitInstallationId) ?? undefined;
+  const home = memoryOf(environment).homes.get(w.gitInstallationId);
   if (w.wsl === undefined) return { rules: NATIVE, roots, path: environmentValue(environment, "PATH"), home: environmentValue(environment, "HOME") || home, identityPath: (path) => path };
   const { distro, pathEnv } = w.wsl;
   const linux = (unc: string) => gitPathOnHost(w, unc);
@@ -723,8 +723,8 @@ function createPlaces(runner: GitRunner, target: ListingTarget, roots: Roots, id
 
   return {
     // A path under a root by text gets no request. A UNC or device path gets no request and stays outside, as a location only.
-    // `deadlineMs`: a shorter bound than the walk deadline of the shell.
-    async decide(paths: readonly string[], deadlineMs?: number): Promise<PlaceFailure | null> {
+    // `late`: a shorter bound than the walk deadline of the shell.
+    async decide(paths: readonly string[], late?: AbortSignal): Promise<PlaceFailure | null> {
       if (signal.aborted) return { ok: false, stop: "canceled" };
       const open = [...new Set(paths)].filter((path) => !places.has(path));
       const asked = new Set<string>();
@@ -745,8 +745,7 @@ function createPlaces(runner: GitRunner, target: ListingTarget, roots: Roots, id
       }
       const chunks: [string, string][][] = [];
       for (let at = 0; at < forms.length; at += IDENTITY_PATHS) chunks.push(forms.slice(at, at + IDENTITY_PATHS));
-      const late = deadlineMs === undefined || chunks.length === 0 ? null : AbortSignal.timeout(deadlineMs);
-      const stop = late === null ? signal : AbortSignal.any([signal, late]);
+      const stop = late === undefined ? signal : AbortSignal.any([signal, late]);
       // Every chunk settles before the decision ends, so no identity call outlives the listing.
       const settled = await Promise.allSettled(chunks.map((chunk) => runner.identities(operationId, context, chunk.map(([, form]) => form), stop)));
       const answers: (unknown[] | WalkStop)[] = [];
@@ -1102,7 +1101,8 @@ function createFactReader(runner: ListingRunner, target: ListingTarget, roots: R
   };
 }
 
-// The home folder of the Git of `workspace`, for the memory of the session.
+// The home folder of the Git of `workspace`, for the memory of the session. Null: Git can have none.
+// Git exits 128 without a home folder and also for a configuration file that it cannot read, so that code names no cause.
 async function gitHome(runner: GitRunner, { workspace: w, operationId, signal }: ListingTarget): Promise<string | null | ListingFailure> {
   const stdout = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   const stderr = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
@@ -1112,7 +1112,8 @@ async function gitHome(runner: GitRunner, { workspace: w, operationId, signal }:
     if (signal.aborted) return { ok: false, stop: "canceled" };
     if (exit.deadline) return { ok: false, stop: "deadline" };
     const { text, exact } = decode(stdout.take());
-    return exit.exitCode === 0 && exact && text.endsWith("/\0") ? text.slice(0, -2) : null;
+    if (exit.exitCode === 128) return null;
+    return exit.exitCode === 0 && exact && text.endsWith("/\0") ? text.slice(0, -2) : { ok: false, code: "GIT_FAILED" };
   } catch (error) {
     if (error instanceof RunnerRefusal) return { ok: false, code: error.code };
     throw error;
@@ -1292,6 +1293,10 @@ export interface TrustListing {
   files: { integrations: (FileState | null)[]; folder: (FileState | null)[] };
   // Contract §12 "Trust": a submodule listing whose repository-controlled hooks folder lies outside the roots. It lists no hook of that folder.
   hooksOutside?: true;
+  // Contract §12 "Trust": the `core.hooksPath` entry of a submodule listing whose hooks folder lies inside the roots. It holds no relative value.
+  hooksWithin?: ConfigEntry;
+  // Contract §7 "Git folder inside the worktree", for the Git directory of a submodule listing.
+  storeWithin?: true;
   // Contract §11 "Change polling": the index digest of the first phase-1 request, when the target asked for it.
   index?: WslIndexResult;
 }
@@ -1352,7 +1357,7 @@ export async function listTrust(runner: ListingRunner, target: ListingTarget, en
 }
 
 // Contract §12 "Trust": the listing of a submodule Git directory from its own `config list` output. `root` is the folder where Git runs its programs.
-// `hooksDirectory` is the absolute hooks folder, or null. The workspace roots decide inside and outside.
+// `hooksDirectory` is the absolute hooks folder, or null. Undefined: no Git directory names it, so an absolute or `~/` value of `entries` does. The workspace roots decide inside and outside.
 // A path below `gitDirectory` but outside the roots is repository-controlled, as a location only (contract §6 "File facts").
 // A null `gitDirectory`: a `clone` row before its clone.
 export function listSubmoduleTrust(
@@ -1360,7 +1365,7 @@ export function listSubmoduleTrust(
   target: ListingTarget,
   environment: ServiceEnvironment,
   entries: ConfigEntry[],
-  hooksDirectory: string | null,
+  hooksDirectory: string | null | undefined,
   submodule: { root: string; gitDirectory: string | null },
 ): Promise<ListingOutcome> {
   return buildListing(runner, target, entries, hooksDirectory, false, environment, undefined, submodule);
@@ -1370,7 +1375,7 @@ async function buildListing(
   runner: ListingRunner,
   target: ListingTarget,
   entries: ConfigEntry[],
-  hooksText: string | null,
+  hooksText: string | null | undefined,
   inputLimited: boolean,
   environment: ServiceEnvironment,
   configFiles: readonly string[] | undefined,
@@ -1378,10 +1383,10 @@ async function buildListing(
 ): Promise<ListingOutcome> {
   const { homes, silent } = memoryOf(environment);
   const installation = target.workspace.gitInstallationId;
-  if (viewOf(target.workspace, environment).home === undefined && !homes.has(installation) && entries.some((e) => /~(\/|$)/.test(e.value ?? ""))) {
+  if (viewOf(target.workspace, environment).home === undefined && entries.some((e) => /~(\/|$)/.test(e.value ?? ""))) {
     const home = await gitHome(runner, target);
     if (typeof home === "object" && home !== null) return home;
-    homes.set(installation, home);
+    if (home !== null) homes.set(installation, home);
   }
   const view = viewOf(target.workspace, environment);
   const { rules, path } = view;
@@ -1394,16 +1399,17 @@ async function buildListing(
     home: view.home,
   };
   // Contract §7: resolve the printed directory against the directory where Git ran.
-  const hooksDirectory = hooksText === null ? null : resolveIn(layout, hooksText);
+  const hooksPath = entries.findLast((e) => e.key === "core.hookspath");
+  const hooksNamed = hooksPath?.exact ? interpolatePath(hooksPath.value ?? "", layout.home) : null;
+  const hooksRelative = hooksNamed !== null && !rules.isAbsolute(hooksNamed);
+  const hooksAt = hooksText === undefined ? (hooksRelative ? null : hooksNamed) : hooksText;
+  const hooksDirectory = hooksAt === null ? null : resolveIn(layout, hooksAt);
   const places = createPlaces(runner, target, roots, view.identityPath);
   const placeFor = (at: string, controlled: boolean): Place => (controlled ? placeByText(at, roots) : places.at(at));
   // Contract §12 "Trust": a submodule Git directory outside the roots is repository-controlled by its Git-printed text. The service reads nothing there.
   const ownGitDirectory = submodule?.gitDirectory == null ? null : componentsOf(submodule.gitDirectory, rules);
-  const inOwnGitDirectory = (at: string): boolean => {
-    if (ownGitDirectory === null) return false;
-    const parts = componentsOf(at, rules);
-    return ownGitDirectory.length <= parts.length && ownGitDirectory.every((part, i) => rules.fold(part) === rules.fold(parts[i]!));
-  };
+  const below = (folder: readonly string[], parts: readonly string[]) => folder.length <= parts.length && folder.every((part, i) => rules.fold(part) === rules.fold(parts[i]!));
+  const inOwnGitDirectory = (at: string): boolean => ownGitDirectory !== null && below(ownGitDirectory, componentsOf(at, rules));
   const inRepository = (at: string): boolean => places.at(at).inside || inOwnGitDirectory(at);
 
   // Contract §7 "Repository-controlled resolution", the two entry rules. An origin that Git printed in another encoding counts as inside.
@@ -1419,8 +1425,10 @@ async function buildListing(
   const targets = [...new Set(entries.map((e) => (repositoryScope(e) || !includeKey(keyParts(e.key)) ? null : includeTarget(e, layout))))].filter((t) => typeof t === "string");
   const silentKey = (at: string) => view.identityPath(at) ?? at;
   const unplaced = new Set(targets.filter((at) => silent.has(silentKey(at))));
+  // The retries of one listing share the deadline.
+  const targetsLate = targets.length === 0 ? undefined : AbortSignal.timeout(INCLUDE_TARGET_DEADLINE_MS);
   const placeTargets = async (paths: readonly string[]): Promise<PlaceFailure | null> => {
-    const failure = await places.decide(paths, INCLUDE_TARGET_DEADLINE_MS);
+    const failure = await places.decide(paths, targetsLate);
     if (failure === null) return null;
     const stop = "stop" in failure ? failure.stop : null;
     if (stop === "canceled") return failure;
@@ -1465,7 +1473,6 @@ async function buildListing(
     const program = entry.exact ? programOf(kind.form, entry.value, layout.home, rules) : ({ kind: "unresolved" } as const);
     programs.push({ entry, kind, program, controlled: entryControlled(entry) });
   }
-  const hooksPath = last.get("core.hookspath");
   const hooksPathControlled = hooksPath !== undefined && entryControlled(hooksPath);
   // Feature 004 plan.md D12: without a `mergetool.<tool>.path` value, git-mergetool--lib runs the program of `translate_merge_tool_path`.
   // No contract table names that program, so every `PATH` entry counts, not one file name.
@@ -1513,6 +1520,7 @@ async function buildListing(
   const folderPlace = hooksDirectory === null ? outside : placeFor(hooksDirectory, hooksPathControlled);
   // Contract §12 "Trust": a repository-controlled submodule hooks folder outside the roots enters the list as a location only.
   const hooksOutside = submodule !== undefined && hooksDirectory !== null && !folderPlace.inside && (hooksPathControlled || inOwnGitDirectory(hooksDirectory));
+  const hooksWithin = submodule !== undefined && folderPlace.inside && !hooksRelative ? hooksPath : undefined;
   const eventAt = (folder: Inside, name: string): Inside => ({ inside: true, root: folder.root, below: [...folder.below, name] });
   const starts: Inside[] = [];
   if (folderPlace.inside) {
@@ -1686,13 +1694,14 @@ async function buildListing(
     if (!includeKey(keyParts(e.key))) return false;
     if (entryControlled(e)) return true;
     const target = includeTarget(e, layout);
+    // Contract §7 "Home folder": without the folder, the place of a `~/` target stays unknown.
+    if (target === null && layout.home === undefined && e.exact && /^~(\/|$)/.test(e.value ?? "")) return true;
     return typeof target === "string" && (unplaced.has(target) || inRepository(target));
   });
   // Contract §7 "Git folder inside the worktree". Git `read-cache.c` `verify_path` takes the name `.git` in each letter case.
   const { worktreeRoot: top, gitDirectory, commonDirectory } = roots.components;
-  const openStore = [gitDirectory, commonDirectory].some(
-    (parts) => parts.length >= top.length && top.every((part, i) => rules.fold(part) === rules.fold(parts[i]!)) && !parts.slice(top.length).some((part) => part.toLowerCase() === ".git"),
-  );
+  const openIn = (parts: readonly string[]) => below(top, parts) && !parts.slice(top.length).some((part) => part.toLowerCase() === ".git");
+  const openStore = openIn(gitDirectory) || openIn(commonDirectory);
   const treeEntry = openStore ? last.get("core.worktree") : undefined;
   const all = inputLimited || openStore || includes.length > 0;
   // Contract §7 "Hooks folder inside the repository".
@@ -1724,6 +1733,8 @@ async function buildListing(
       programs: programNames(activeHooks, hooksDirectory, integrations, [...(hooksPathCounts ? [hooksPath] : []), ...protocolEntries, ...includes, ...(treeEntry === undefined ? [] : [treeEntry])], connectionEntries, folderUnlisted),
       changeFiles: { configPaths: config.paths, programFiles: reader.programFiles, complete: config.complete },
       files: { integrations: integrationFiles, folder: folderFiles },
+      ...(hooksWithin === undefined ? {} : { hooksWithin }),
+      ...(ownGitDirectory !== null && openIn(ownGitDirectory) ? { storeWithin: true as const } : {}),
       ...(hooksOutside ? { hooksOutside: true as const } : {}),
       ...(reader.index() === undefined ? {} : { index: reader.index() }),
     },

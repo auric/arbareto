@@ -4,7 +4,7 @@
 // T223: the trust checks of `updateSubmodules` (contract §12 "Trust", "Update protocol" step 3).
 
 import { describe, expect } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
@@ -17,6 +17,8 @@ import {
   commandOf,
   copySuper,
   fixtureGit,
+  miniGit,
+  miniWorld,
   moduleDirOf,
   oracleExcept,
   oracleOf,
@@ -34,7 +36,7 @@ import {
   withFixture,
   type SubmoduleReview,
 } from "./submodule-harness";
-import { SHELL, updateCase, update, reviewedOk, updated, isAt, cmd, confirmRuns, CHECKOUT, subsOf, headOf, expectOracle, f29State } from "./submodule-update-harness";
+import { SHELL, updateCase, update, reviewedOk, updated, isAt, cmd, confirmRuns, CHECKOUT, subsOf, headOf, expectOracle, f29State, withMini } from "./submodule-update-harness";
 
 printOrigin("../../src/contracts/submodules.ts", import.meta.dir);
 
@@ -308,4 +310,85 @@ describe("trust (contract §12 \"Trust\", \"Update protocol\" step 3)", () => {
       { submoduleCheckpoint: checkpoint },
     );
   });
+});
+
+describe("program locations inside the repository (contract §12 \"Trust\")", () => {
+  const slashed = (path: string) => path.replaceAll("\\", "/");
+
+  // `super` records the third commit of `solo`, which adds a `post-checkout` file in `folder`. That file writes `ran` into the fixture folder.
+  function world(name: string, folder: string, present: boolean, global?: (root: string) => string) {
+    const w = miniWorld(name, [{ name: "solo", path: "solo", url: "../solo.git" }], global);
+    const solo = join(w.sup.dir, "solo");
+    if (present) miniGit(w, w.sup.dir, ["submodule", "update", "--init", "-q"]);
+    const src = join(w.root, "src");
+    put(src, `${folder}/post-checkout`, `#!/bin/sh\nprintf x >> '${slashed(join(w.root, "ran"))}'\n`);
+    miniGit(w, src, ["add", "--chmod=+x", "--", `${folder}/post-checkout`]);
+    miniGit(w, src, ["commit", "-q", "-m", "solo 3"]);
+    miniGit(w, src, ["push", "-q", w.solo.url, "HEAD:refs/heads/main"]);
+    miniGit(w, w.sup.dir, ["update-index", "--cacheinfo", `160000,${miniGit(w, src, ["rev-parse", "HEAD"]).trim()},solo`]);
+    miniGit(w, w.sup.dir, ["commit", "-q", "-m", "solo 3"]);
+    return { w, solo, ran: () => existsSync(join(w.root, "ran")) };
+  }
+
+  const cases: Record<string, { present: boolean; folder: string; key: string; at: string; global?: boolean; arm?: (f: ReturnType<typeof world>) => void }> = {
+    "a hooks folder path of a submodule that names its own worktree": {
+      present: true,
+      folder: "tools",
+      key: "core.hooksPath",
+      at: "tools",
+      arm: ({ w, solo }) => miniGit(w, solo, ["config", "core.hooksPath", slashed(join(solo, "tools"))]),
+    },
+    "a hooks folder path of the user that names the worktree of a submodule": { present: true, folder: "tools", key: "core.hooksPath", at: "tools", global: true },
+    "a hooks folder path of the user that names the worktree of a submodule before its clone": { present: false, folder: "tools", key: "core.hooksPath", at: "tools", global: true },
+    "a Git folder of a submodule inside its own worktree": {
+      present: true,
+      folder: "store/hooks",
+      key: "gitdir",
+      at: "store",
+      arm: ({ w, solo }) => {
+        renameSync(join(w.sup.dir, ".git/modules/solo"), join(solo, "store"));
+        writeFileSync(join(solo, ".git"), "gitdir: store\n");
+        miniGit(w, w.sup.dir, ["config", "--file", join(solo, "store/config"), "core.worktree", ".."]);
+        put(solo, "store/info/exclude", "/store/\n");
+      },
+    },
+  };
+  for (const [i, [label, c]] of Object.entries(cases).entries()) {
+    updateCase(`${label}: the review lists the location as unchecked, and confirmRun goes out first`, SHELL, async () => {
+      const name = `t455-place-${i}`;
+      const f = world(name, c.folder, c.present, c.global ? (root) => `[core]\n\thooksPath = ${root}/super/solo/${c.at}\n` : undefined);
+      c.arm?.(f);
+      await withMini(f.w, name, async (service) => {
+        const { repositoryId, r } = await reviewedOk(service, f.w.sup.dir);
+        const row = rowOf(r, "solo").rowId;
+        // A row without its local target commit lists a hooks folder path once more for its unknown nested submodules.
+        const count = c.key === "gitdir" ? 1 : 2;
+        expect(r.programs.map((p) => ({ row: "rowId" in p && p.rowId === row, key: p.key, program: slashed(p.program).toLowerCase(), digest: p.digest }))).toEqual(
+          Array(count).fill({ row: true, key: c.key, program: slashed(join(f.solo, c.at)).toLowerCase(), digest: "unchecked" }),
+        );
+        service.runner.inject.confirmRun = "declined";
+        expect(outcome(await updateSubmodules(service, repositoryId, r))).toEqual({ state: "canceled", code: "CANCELED" });
+        expect(confirmRuns(service).map((q) => [q.programCount, q.uncheckedCount])).toEqual([[count, count]]);
+        expect(f.ran()).toBe(false);
+        service.runner.inject.confirmRun = "approved";
+        expect((await updateSubmodules(service, repositoryId, await reviewSubmodules(service, repositoryId))).state).toBe("succeeded");
+        expect(f.ran()).toBe(true);
+      });
+    });
+  }
+
+  for (const present of [true, false]) {
+    updateCase(`a hooks folder of the user outside the repository adds no program to a ${present ? "present" : "new"} submodule, and no confirmRun goes out`, SHELL, async () => {
+      const name = `t455-outside-${present}`;
+      const f = world(name, "tools", present, (root) => `[core]\n\thooksPath = ${root}/hooks\n`);
+      put(f.w.root, "hooks/post-merge", "#!/bin/sh\nexit 0\n");
+      await withMini(f.w, name, async (service) => {
+        const { repositoryId, r } = await reviewedOk(service, f.w.sup.dir);
+        expect(r.programs).toEqual([]);
+        expect((await updateSubmodules(service, repositoryId, r)).state).toBe("succeeded");
+        expect(confirmRuns(service)).toEqual([]);
+        expect(f.ran()).toBe(false);
+      });
+    });
+  }
 });

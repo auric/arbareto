@@ -1527,7 +1527,7 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
       superListing: TrustListing,
       holder: { rowId: string } | { gitDirectory: string },
       owner: string,
-      repo: Pick<Repo, "entries" | "hooks"> & { gitDir: string | null },
+      repo: { entries: ConfigEntry[]; hooks: string | null | undefined; gitDir: string | null },
       root: string | null,
       writes: boolean,
       unknownNested: boolean,
@@ -1558,11 +1558,14 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
       };
       // A kept Git directory without a row has no known worktree, so its relative values stay unchecked.
       const relative = writes || root === null ? relativeValues(listing, null) : [];
+      // Any row can write a hook there, so the folder enters the list for each row.
+      const within = listing.hooksWithin === undefined ? [] : [{ entry: listing.hooksWithin, key: "core.hooksPath", program: listing.hooksDirectory! }];
+      unchecked(within, root);
       const relativeEntrySet = new Set(relative.map((v) => v.entry));
       unchecked(relative, root);
       if (writes || root === null) unchecked(superRelative, root);
       if (unknownNested) {
-        unchecked(relative, root, "nested");
+        unchecked([...relative, ...within], root, "nested");
         unchecked(superRelative, root, "nested");
       }
       for (const [i, integration] of listing.integrations.entries()) {
@@ -1575,7 +1578,8 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
           Buffer.from(entry.keyValueBytes).toString("base64"),
         ]);
       }
-      const hooksRelative = relative.some((v) => v.key === "core.hooksPath");
+      if (listing.storeWithin) add({ key: "gitdir", scope: "hooks", origin: repo.gitDir!, program: repo.gitDir!, digest: "unchecked" }, ["store-within", repo.gitDir]);
+      const hooksRelative = [...relative, ...(writes ? within : [])].some((v) => v.key === "core.hooksPath");
       if (!hooksRelative && listing.hooksOutside && listing.hooksDirectory !== null) {
         add({ key: "core.hooksPath", scope: "hooks", origin: listing.hooksDirectory, program: listing.hooksDirectory, digest: "unchecked" }, ["hooks-outside", listing.hooksDirectory]);
       }
@@ -1602,7 +1606,7 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
       const owner = programOwner(p.row);
       if (repo !== null) return listPrograms(superListing, { rowId: p.row.rowId }, owner, repo, p.worktree, p.writes, p.unknownNested);
       const outer = superListing.entries.filter((e) => OUTER_SCOPES.has(e.scope));
-      return listPrograms(superListing, { rowId: p.row.rowId }, owner, { entries: outer, hooks: null, gitDir: null }, p.worktree, true, true);
+      return listPrograms(superListing, { rowId: p.row.rowId }, owner, { entries: outer, hooks: undefined, gitDir: null }, p.worktree, true, true);
     };
     // `bind`: the entries enter the binding inputs. The listings read ahead and apply in row order (contract Δ12 "Parallel reads").
     const programsOfAll = async (superListing: TrustListing, list: readonly ObservedRow[], rowless: readonly Repo[], bind: boolean): Promise<ProgramEntry[]> => {

@@ -438,7 +438,7 @@ The first reached bound wins. A bound cannot turn an incomplete result into a su
 | Ordinary read deadline | 30 seconds. It starts when the read takes its slot, not while it waits. `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. Each of their Git commands has the 30-second deadline below, and the submodule review bound limits the command count. |
 | Commit process deadline | 120 seconds, followed by interruption and reconciliation |
 | Merge check deadline | 10 seconds for the `git merge-tree` step of a review that needs only the paths (2026-12-23, 004 plan D5). The ordinary read deadline still ends the whole review |
-| Include target deadline | 5 seconds for the identity requests of the include targets of the user in one trust listing (2026-12-27, §7 "Include keys"). The ordinary read deadline still ends the whole read |
+| Include target deadline | 5 seconds for the identity requests of the include targets of the user in one trust listing, with all retries (2026-12-27, §7 "Include keys"). The ordinary read deadline still ends the whole read |
 | Other Git process deadline | 30 seconds for each bootstrap probe, and for each `applyHunk` or `applyFile` Git step. The same deadline applies to each commit preflight read, `reviewSubmodules` read, and mutation reconciliation read. It also applies to each `updateSubmodules` preflight read, level read, and check read (§12). "Deadline outcomes" below states the result. |
 | WSL file work | Each `wslFiles` request names one §5 bound in `bound` (§6 "WSL file work"). Mode `digest` takes 1 to 64 entries with `COMPARED_RAW_VERSION_BYTES`, or exactly 1 entry with `WHOLE_FILE_STAGE_INPUT_BYTES`. Modes `hashObject` and `catFile` take 1 entry with `WHOLE_FILE_STAGE_INPUT_BYTES`. Modes `indexDigest`, `lock`, `candidate`, and `publish` take `MUTATION_RAW_INDEX_BYTES`. A link target holds at most 4,095 bytes (Linux `PATH_MAX` 4,096 with its NUL). Amended by feature 020 (2026-12-24): mode `template` names no bound, and its text holds 65,536 bytes. |
 | Walk deadline | 30 seconds for each walk (§6 "Walks"): each `identity`, `fileFacts`, `wslFiles`, `lingeringCount`, `register`, `started`, `revoke`, `resolveGit`, and `indexPublish` request, and the start of each `run`. It starts when the shell reads the request frame. A `run` `limits` deadline starts when its process starts. It equals the other Git process deadline, because each request is one step of a read, a registration, or a mutation check. |
@@ -1157,6 +1157,8 @@ Keys that cannot fire for these reads do not block reads. Ordinary trust discove
 
 **Git folder inside the worktree.** Added 2026-12-27. Each class needs approval, `reads` too, when the Git directory or the common directory is the worktree root or lies below it, and no path part below that root is named `.git`. The name rule folds the ASCII letter case, as Git `read-cache.c` `verify_path` does. The report names `core.worktree` when that key is set. No other field of the report names this fact.
 
+**Submodules and these two rules.** Added 2026-12-28. The program list of a submodule names a hooks folder inside the superproject roots, and a submodule Git directory by the same name rule (§12 "Trust").
+
 **Inside and outside.** The roots are the worktree root, the Git directory, and the common directory. These rules decide whether a path lies inside them:
 
 - A path from repository-controlled scope is repository-controlled. The service inspects it only through `fileFacts` below a root (§6 "File facts"). It never reads such a path outside the roots. The only exception is the identity request below.
@@ -1193,7 +1195,9 @@ No unknown gets the protected default. A lookup miss that the rules make impossi
 
 - The service uses `HOME` of its environment when it is set. Otherwise it asks Git: `git config -z --file /dev/null --type=path --default "~/" --get arbareto.home`. The empty file holds no key, so no configuration value changes the answer. The command runs no program of a configuration.
 - The first trust listing with a `~/` value runs this read, and the session keeps the answer for each Git installation. A WSL installation uses the same read in its distro. So such a listing starts 3 Git processes once.
-- A nonzero exit means that Git finds no home folder. Then the service resolves no `~/` value.
+- Git exits 128 without a home folder, and also for a configuration file that it cannot read. So exit 128 names no cause, and it does not fail the listing. The service then resolves no `~/` value, and a `~/` target of an include key counts (corrected 2026-12-28).
+- Each other answer without a folder fails the listing with `GIT_FAILED`.
+- The session keeps only a folder. The next listing with a `~/` value asks again.
 
 **Program file digests.** The trust fingerprint also covers the bytes of repository-controlled program files. So an edit of an approved hook or program file gives `TRUST_CHANGED`.
 
@@ -1880,13 +1884,15 @@ Git's own refusal to overwrite local changes is no refusal here. It is a failed 
 - Submodule programs: the review lists each program of every submodule Git directory that the update can use. These are each initialized submodule, each `reuse` and `fetch-checkout` row, and each kept Git directory, at every depth ("Review reads"). For each submodule, it applies the §7 repository-controlled resolution rule to the `config list` output. A submodule listing uses the superproject roots as the repository directories. A submodule path outside them is a location only, with digest `unchecked` (§6 "File facts"). Every local and worktree entry of a submodule is repository-controlled.
   - Reason: a global `core.sshCommand` can name a file in the superproject worktree. Each submodule fetch runs it, so each row that fetches lists it with its digest.
   - A submodule Git directory outside the superproject roots counts as repository-controlled by the path that Git prints. A program path in it enters the list as `unchecked`. Its hooks folder enters the list once, as `core.hooksPath` with digest `unchecked`. So does a hooks folder outside the roots that a repository-controlled `core.hooksPath` names. The service reads nothing there.
+  - A `core.hooksPath` from any scope can name a folder inside the superproject roots by an absolute or `~/` value. That folder enters the list of each row as `core.hooksPath` with digest `unchecked`, also when it is absent or empty. A `clone` row takes the value from the entries, because no Git directory names the folder yet. A relative value keeps the rules below (added 2026-12-28).
+  - A submodule Git directory can lie at or below the superproject worktree root with no path part named `.git` below that root (§7 "Git folder inside the worktree"). It enters the list as `gitdir` with digest `unchecked` (added 2026-12-28).
   - A `clone` row has no submodule Git directory before the update, so it lists the programs of the system, global, and command entries by these rules.
 - For a submodule without a `.git` entry, Git runs the programs from the worktree that it connects. That worktree is the parent worktree root plus the submodule path. Relative program paths and a relative `core.hooksPath` resolve against that path. A kept Git directory without a plan row has no known path. Its relative program paths and a relative `core.hooksPath` then enter the list as `unchecked`. Its other program paths follow the superproject roots, as above.
 - Relative values from every scope: §7 classes a relative `core.hooksPath` and a relative program path from any scope as repository-controlled. So is a bare-name program when the child `PATH` holds a relative entry. In a submodule, each such value resolves inside the submodule worktree. Git applies the system, global, and command entries in every submodule. So the review applies this rule to those entries of the superproject listing too.
 - An update writes the worktree files of each `clone`, `reuse`, `checkout`, and `fetch-checkout` row. Git then runs the hook and program files of the target tree, which the review cannot digest first (probe S14). So each relative value enters the list once for each of these rows, as `unchecked`, at every depth. A relative `core.hooksPath` enters as its hooks directory. A `none` or `skip` row keeps its digested entries.
 - Some rows have nested submodules that stay unknown until the update fetches ("Review reads"). Such a row lists each relative value once more for them, as `unchecked`.
 - Reason for the two rules above: with a global `core.hooksPath=.githooks`, a `clone` row ran the cloned `post-checkout` and `reference-transaction` hooks. No confirmation went out, because the list was empty. A `checkout` row and a `fetch-checkout` row ran the target-tree versions of those hooks (probe S14).
-- The list holds three kinds of entries:
+- The list holds these kinds of entries, and the locations above:
   - Each repository-controlled integration that §7 names.
   - Each local or worktree entry outside the Git-written keys below.
   - Each file in the effective hooks directory whose name does not end in `.sample`.

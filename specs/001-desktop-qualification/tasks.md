@@ -1172,4 +1172,4 @@ The spec requires all seven stories for qualification. No partial increment coun
 - [ ] T454 The index stage read starts no file system monitor (003 contract read 7).
   - Status 2026-12-27: built. Tests: `tests/contracts/sync-commands.test.ts`, `tests/git/upstream.test.ts`.
 - [ ] T455 Trust: a hooks folder inside the repository requires approval, also when it is absent or empty (001 contract §7). Tests: `tests/git/program-keys.test.ts`.
-  - Status 2026-12-27: built, with the rules for a hook link and for a Git folder inside the worktree.
+  - Status 2026-12-27: built, with the rules for a hook link and for a Git folder inside the worktree. The program list of a submodule has both location rules (contract §12 "Trust"). Tests: `tests/git/submodule-update-trust.test.ts`, `tests/git/submodule-add-trust.test.ts`.

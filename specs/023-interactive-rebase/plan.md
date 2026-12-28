@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: approved by the user 2026-12-11, as recommended (local scratch mockup, boards M1 to M7; task T004). The approval covers 15 new texts ("Texts") and 7 answers (D8, D12, "Texts"). No artifact link is recorded (task T005).
+**Mockup**: approved by the user 2026-12-11, as recommended (local scratch mockup, boards M1 to M7; task T004). The approval covers 15 new texts ("Texts") and 7 answers (D8, D12, "Texts"). No artifact link is recorded (task T005). An earlier artifact has the title "Arbareto Git Extensions parity mockup (016 to 027)" (2026-12-10).
 
 **Base**: HEAD c669d6df (014 with 013 and 015, main v0.1.6). Every file:line citation in this plan is for c669d6df.
 
@@ -398,9 +398,9 @@ Each board shows populated, empty, loading, error, and focus states where they a
 
 ## Open items and assumptions (unverified)
 
-- Probes P1 to P11 ran on Git 2.56 and 2.55 (research R15 "Probe results"). P5 and P8 corrected R4 and R6. O-1 stays unverified.
+- Probes P1 to P11 ran on Git 2.56 and 2.55 (research R15 "Probe results"). P5 and P8 corrected R4 and R6. O-1 is verified (2026-12-28).
 - The five Clarifications and budgets B1 to B4 are defaults chosen by the orchestrator. The user approved them on 2026-12-11. The budget measurement is open (T049).
-- O-1: The plan store survives a WSL `wsl --shutdown`, because it lies in the user's state folder, not in `/tmp`. Unverified on `Ubuntu-26.04` (T002).
+- O-1: The plan store survives a WSL `wsl --shutdown`, because it lies in the user's state folder, not in `/tmp`. Verified on `Ubuntu-26.04` on 2026-12-28 (research R15, T002).
 - O-2: Git for Windows MinGit is not a supported Git selection in this plan. The program needs only `sh` built-ins, so it is expected to work there too. Unverified.
 
 ## Left out (smallest design)

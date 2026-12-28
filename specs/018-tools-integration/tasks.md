@@ -283,6 +283,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: the case now measures the click to the process start against 1 s (96f0b5a9). The Windows Sandbox gave 28 to 45 ms for PowerShell and Git Bash. Its times do not count. Open: Windows Terminal, PowerShell 7, the time on the host, and T030.
   - Status 2026-12-26: Git Bash is green on the host with app copy `381ff44a26b4…`: at most 20 ms against 1 s. On the host with app copy `ca00c2d8…`, three cases are green. They are PowerShell (20 ms), PowerShell 7 (40 ms), and the missing program (64.2 ms). Open: Windows Terminal, because one already runs on this PC.
   - Status 2026-12-26: app copy `381ff44a26b4…`: PowerShell, Git Bash, and the missing program are green in the Windows Sandbox. PowerShell 7 is green on the host: 57 ms cold and at most 48 ms warm. Open: only Windows Terminal, in the user's session.
+  - Status 2026-12-28: attended session, app copy `381ff44a26b4…` of 7f713d73, tests of 2c93cf5e. "Open terminal" in the Repository menu opened a Windows Terminal tab. The user saw the tab and confirmed it. In both runs, the watch of the script printed no `wt.exe` line. So no session has a record of the image path, the command line, and the parent for Windows Terminal. Not ticked: the task asks for that record. Its time against 1 s is also open (T058).
 - [x] T053 [US2] Packaged Open in Explorer case: a new Explorer window for the folder, closed by PID or window handle after the check. Depends on T030.
   - Open 2026-12-11: needs a packaged run.
   - Status 2026-12-24: the case is in `tests/windows/tools-packaged.test.ts` (22f79e0d). It skips in the Windows Sandbox, because the desktop shell belongs to another user. Open: an attended run.
@@ -336,6 +337,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-26: accepted by the user on 2026-12-26: the first paint of the command log (T055). Repair planned after 0.1.9. Open: T053, Windows Terminal, and the update check on a preview build.
   - Status 2026-12-26: app copy `381ff44a26b4…`, host. PowerShell 7 starts within 57 ms. Open in Explorer takes at most 478.6 ms against 1 s. T053 and T056 are done.
   - Status 2026-12-26: the update check has no time from any build. A local build starts no check. No record of 0.1.8 holds one, and `update-check.ts` changed after 0.1.8. `update-check.test.ts` covers only the 10 s end. Open: Windows Terminal (T052), and the T051 case of `no-network.test.ts` on a preview build of 0.1.9.
+  - Status 2026-12-28: the attended session of T052 gave no start time for Windows Terminal. Open: that time (T052), and the T051 case of `no-network.test.ts` on a preview build of 0.1.9.
 
 ## Phase 11: WSL (`Local: WSL`)
 

@@ -1344,6 +1344,16 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - On this app copy, the 100% dry run of the file stopped at its 1200 s cap without a summary. So cases (1) to (9) have no green run on this app copy.
 - Logs in local scratch `s225` and `dry100`.
 
+**Sandbox runs at 225% text (2026-12-27)**
+
+- Source: T178. The user accepts a Windows Sandbox run for 225% text (user decision 2026-12-27). Logs: local scratch.
+- App copy `f122377fed3c…` of e86505b3. The Windows Text size factor was 2.25, and the app printed `text-scale registry=225 css=2.25`. Other work ran on the PC at the same time.
+- `submodule-tree-packaged.test.ts` in two parts: 8 pass, 0 fail, 8 skip. The 8 skipped T164 cases need 100% text.
+- SC-018, limit 30 ms for each row: -8.9 ms with 20 rows and -1.3 ms with 256 rows. With 1,024 rows, the value is 3.7 ms.
+- SC-020, medians of 10, branch twin and detached twin. 20 rows: 4.6 s and 4.8 s, limit 6.5 s. 256 rows: 40.3 s and 40.7 s, limit 55 s. 1,024 rows: 108.1 s and 104.3 s, limit 190 s.
+- SC-019: p95 25.2 ms with 256 rows and 26.4 ms with 1,024 rows, limit 100 ms. The longest input took 30.9 ms, limit 500 ms.
+- Control without the layout step: `q30 profile constrained, then constrained`. Q30 failed with "the board rows did not happen within 600000 ms: 0".
+
 ## R32 Review finding M1: Blame focus after a skipped click (2026-11-13)
 
 - Source: the review of the v0.1.2 code (T174), 2026-11-13. Code read, not run.

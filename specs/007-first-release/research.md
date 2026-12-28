@@ -2224,3 +2224,9 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Kit gap of T042: before each run, the runner stopped the `WindowsSandboxServer` that appeared after its own `wsb list` call, and recorded its PID. The runner does not stop a server after the run. Runner file: local scratch `run-kit.ps1`, SHA-256 32cfc083b55088c346373d8f27a46f5039d5bf13930aa36737ae83b6c0333512.
 - `OBSERVATION T030 v0.1.8: release installer 75ed1bd4…, 14 of 14 checks; About Build: 0.1.8 f5b0aec5; DisplayVersion 0.1.8; driver exit 0`
 - `OBSERVATION T039 v0.1.8: 75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5; 34 of 34; driver exit 0`
+
+### v0.1.9 pre-tag verification (open)
+
+- User decision 2026-12-27: the code may go to the temporary public branch `release-dry-run`, to build the installer. The branch is deleted afterwards.
+- This permission does not cover a push to `main`, the tag, or the release. Each needs its own approval of the user.
+- Status 2026-12-28: the dry run has not run. No installer of 0.1.9 from GitHub exists, and no Sandbox run T030 or T039 of it.

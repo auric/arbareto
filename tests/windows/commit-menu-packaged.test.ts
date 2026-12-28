@@ -1042,7 +1042,10 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
         const item = `[...document.querySelectorAll('[role=menuitem]')].find((i) => i.textContent.trim() === 'Create pull request')`;
         await until<string | null>(s.c, "the refusal of Create pull request", `document.getElementById((${item})?.getAttribute('aria-describedby') ?? '')?.textContent ?? null`, (v) => v === NO_DEFAULT_BRANCH, ACTION_WAIT_MS);
         expect(await s.c.evaluate<string | null>(`(${item}).getAttribute('aria-disabled')`)).toBe("true");
-        await uia(s.app.pid, "Create pull request", ControlType.MenuItem, (e) => expect(isEnabled(e)).toBe(false));
+        // UI Automation gets a change of the page later than the page shows it.
+        for (const end = performance.now() + KEY_WAIT_MS; await uia(s.app.pid, "Create pull request", ControlType.MenuItem, isEnabled); await Bun.sleep(10)) {
+          if (performance.now() >= end) throw new Error(`UI Automation says that Create pull request is available for ${KEY_WAIT_MS} ms`);
+        }
       } finally {
         await end(s);
       }

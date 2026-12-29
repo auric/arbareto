@@ -2243,4 +2243,38 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Update check on the installed programs of the dry-run installer (018 T051, Windows Sandbox): 1 pass, 0 fail. The first start skipped the case, because it used the wrong Sandbox account.
 - The branch `release-dry-run` was deleted after these runs.
 - T026 did not run for 0.1.9, as for the releases since 0.1.6. The Actions dry-run build is the build evidence.
-- Open: the user's approval of the push to `main`, the tag, and the release. After the release: T030 and T039 on the release installer.
+- The user then approved the push to `main`, the tag, and the release. The release record follows.
+
+### v0.1.9 release (2026-12-29, GitHub, tag commit c4a54166)
+
+- Logs in local scratch (`v019-gate`).
+- User decision: on 2026-12-29, the user approved the push to `main`, the tag, the release, and one more CHANGELOG line about the installer size.
+- The annotated tag `v0.1.9` (tag object 09d3adb4) points to c4a54166bfd1874ca858085788ca3be47c9c9c02, the merge of 7b2b7f9c and 711cbd6a. c4a54166 was the head of `origin/main` at the tag push. No `release-dry-run` branch exists.
+- Delta to the dry-run merge 49ad0269: `CHANGELOG.md`, `README.md`, and records in `specs` only.
+- Checks on c4a54166 before the push: install, typecheck, schemas, groups, and the release check exit 0. Release tests 86 pass, 0 fail. The pre-push scan passed.
+- Run https://github.com/auric/arbareto/actions/runs/52542864616, head c4a54166. It is the only run for c4a54166.
+- `build`: 14:36:08Z to 14:42:52Z, 6 min 44 s. The SC-006 limit is 90 min. Runner image `windows-2025-vs2026` 20261213.340.1.
+- The user `auric` approved the `publish` job. Deployment 8933529185 changed from `waiting` to `queued` at 14:58:56Z. `publish` ran from 14:58:58Z to 14:59:43Z.
+- Release "Arbareto Preview v0.1.9": published 14:59:40Z, `isDraft` false, `isPrerelease` true, `isImmutable` true. SC-006: approval to published is 44 s (limit 15 min).
+- `releases/latest` gives HTTP 404. So no release is latest.
+- The publish log has no `RELEASE_CHECK` refusal. `GH_TOKEN` occurs only in the step "Publish the release".
+- The release body holds the SmartScreen note (body line 129) and the attestation command with `--signer-workflow` (body line 147).
+- Release files, size in bytes, and SHA-256 (API digest):
+  - `Arbareto_0.1.9_x64-setup.exe`: 67,389,766, `c64fae4fb104092546d64edf5ecd4f0b82e23a7b8bcb55ac63ab49b40353496c`.
+  - `arbareto-0.1.9-hunspell-source.tar.gz`: 2,211,104, `a1c8511bc7e08f7bbcd3560c5946b186fadf95e382c24a25b6923aa83594d131`.
+  - `arbareto-0.1.9-third-party-notices.txt`: 650,542, `765fb55890b7b76b8d8e21fa0322d84c46f9de0ea3af96d1bdca643101bb9ef2`.
+  - `SHA256SUMS.txt`: 304, `1029386a93bce977f40c5c6d76629fc9f71a7399abdd6ad4feedf55d82e8d18c`.
+- The release files equal the build artifact files byte for byte. `sha256sum` and `sums.ts verify` exit 0.
+- Archive check of the source archive: `ARCHIVE RESULT EQUAL`.
+- `gh attestation verify` with the signer `release.yml`, the tag ref, and the source digest c4a54166: exit 0 on each of the four files. Controls: a changed `SHA256SUMS.txt` gives exit 1. The signer workflow `other.yml` gives exit 1.
+- The About URLs give HTTP 200: `tree/c4a54166…` and `releases/download/v0.1.9/arbareto-0.1.9-hunspell-source.tar.gz`.
+- T026 did not run for 0.1.9 (pre-tag record).
+
+### v0.1.9 Sandbox runs (2026-12-29, reference host)
+
+- Source: `v019-t030-rel`, `v019-t039-rel`, and `v019-upgrade-rel` in local scratch. Each kit ran once on the downloaded release installer `c64fae4f…`.
+- `OBSERVATION T030 v0.1.9: release installer c64fae4f…, 14 of 14 checks; About Build: 0.1.9 c4a54166; DisplayVersion 0.1.9`
+- `OBSERVATION T039 v0.1.9: c64fae4f…, 34 of 34 checks`
+- `OBSERVATION upgrade v0.1.8 to v0.1.9: c64fae4f…, 32 of 32 checks`
+- The installer writes exactly three files. `arbareto-git.exe` (`3a2a46bf…`) and `uninstall.exe` equal the dry-run files. `arbareto.exe` (`cf463dad…`) has the same size as the dry-run file and differs in 113 bytes.
+- The update check (018 T051) ran on the dry-run programs only.

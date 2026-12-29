@@ -1303,7 +1303,7 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
   - At 1280×800, the profile was constrained, and the Tree was absent again.
   - After a click on "Show references", UIA showed the Tree.
   - No state showed the Keys panel. At 1280×1300, its slot had a height of 0.
-- T145 and T164 stay open. Their 225% parts wait for 001 T422 and T178.
+- T145 and T164 stay open. Update 2026-12-29: 001 T422 and T178 are done, and T164 case (10) at 225% is green (R31 "Sandbox runs at 225% text (2026-12-27)"). T145 waits for its shots, and T164 waits for both parts on one build.
 - User decision 2026-11-20: v0.1.3 ships without these parts. Log: local scratch v013-225/tree.log.
 
 **T178 code and 100% controls (2026-11-23)**
@@ -1328,7 +1328,7 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - Cases (2) and (4) failed at 1280×800, comfortable, 240 DIPs. The panel showed the noRoom form: P_open 561.6 against the limit 544.2.
 - Cause: the longer 025 row-menu hint (025 plan.md `treeMenuHint`). The user approved the shorter text on 2026-12-18. Commit e0bb7500 changed the `HINT_MENU` row of plan.md D20.
 - Freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d…, G3 2026-12-18: 15 pass, 0 fail, 1 skip. The skip is case (10) at 225%. Every app `ORIGIN` line named this copy.
-- The noRoom fault is fixed. T164 stays open: its 225% part waits for T178 (Target 0.1.9).
+- The noRoom fault is fixed. T164 stays open. Update 2026-12-29: 001 T422 and T178 are done, and T164 case (10) at 225% is green (R31 "Sandbox runs at 225% text (2026-12-27)"). T164 waits for both parts on one build. Target: the next version.
 
 **Host Text size runs (2026-12-21)**
 

@@ -6,15 +6,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { ReadBlameResult, ReadTreeFileResult, ReadTreeResult } from "../../src/contracts/envelope";
+import type { ChangeEntry } from "../../src/contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout, TARGET } from "./history-fake";
+import { expectTextRows, rowsOf } from "./text-heights";
 
 printOrigin("../../src/frontend/history/TreeBrowser.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/TreeFileView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/commit-tree.ts", import.meta.dir);
+printOrigin("../../src/frontend/history/file-menu.ts", import.meta.dir);
+printOrigin("../../src/frontend/changes/file-tree.ts", import.meta.dir);
 registerDom();
 
 const { createRoot } = await import("react-dom/client");
@@ -22,6 +26,8 @@ const { TreeBrowser, treeRows } = await import("../../src/frontend/history/TreeB
 const { TreeFileView } = await import("../../src/frontend/history/TreeFileView");
 const { createCommitTree } = await import("../../src/frontend/state/commit-tree");
 const { createInspection } = await import("../../src/frontend/state/history-view");
+const { utf8Path } = await import("../../src/frontend/history/file-menu");
+const { changesRows } = await import("../../src/frontend/changes/file-tree");
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -187,6 +193,11 @@ describe("tree order, focus, and keys (spec FR-023, FR-028)", () => {
     expect(reads("readTree").length).toBe(2);
   });
 
+  test("018 FR-017: the rows follow the font and the text size", async () => {
+    const { host } = await opened();
+    await expectTextRows(26, items(host).length, () => rowsOf(host.querySelector('[role="tree"]')!, '[role="treeitem"]'));
+  });
+
   test("lazy expansion: one readTree per folder, with the folder record; a second expansion sends none", async () => {
     const { host, reads } = await opened();
     expect(reads("readTree").map((c) => c.payload)).toEqual([{ viewId: VIEW, oid: C1 }]);
@@ -280,6 +291,28 @@ describe("the reveal (data-model §5, plan.md D5)", () => {
 });
 
 // Tasks.md T064 C3 and C4: names decode only for shown rows and the selection; row keys build on demand.
+// Tasks.md T076: a leading U+FEFF is a part of the name (`contracts/ignore-line.ts` has the same rule).
+describe("a name with a leading byte order mark (T076)", () => {
+  const BOM = "\uFEFFbom";
+  const root = () => folder(ROOT, "", [[0, "file", BOM], [1, "file", "bom"]]);
+
+  test("the row keeps the mark, so the two names differ", async () => {
+    const { host } = await opened((call) => (call.operation === "readTree" ? ok(treeOf([root()])) : standard(call)));
+    expect(items(host).map((row) => row.getAttribute("aria-label"))).toEqual([BOM, "bom"]);
+  });
+
+  test("the reveal names the file with the mark", async () => {
+    const { reads } = await opened((call) => (call.operation === "readTree" ? ok(treeOf([root()], { folderId: ROOT, record: 0 })) : standard(call)), BOM);
+    expect(reads("readTree")[0]!.payload).toEqual({ viewId: VIEW, oid: C1, reveal: BOM });
+  });
+
+  test("the strict path of the file menu and the Commit view folder rows keep the mark", () => {
+    expect(utf8Path(b64(BOM))).toBe(BOM);
+    const changed = { entryId: fixtureId(0x76), category: "unstaged", path: `${BOM}/a.txt`, pathBytes: b64(`${BOM}/a.txt`), xy: ".M" } as unknown as ChangeEntry;
+    expect(changesRows([changed], "tree", new Set(), true)[0]).toMatchObject({ kind: "folder", name: BOM, path: BOM });
+  });
+});
+
 describe("names and keys on demand (plan.md C3, C4)", () => {
   // The virtual rows need a sized scroller: the File tree gets 10 rows of 26 px. Other elements keep `stubLayout`.
   const HEIGHT = 260;
@@ -307,8 +340,8 @@ describe("names and keys on demand (plan.md C3, C4)", () => {
   });
   afterAll(() => restoreTree());
 
-  // The eager form before C3: one lossy UTF-8 decode of the name bytes, with the decoder defaults.
-  const eager = (bytes: readonly number[]) => new TextDecoder("utf-8").decode(Uint8Array.from(bytes));
+  // One lossy UTF-8 decode of the name bytes. It keeps a leading U+FEFF (T076).
+  const eager = (bytes: readonly number[]) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(bytes));
   const NAMES: [record: number, bytes: number[]][] = [
     [0, [...Buffer.from("plain.txt")]],
     [1, [0x66, 0xff, 0x2e, 0x74]],
@@ -320,7 +353,7 @@ describe("names and keys on demand (plan.md C3, C4)", () => {
     const respond: Responder = (call) => (call.operation === "readTree" ? ok(treeOf([folder(ROOT, "", NAMES.map(([record, bytes]) => [record, "file", bytes]))])) : call.operation === "readTreeFile" ? ok(fileOf("x", "file", { content: b64("x\n"), lines: 1 })) : null);
     const { host, tree, reads } = await opened(respond);
     expect(labels(host)).toEqual(NAMES.map(([, bytes]) => eager(bytes)));
-    expect(labels(host)).toEqual(["plain.txt", "f�.t", "bom", "���z"]);
+    expect(labels(host)).toEqual(["plain.txt", "f�.t", "\uFEFFbom", "���z"]);
     // C3: the state keeps the wire entry only, with no decoded name.
     expect(tree.getState().folders.get(ROOT)!.entries.map((e) => Object.keys(e).sort().join())).toEqual(NAMES.map(() => "kind,nameBytes,record"));
     for (const [record, bytes] of NAMES) {
@@ -403,6 +436,21 @@ describe("content and Blame (spec FR-026, FR-027, FR-034)", () => {
     expect(reads("readBlame").map((c) => c.payload.source)).toEqual([{ treeId: TREE, folderId: ROOT, record: 1 }]);
   });
 
+  test("UX9 (track 27): Blame opens at the first visible line", async () => {
+    const { content, blame, tree, reads } = await pick(withFile("file", { content: b64("a\nb\nc\nd\n"), lines: 4 }), "README.md");
+    const region = content.querySelector<HTMLElement>('[role="region"][aria-label="File content"]')!;
+    const box = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
+    region.getBoundingClientRect = () => box(100, 40);
+    // The scroll moved two rows of 18 px above the region.
+    for (const [i, row] of [...region.querySelectorAll<HTMLElement>("[data-line]")].entries()) row.getBoundingClientRect = () => box(100 + (i - 2) * 18, 18);
+    const lines: (number | undefined)[] = [];
+    const original = tree.blame;
+    tree.blame = (inspection, line) => (lines.push(line), original(inspection, line));
+    await click(blame);
+    await settle();
+    expect([lines, reads("readBlame").length]).toEqual([[3], 1]);
+  });
+
   test("link: the target as text; Blame stays available", async () => {
     const { content, blame } = await pick(withFile("link", { content: b64("docs/changes.md"), lines: 1 }), "CHANGELOG.md, link");
     expect([...content.querySelectorAll(".select-text")].map(text)).toEqual(["docs/changes.md"]);
@@ -426,8 +474,9 @@ describe("content and Blame (spec FR-026, FR-027, FR-034)", () => {
       expect(reads("readBlame").length).toBe(0);
     });
 
-  test("submodule: nothing read beyond the entry, Blame unavailable with the 005 submodule reason", async () => {
-    const { content, blame } = await pick(withFile("submodule", { reason: "submodule" }), "vendor, submodule");
+  test("submodule: the short ID of its commit as selectable text in the live region, nothing read beyond the entry, Blame unavailable with the 005 submodule reason", async () => {
+    const { content, blame } = await pick(withFile("submodule", { reason: "submodule", oid: "0123456789abcdef".repeat(4).slice(0, 40) }), "vendor, submodule");
+    expect([...content.querySelectorAll('[role="status"] .select-text')].map(text)).toEqual(["Submodule at 0123456789ab"]);
     expect(content.querySelector('[role="region"]')).toBeNull();
     expect(text(document.getElementById(blame.getAttribute("aria-describedby")!))).toBe("This path is a submodule. Open the submodule to blame its files.");
   });

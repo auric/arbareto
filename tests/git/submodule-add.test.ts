@@ -5,12 +5,13 @@
 // Each refusal keeps every byte of the fixture. An input refusal starts no Git process.
 
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { caseTest, type Capability } from "./service-harness";
 import { bytesBelow, CORE, expectSafeSteps, g, localConfig, outcome, refusalOf, refused, review, reviewed, run, statusOf, stepsOf, SUCCEEDED, withWorld, world } from "./submodule-manage-harness";
+import { actionsOf, reviewOk, updateSubmodules } from "./submodule-harness";
 
 printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
 useFixtureRoot();
@@ -72,20 +73,37 @@ describe("T015 Add success", () => {
       const rv = await reviewed(service, r, add(superUrl, "libs/sup"));
       const response = await run<AddRun>(service, r, rv.workbenchToken);
       expect({ ...outcome(response), nested: response.result!.nested }).toEqual({ ...SUCCEEDED, nested: true });
+      expect(readdirSync(join(w.sup.dir, "libs", "sup", "libs", "core"))).toEqual([]);
+      // The 001 FR-053 notice counts this row. The Update of the notice clones it, and the equal full read keeps the snapshot ID (T049).
+      const full = async () => (await service.readWorkspace(r.repositoryId, { refresh: false, check: "full" })).result!;
+      const before = await full();
+      const plan = await reviewOk(service, r.repositoryId, before);
+      expect(actionsOf(plan)).toMatchObject({ "libs/sup": "none", "libs/sup/libs/core": "clone" });
+      expect(outcome(await updateSubmodules(service, r.repositoryId, plan))).toEqual(SUCCEEDED);
+      const after = await full();
+      expect(after.snapshotId).toBe(before.snapshotId);
+      expect(actionsOf(await reviewOk(service, r.repositoryId, after))).toMatchObject({ "libs/sup": "none", "libs/sup/libs/core": "none" });
     });
-    expect(readdirSync(join(w.sup.dir, "libs", "sup", "libs", "core"))).toEqual([]);
   }, TIMEOUT_MS);
 });
 
 describe("T015 Add input refusals start no Git process", () => {
   const cases: [string, (w: ReturnType<typeof world>) => object, object, Capability[]][] = [
     ["a URL with a password", () => add("https://u:secret@example.invalid/r.git"), refused("url-password"), SHELL],
+    ["a URL with a password before an escaped @", () => add("https://u:SAMPLE%40example.invalid/r.git"), refused("url-password"), SHELL],
+    ["an ssh URL with an escaped password", () => add("ssh://u%3ASAMPLE%40example.invalid/r.git"), refused("url-password"), SHELL],
+    ["a helper URL with a password", () => add("https::https://u:SAMPLE@example.invalid/r.git"), refused("url-password"), SHELL],
+    ["an http URL with an escaped colon in the user name", () => add("https://u%3Aname@example.invalid/r.git"), refused("url-user-info"), SHELL],
+    ["an http URL with three slashes", () => add("https:///SAMPLE@example.invalid/r.git"), refused("url-user-info"), SHELL],
+    ["an http URL with an escaped @", () => add("https://SAMPLE%40example.invalid/r.git"), refused("url-user-info"), SHELL],
     ["an http URL with user information", () => add("https://u@example.invalid/r.git"), refused("url-user-info"), SHELL],
     ["a URL with a control character", () => add("https://example.invalid/r\u0007.git"), refused("url-control"), SHELL],
     ["a URL that starts with -", () => add("-uhttps://example.invalid/r.git"), refused("url-option"), SHELL],
     ["a path with ..", (w) => add(w.solo.url, "libs/../x"), refused("path"), SHELL],
     ["a path part .git", (w) => add(w.solo.url, "libs/.GIT"), refused("path"), SHELL],
     ["a reserved Windows name", (w) => add(w.solo.url, "con/x"), refused("path-name", { part: "con" }), WINDOWS_PATHS],
+    // T051: `git submodule add` reads its path as a pathspec, so pathspec magic must not reach Git.
+    ["a path that starts with pathspec magic", (w) => add(w.solo.url, ":(glob)libs/new"), refused("path-name", { part: ":(glob)libs" }), WINDOWS_PATHS],
     ["a branch that starts with -", (w) => add(w.solo.url, NEW, "-x"), refused("branch"), SHELL],
   ];
   for (const [label, payload, expected, needs] of cases) {
@@ -137,6 +155,16 @@ describe("T015 Add state refusals keep every byte", () => {
     mkdirSync(join(w.sup.dir, "libs", "new"), { recursive: true });
     writeFileSync(join(w.sup.dir, "libs", "new", "user.txt"), "user work\n");
     await expectRefused(w, "f025-add-folder", add(w.solo.url), refused("folder-exists", { path: NEW }));
+  }, TIMEOUT_MS);
+
+  // A junction needs no privilege on Windows. POSIX ignores the type.
+  caseTest(TASK, "a folder link on the path, or at the path, refuses path-link", SHELL, async () => {
+    const w = world("f025-add-link");
+    const outside = join(w.root, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, join(w.sup.dir, "linked"), "junction");
+    await expectRefused(w, "f025-add-link-part", add(w.solo.url, "linked/new"), refused("path-link"));
+    await expectRefused(w, "f025-add-link-leaf", add(w.solo.url, "linked"), refused("path-link"));
   }, TIMEOUT_MS);
 
   caseTest(TASK, "a kept stored repository refuses kept-git-folder with its folder", SHELL, async () => {

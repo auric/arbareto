@@ -5,14 +5,14 @@
 // The oracle is a second build of the same fixture with Git's own `branch --set-upstream-to` and `branch --unset-upstream`.
 
 import { expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { FIXTURE_GLOBAL_CONFIG, useFixtureRoot } from "./fixture-root";
 import { nativeEnv } from "./remote-fixtures";
 import { caseTest, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { gitExe, native, TIMEOUT_MS, withSync } from "./sync-harness";
-import { buildWorkbench, hookEvents, logHooks, repoOf, wb, type WbFixture } from "./workbench-fixtures";
+import { buildWorkbench, canary, hookEvents, logHooks, repoOf, wb, type WbFixture } from "./workbench-fixtures";
 
 for (const module of ["upstream", "workbench-review", "session"]) {
   printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -127,6 +127,11 @@ caseTest(TASK, "FR-041 and FR-043: refusals before any step: no upstream to remo
     // git-config(1) `branch.<name>.remote`: `gone` is no configured remote, so %(upstream) is empty.
     const gone = await reviewed(service, r, { action: "unset-upstream", branch: "refs/heads/held" });
     expect(gone.plan).toEqual({ branch: "refs/heads/held", upstream: "", remote: "gone", merge: "refs/heads/held", remoteMissing: true, chosen: null });
+    // git-config(1) `branch.<name>.remote`: the value can be a URL.
+    git(f, ["config", "branch.held.remote", "ssh://SAMPLE%40example.invalid/r.git"]);
+    const url = await reviewed(service, r, { action: "unset-upstream", branch: "refs/heads/held" });
+    expect(url.plan).toMatchObject({ remote: "ssh://<redacted>%40example.invalid/r.git", remoteMissing: true });
+    git(f, ["config", "branch.held.remote", "gone"]);
     expect(steps(service, from)).toEqual([]);
   });
   expect({ config: config(f), refs: refs(f) }).toEqual(before);
@@ -208,4 +213,71 @@ caseTest(TASK, "FR-046 and research.md P2: a repository with hooks asks no trust
   });
   expect(hookEvents(log)).toEqual([]);
   expect(upstreamOf(f, "held")).toBe("");
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-046: the index stage read of Set upstream and Remove upstream starts no file system monitor", SHELL, async () => {
+  for (const late of [false, true]) {
+    const f = build();
+    const monitor = canary(f.root, "monitor");
+    const arm = () => git(f, ["config", "core.fsmonitor", monitor.command]);
+    if (!late) arm();
+    await withSync(`t030-monitor-${late}`, async (service) => {
+      const r = await open(service, f.repo);
+      for (const payload of [{ action: "set-upstream", branch: "refs/heads/held", upstream: "refs/remotes/origin/held" }, { action: "unset-upstream", branch: "refs/heads/held" }]) {
+        const rv = await reviewed(service, r, payload);
+        if (late) arm();
+        expect({ late, payload, ...outcome(await service.response(sendRun(service, r, rv.workbenchToken!))) }).toEqual({ late, payload, ...SUCCEEDED });
+        expect({ late, payload, ran: existsSync(monitor.log) }).toEqual({ late, payload, ran: false });
+      }
+      expect((await service.readTrust(r.repositoryId)).result).toMatchObject({ state: "untrusted", approvalRequired: { reads: true } });
+    });
+    // The control: an index load of plain Git runs the program.
+    git(f, ["ls-files", "--stage"]);
+    expect({ late, ran: existsSync(monitor.log) }).toEqual({ late, ran: true });
+  }
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-041 and FR-045: Set upstream on a branch with an upstream changes the two keys, keeps pushRemote and rebase, and equals Git's own command on a copy", SHELL, async () => {
+  const f = build();
+  const o = build();
+  for (const g of [f, o]) {
+    git(g, ["config", "branch.unmerged.pushRemote", "origin"]);
+    git(g, ["config", "branch.unmerged.rebase", "true"]);
+  }
+  await withSync("t030-change", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, { action: "set-upstream", branch: "refs/heads/unmerged", upstream: "refs/remotes/origin/held" });
+    expect(rv.plan).toEqual({ branch: "refs/heads/unmerged", upstream: "refs/remotes/origin/unmerged", remote: "origin", merge: "refs/heads/unmerged", remoteMissing: false, chosen: "refs/remotes/origin/held" });
+    const response = await service.response(sendRun(service, r, rv.workbenchToken!));
+    expect(refused(response)).toEqual({ ...SUCCEEDED, result: { action: "set-upstream", branch: "refs/heads/unmerged", upstream: "refs/remotes/origin/held" } });
+  });
+  git(o, ["branch", "--set-upstream-to=refs/remotes/origin/held", "--end-of-options", "unmerged"]);
+  expect({ config: config(f), refs: refs(f) }).toEqual({ config: config(o), refs: refs(o) });
+  expect(git(f, ["config", "get", "--all", "branch.unmerged.merge"])).toBe("refs/heads/held\n");
+  expect(git(f, ["config", "get", "branch.unmerged.pushRemote"])).toBe("origin\n");
+}, TIMEOUT_MS);
+
+// git-check-ref-format(1) `--branch` refuses a leading `-`, but `update-ref` and a fetch can create such a ref.
+caseTest(TASK, "FR-040 to FR-045: Set upstream and Remove upstream work on a branch name that starts with - and equal Git's own commands on a copy", SHELL, async () => {
+  for (const name of ["-x", "--unset-upstream"]) {
+    const f = build();
+    const o = build();
+    for (const g of [f, o]) git(g, ["update-ref", `refs/heads/${name}`, g.oids.main!]);
+    await withSync("t030-dash", async (service) => {
+      const r = await open(service, f.repo);
+      const branch = `refs/heads/${name}`;
+      const upstream = "refs/remotes/origin/held";
+      for (const [payload, args, shown] of [
+        [{ action: "set-upstream", branch, upstream }, `--set-upstream-to=${upstream}`, upstream],
+        [{ action: "unset-upstream", branch }, "--unset-upstream", ""],
+      ] as const) {
+        const rv = await reviewed(service, r, payload);
+        const response = await service.response(sendRun(service, r, rv.workbenchToken!));
+        expect(refused(response)).toEqual({ ...SUCCEEDED, result: { action: payload.action, branch, upstream: shown } });
+        git(o, ["branch", args, "--end-of-options", name]);
+        expect({ name, args, config: config(f), refs: refs(f) }).toEqual({ name, args, config: config(o), refs: refs(o) });
+        expect(upstreamOf(f, name)).toBe(shown);
+      }
+    });
+  }
 }, TIMEOUT_MS);

@@ -71,9 +71,11 @@ export const RETAINED_COMPARISON_BYTES = 128 * MIB;
 export const APPROVAL_LIFETIME_MS = 60 * SECOND_MS;
 export const CONCURRENT_READS_PER_WORKSPACE = 2;
 export const CONCURRENT_READS_GLOBAL = 4;
-export const PENDING_READS_GLOBAL = 8;
+export const PENDING_READS_GLOBAL = 64;
 export const MUTATIONS_PER_COMMON_REPOSITORY = 1;
 export const READ_DEADLINE_MS = 30 * SECOND_MS;
+// The `git merge-tree` of a review that needs only the paths. READ_DEADLINE_MS ends the whole review, so the reads after this step need the rest.
+export const MERGE_CHECK_DEADLINE_MS = 10 * SECOND_MS;
 export const COMMIT_PROCESS_DEADLINE_MS = 120 * SECOND_MS;
 export const GIT_PROCESS_DEADLINE_MS = 30 * SECOND_MS;
 export const SUBMODULE_UPDATE_INACTIVITY_MS = 300 * SECOND_MS;
@@ -286,9 +288,11 @@ export const HISTORY_SELECTED_REFS = REF_LISTING_RECORDS;
 export const HISTORY_SELECTED_REF_BYTES = 1024;
 // The UTF-8 bytes of one `resolveRevision` text.
 export const HISTORY_REVISION_TEXT_BYTES = 1024;
-// The `findHistoryRow` prefix in UTF-16 code units, and the rows of one subject read.
+// The `findHistoryRow` prefix in UTF-16 code units, and the rows of the first and of the largest subject read.
+// The deadline of each read is the rest of HISTORY_FIND_DEADLINE_MS, not HISTORY_TEXT_DEADLINE_MS.
 export const HISTORY_FIND_PREFIX_UNITS = 256;
 export const HISTORY_FIND_PAGE_ROWS = 1024;
+export const HISTORY_FIND_PAGE_ROWS_MAX = 16 * HISTORY_FIND_PAGE_ROWS;
 // Renderer only: the entries of the Back and Forward list.
 export const HISTORY_NAVIGATION_ENTRIES = 100;
 // 9999-12-31T23:59:59Z in seconds: the largest `since` and `until`.

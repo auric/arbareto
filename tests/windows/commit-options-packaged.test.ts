@@ -12,9 +12,10 @@ import { writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { FIXED_IDENTITY, fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, type Cdp } from "./cdp";
-import { appEnv, COMMIT_VIEW, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, findInstalledApp, HOOK_LIMIT_MS, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { close, ControlType, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -88,7 +89,7 @@ async function selectOption(c: Cdp, label: string): Promise<void> {
 }
 
 describe.skipIf(process.platform !== "win32")("020 T040 packaged commit options", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {
@@ -100,18 +101,16 @@ describe.skipIf(process.platform !== "win32")("020 T040 packaged commit options"
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The 012 discovery form: without `ARBARETO_APP_DIR`, no case starts an app.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
@@ -134,7 +133,7 @@ describe.skipIf(process.platform !== "win32")("020 T040 packaged commit options"
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await uia(app.pid, "Use this Git", undefined, invoke);

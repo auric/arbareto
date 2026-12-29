@@ -17,11 +17,12 @@ import { faGit } from "../git/file-actions-fixtures";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, holdIpc, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
 import { applyRevertChanges, ensureRevertFixture, RV_BINARY, RV_BOTH, RV_SMALL, RV_TEXT, rvBinary, rvBothPath, rvSmall, rvSmallPath, rvText } from "./revert-fixtures";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
@@ -263,7 +264,7 @@ async function probing<T>(c: Cdp, label: string, probe: () => Promise<void>, tri
   await openWindow(c);
   await trigger();
   let finished = false;
-  // A rejection must stay handled until `await running`: Bun 1.4.5 fails the case at an unhandled rejection and starts the next case first.
+  // A rejection must stay handled until `await running`: Bun 1.5.0 fails the case at an unhandled rejection and starts the next case first.
   const running = finish();
   running.then(
     () => void (finished = true),
@@ -352,20 +353,20 @@ function counted(label: string, reply: RunReply, read: (path: string) => Buffer,
 }
 
 describe.skipIf(process.platform !== "win32")("T048 packaged revert budgets", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
+  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, `readAppFolder` gives the rule.
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const defender = process.platform === "win32" ? defenderRealTime() : "off";
   console.log(`OBSERVATION ${TASK}: defender-real-time ${defender}`);
   const reason =
@@ -403,7 +404,7 @@ describe.skipIf(process.platform !== "win32")("T048 packaged revert budgets", ()
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await uia(app.pid, "Use this Git", undefined, invoke);
     // The IPC record starts before the folder choice, so a refused open names its reply.
     const c = await connectPage(port, MAX_WAIT_MS);

@@ -172,3 +172,28 @@ Sources: Git 2.56.0 documentation, githooks(5) and git-push(1). Service code at 
 - Closed 2026-12-12 (plan D9, user decision): `TRUST_ACTIONS` gains no name. The actions reuse the existing trust actions `push`, `branch`, and `tag`.
 - Closed 2026-12-12 (plan D9, user decision): the `tag` sentence is now "Git runs them when you create or delete a tag."
 - Tests: tag-push.test.ts, remote-tag-delete.test.ts, tag-delete.test.ts, and merged-batch.test.ts each get one hook case. A marker hook logs its standard input. Before approval, the review refuses with `TRUST_REQUIRED` and the log stays empty. After approval, the log holds the githooks(5) line.
+
+## Post-release records (2026-12-20)
+
+- 2026-12-20, SC-008 not verified in 0.1.8: stories 1 to 5 shipped in 0.1.8, but `tests/windows/tags-branches-perf.test.ts` does not exist. SC-008a to SC-008d and SC-008f were never measured, and no waiver exists for 017. T044 and T046 have Target 0.1.9 (user decision 2026-12-20). The WSL check (T043) is also not verified in 0.1.8. Update 2026-12-24: the perf file exists (14a730c3). It has no run against an app.
+- 2026-12-20, US6 service in 0.1.8: commit 4d0157c0 shipped `PICK_COMMITS`, `merge-in-selection`, the widened `cherry-pick` with `commits`, and the Skip step. No 0.1.8 screen calls them. The US6 UI stays 0.1.9 (tasks.md header correction 2026-12-20).
+- 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/017-022.md.
+  - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 017 parts (merge ace0905d; 5cb95e70, 0fa2582e, 8f8d11f8, af2dd3bc, 2d116045, and the 017 parts of later fixes). Static review with safety scrutiny of the delete and push actions, no runs.
+  - Verdict: ship (already shipped). Counts for 017: must-fix 0, should-fix 1 (T055), nit 0, suspicions 1 (T056). The other nits and suspicions of the report belong to 022.
+  - Verify-fixed, early review 2026-12-10 (017): should-fix 1 (contract drift) fixed; should-fix 2 (moved-branch test) fixed; should-fix 3 (upstream keys outside the local file) fixed; nit 4 (bound holds all rows) kept, safe; nit 5 fixed by a design note; nit 6 (three `refs/tags/` checks) fixed.
+  - Not in the reviewed-file list: `TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, `UpstreamPanel.tsx`, the shell entries of 2d116045 and af2dd3bc, and the test bodies. T050 stays open (Target: 0.1.9).
+- 2026-12-20, follow-up review (orchestrator default 2026-12-20). Report in local scratch review-0118/followup-B.md.
+  - Scope: the 017 files that the first review did not read: `TagMenu.tsx`, `TagPushPopover.tsx`, `tags/texts.ts`, and `UpstreamPanel.tsx` in full; the `close.rs` and `schema.rs` diff of 2d116045; and the `dialogs.rs`, `UpstreamPanel.tsx`, and `branches/texts.ts` diff of af2dd3bc. Static review, no runs.
+  - Verdict: ship (already shipped). Counts for 017: must-fix 0, should-fix 0, nit 1 (nit 6, T057), suspicions 1 (T058).
+  - Checked with no defect: the TagMenu reasons and the Del key path, the TagPushPopover radio group with Cancel first, and the refusal map keyed by contract reason. UpstreamPanel: latest-wins review, the FR-044 compare before the run, and the FR-045 outcome from a fresh `%(upstream)` read. The close.rs names match the channel action lists.
+  - Still not read: the test bodies. T050 stays open (Target: 0.1.9).
+- 2026-12-20, follow-up review E (orchestrator default 2026-12-20). Report in local scratch review-0118/followup-E.md. Scope: `RevertConfirm.tsx` (5cb95e70) and `BranchActions.tsx` (8f8d11f8, 9a096064, ec19b709, 038930bc, 29b2c66a), whole diffs. Verdict: Ship. Counts: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit (stale comment at `BranchActions.tsx:514`) is part of T057. The G20 item after X1 is the explicit amendment of plan D1.
+- 2026-12-25, formal review of the 017 code on 9019e8c3 (T050), the test bodies included. Verdict: pass, nothing blocks the release. One fault, also in 0.1.8: after `git checkout MAIN`, the name in `HEAD` differs from the branch only in letter case. The list then offers the current branch for deletion, and `HEAD` becomes unborn. No commit is lost. The fix is merged (0357a6de, merge 59863f0b).
+- 2026-12-26, T046, quiet PC, app copy `381ff44a26b4…` of 7f713d73. SC-008a is met: p95 33.2 ms against 100 ms. SC-008e is met: p95 28.8 ms against 100 ms.
+- 2026-12-26, T046, same run, SC-008b is missed. The medians to open against 500 ms: push 2,125.1 ms, remote delete 1,128.6 ms, local delete 1,139.1 ms.
+- 2026-12-26, T046, same run. SC-008c is missed: a local delete takes 1,244.5 ms against 500 ms. SC-008f is missed for the push (1,540.3 ms against 1,500 ms) and met for the remote delete (1,342.4 ms).
+- 2026-12-26, T046, SC-008d, same app copy, test of fd94aae5. SC-008d is missed: open 1,755.5 ms against 1,000 ms, delete of 100 branches 6,164.9 ms against 5,000 ms. The window had 156 tasks above 50 ms, the longest 1,233 ms.
+- 2026-12-26, T046, limit of the test: 500 clicks in one call gave no reply within 10 s. So the first SC-008d run has no number. The test now clears the marks in groups of 50 (fd94aae5).
+- 2026-12-26, The selection and tag cases are green in the Windows Sandbox on app copy `381ff44a26b4…`. `tags-branches` gave 8 pass, and the access file 2 pass and 2 skip.
+- 2026-12-26, Access file at 225% text, app copy `381ff44a26b4…`, Windows Sandbox: 1 pass, 1 skip, 2 fail. The 225% case is green. The two general cases wait for the label of v1 on a row with other labels.
+- 2026-12-26, Same run: the test file notes that large text folds such a label into "+n". So the two general cases need 100% text. They are green at 100% and 150%. No case checks the folded label at 225% text.

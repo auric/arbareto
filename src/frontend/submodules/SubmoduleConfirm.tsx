@@ -3,17 +3,18 @@
 
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useRef, type ReactNode } from "react";
-import type { SubmoduleInitPlan, SubmoduleRemovePlan, SubmoduleSyncRow } from "../../contracts/submodules";
+import type { SubmoduleInitPlan, SubmoduleLeftoversPlan, SubmoduleRemovePlan, SubmoduleSyncRow } from "../../contracts/submodules";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { Button } from "../components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { S, syncRowText } from "./texts";
 import type { z } from "zod";
 
-// Feature 025 spec FR-020 to FR-022, FR-040 to FR-043, FR-050, plan.md D4 to D6, boards M4, M6, and M7. Cancel has the first focus in each modal.
+// Feature 025 spec FR-019 to FR-022, FR-040 to FR-043, FR-050, plan.md D4 to D7, boards M4, M6, and M7. Cancel has the first focus in each modal.
 
 export type RemovePlan = z.infer<typeof SubmoduleRemovePlan>;
 export type InitPlan = z.infer<typeof SubmoduleInitPlan>;
+export type LeftoversPlan = z.infer<typeof SubmoduleLeftoversPlan>;
 
 export type RemoveConfirmProps = { path: string; plan: RemovePlan; onConfirm(): void; onCancel(): void; finalFocus?: () => HTMLElement | null };
 
@@ -37,13 +38,13 @@ export function RemoveConfirm({ path, plan, onConfirm, onCancel, finalFocus }: R
       <ul data-slot="remove-changes" className="flex list-disc flex-col gap-1 pl-4">
         {plan.steps.includes(1) ? <li className="break-all">{S.removeFolder(path)}</li> : null}
         <li>{S.removeIndex}</li>
-        <li>{S.removeSettings}</li>
+        {plan.section ? <li>{S.removeSettings}</li> : null}
       </ul>
       {/* The AlertConfirm path list decodes base64. The plan holds text paths, so the list is here. */}
       {count === 0 ? null : (
         <>
           <p data-slot="remove-ignored">{S.removeIgnored(count)}</p>
-          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {paths.map((p) => (
               <li key={p} className="break-all">
                 {p}
@@ -53,6 +54,23 @@ export function RemoveConfirm({ path, plan, onConfirm, onCancel, finalFocus }: R
           {more <= 0 ? null : <p>{S.moreFiles(more)}</p>}
         </>
       )}
+    </AlertConfirm>
+  );
+}
+
+export type LeftoversConfirmProps = { plan: LeftoversPlan; onConfirm(): void; onCancel(): void; finalFocus?: () => HTMLElement | null };
+
+/** Plan.md D7 and board M7: each folder with its file count. A WSL distro has no Recycle Bin (005 FR-029). */
+export function LeftoversConfirm({ plan, ...rest }: LeftoversConfirmProps) {
+  return (
+    <AlertConfirm title={S.leftoversTitle} body={plan.wsl ? S.leftoversBodyWsl : S.leftoversBody} paths={null} more={null} notices={plan.wsl ? [S.wslNoBin] : []} noUndo={false} button={S.leftoversConfirm} {...rest}>
+      <ul data-slot="leftovers-folders" className={LIST}>
+        {plan.folders.map((f) => (
+          <li key={f.kind} className="break-all">
+            {S.leftoversCount(f.path, f.fileCount)}
+          </li>
+        ))}
+      </ul>
     </AlertConfirm>
   );
 }
@@ -70,7 +88,7 @@ function RoutineConfirm({ title, body, button, children, onConfirm, onCancel, fi
     <AlertDialog.Root open onOpenChange={(next) => void (next || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-0 p-0 sm:max-w-lg">
         <div className="px-4 pt-4 pb-2">
-          <DialogTitle className="text-sm/5 font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
+          <DialogTitle className="text-sm leading-[calc(20px+var(--grow))] font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
         </div>
         <div className="flex min-h-0 flex-col gap-2 px-4 pb-3">
           <DialogDescription className="text-xs/relaxed text-foreground">{body}</DialogDescription>

@@ -35,8 +35,8 @@ Add an opt-in background fetch of the active repository. A service schedule runs
 | III. Validated Operation Boundaries | Pass | New operations take a registered repository ID or fixed setting values. argv arrays only. The yield uses the existing cancel path. |
 | IV. Real Git State Verification | Pass with tasks | Real disposable repositories and local remotes. Reference listings compared with Git after each yield (SC-004). |
 | V. Untrusted Repositories and Credential Protection | Pass | Trust decides through the unchanged 003 review (R2). No trust prompt in the background. Helper values are redacted in lines. |
-| VI. Platform-Specific Evidence | Pass with tasks | Packaged probes P2, P3, P5, P6 and the SC-001 to SC-003 runs. No new editable field except the minutes field, which keeps the full IME evidence rule (T041). |
-| VII. Accessible and Measured Interface | Pass with tasks | Status line in a polite status region, no focus move. Budgets below. |
+| VI. Platform-Specific Evidence | Not verified (v0.1.8) | Packaged probes P2, P3, P5, P6 and the SC-001 to SC-003 runs. No new editable field except the minutes field, which keeps the full IME evidence rule (T041). Note (2026-12-20): waived or moved: the T041 IME evidence (user decision 2026-12-16). Open: the T051 probes P7 and P8 (not run), the T007 and T008 records, and the T043 PuTTY skip. Target: 0.1.9 (orchestrator default 2026-12-20). |
+| VII. Accessible and Measured Interface | Not verified (v0.1.8) | Status line in a polite status region, no focus move. Budgets below. Note (2026-12-20): moved: the T046 contrast, forced colors, and densities (user decision 2026-12-16). Unmeasured: the network facts budget (user decision 2026-12-17, T062; note 2026-12-24: the observation point is built, the packaged run is open). Open with no waiver: the T046 keyboard and accessible names, skipped in 0.1.8 (Target 0.1.9, first items). Target: 0.1.9 (orchestrator default 2026-12-20). |
 | VIII. Locked Dependencies | Pass | One feature added to an existing crate, recorded in R8. |
 | IX. One Upstream Planning Process | Pass | Spec Kit artifacts only. Earlier spec notes through T003. |
 
@@ -87,7 +87,7 @@ Orchestrator default 2026-12-14: the shell sends `windowShown` only when the ope
 ### D3 Gate rules (FR-008, FR-012 to FR-015)
 
 1. One `config list -z --show-scope --show-origin --includes` read. Helper rule R3. The remote list of R7 (Default remote, or the 003 fetch-all list).
-2. Per remote: `ls-remote --get-url -- <remote>`, URL class R4, SSH rule R5, `core.gitProxy` rule.
+2. Per remote: `ls-remote --get-url -- <remote>`, URL class R4, SSH rule R5, `core.gitProxy` rule. Amended 2026-12-25: also the network path rule (`connection`, FR-013) and the remote group rule (`review`, FR-013). No approval changes them.
 3. Per remote, just before its run: `reviewSync` action `fetch` with that remote. `TRUST_REQUIRED` or `TRUST_CHANGED` gives `trust`. Another code gives `review`.
 All reads use the read policy and the 30 s read deadline of 001. A failed read gives `review`.
 
@@ -145,7 +145,10 @@ Set before testing (constitution VII). Approved by the user 2026-12-11. Packaged
 | Service memory for the schedule | ≤ 64 KiB per window |
 | Network facts request, shell | ≤ 50 ms |
 
+Release 0.1.8 (user decision 2026-12-17): the network facts request budget is unmeasured. The packaged test records only an upper bound of 211 to 222 ms and asserts nothing. T062 adds the observation point in 0.1.9. Note 2026-12-24: T062 is built. `readCommandLog` gives the time of the request, and the packaged test asserts the budget. That test did not run yet.
+
 T045 measure (commit 9678c961): the status line span starts at the Git fetch end in the command log. Each part of the span uses one clock, because the page performance clock drifts from the system clock. The re-read time from the fetch end to the result event is recorded, not asserted.
+- 2026-12-26, T045 and T062, quiet PC, app copy `381ff44a26b4…` of 7f713d73, 3 runs. Line at most 92 ms against 100 ms, and gate reads at most 178 ms against 300 ms. Network facts at most 7 ms against 50 ms. No long task. Yield median 269 ms. One schedule takes 1,146 bytes against 64 KiB.
 
 ## Product questions
 
@@ -212,6 +215,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Skip `ssh-program`: "Background fetch skipped {remote}. A custom SSH program can ask for input."
 - Skip `putty`: "Background fetch skipped {remote}. PuTTY can ask for a key passphrase."
 - Skip `git-proxy`: "Background fetch skipped {remote}. A Git proxy program can ask for input."
+- Skip `connection` (2026-12-25): "Background fetch skipped {remote}. Its URL is a network path. Check it, then select Fetch." (approved 2026-12-26)
 - Pause `offline`: "Background fetch paused. Windows reports no internet connection."
 - Pause `cost-unknown`: "Background fetch paused. Windows reports no network cost."
 - Pause `metered`: "Background fetch paused. The network connection is metered."

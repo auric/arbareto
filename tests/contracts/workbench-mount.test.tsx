@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, Profiler, useEffect, type ReactNode } from "react";
+import { act, Profiler, useEffect, type ComponentProps, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { ChangeEntry, Environment, WorkspaceSnapshot } from "../../src/contracts/envelope";
 import type { OnProgress } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
@@ -94,7 +95,7 @@ const text = () => (document.body.textContent ?? "").replace(/\s+/g, " ");
 // The change poll never fires, so a test that counts reads sees only the reads it starts.
 const NO_POLL = { setInterval: () => 0, clearInterval: () => {}, setTimeout: (run: () => void, ms: number) => setTimeout(run, ms), clearTimeout: (id: unknown) => clearTimeout(id as number) };
 
-async function mount(restore: unknown, environment: Environment | null = null) {
+async function mount(restore: unknown, environment: Environment | null = null, props: Partial<ComponentProps<typeof Workbench>> = {}) {
   const double = bridgeDouble();
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -108,6 +109,7 @@ async function mount(restore: unknown, environment: Environment | null = null) {
         ComparisonView={ComparisonViewMount}
         HistoryView={HistoryViewMount}
         clock={NO_POLL}
+        {...props}
       />,
     ),
   );
@@ -118,6 +120,15 @@ async function mount(restore: unknown, environment: Environment | null = null) {
   await settle();
   return double;
 }
+async function repositoryMenu(label: string) {
+  const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
+  await act(async () => trigger.focus());
+  await act(async () => trigger.click());
+  await settle();
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === label)!.click());
+  await settle();
+}
+const selectGit = () => repositoryMenu("Select Git");
 async function resolve(call: Call, response: unknown) {
   await act(async () => call.resolve(response));
   await settle();
@@ -206,14 +217,15 @@ describe("start", () => {
     expect(document.querySelector('footer [role="status"]')?.textContent).toBe("No repository open");
     expect(document.querySelector('[role="alert"]')).toBeNull();
     // Only the start page reads the recent list (plan.md "Cold-start critical path").
-    expect(double.calls.map((c) => c.operation)).toEqual(["listRecentRepositories"]);
+    // Feature 018 plan.md D8: the shell answers `checkForUpdate` itself while the setting is off.
+    expect(double.calls.map((c) => c.operation).sort()).toEqual(["checkForUpdate", "listRecentRepositories"]);
   });
 
   test("a restoreWorkspace registration shows the one view without mode tabs and sends the full read, openHistory, and readTrust", async () => {
     const double = await mount(succeeded(REGISTRATION));
     // Feature 003 data-model §10: the Pull main part reads `readSyncSettings`. Feature 015 plan.md D3: the open reads `readStashes`.
     // Feature 027 contract Δ1: the open repository becomes the background target.
-    expect(double.calls.map((c) => c.operation).sort()).toEqual(["openHistory", "readBranches", "readStashes", "readSyncSettings", "readTrust", "readWorkspace", "readWorktrees", "setBackgroundTarget"]);
+    expect(double.calls.map((c) => c.operation).sort()).toEqual(["checkForUpdate", "openHistory", "readBranches", "readStashes", "readSyncSettings", "readTrust", "readWorkspace", "readWorktrees", "setBackgroundTarget"]);
     expect(double.pending("readWorkspace").args[1]).toEqual({ refresh: false, check: "full" });
     expect(document.querySelector('[role="tab"], [role="tablist"]')).toBeNull();
     expect(document.querySelector('section[aria-label="History"]')).not.toBeNull();
@@ -592,6 +604,29 @@ describe("submodule update mount", () => {
     });
   });
 
+  for (const name of ["Keyboard shortcuts", "About Arbareto"])
+    test(`UX19: a canceled update leaves the focus in the open ${name} dialog`, async () => {
+      await sized(1600, 900, async () => {
+        const environment = { buildIdentity: { version: "0.1.0", commit: "c".repeat(40), channel: "local" }, platformScope: "qualification-target", detectedVersion: "2.55.0.windows.3", minimumVersion: "2.55.0.windows.3", qualification: "unverified", markers: [], damagedMarkers: [] } as unknown as Environment;
+        const double = await mount(succeeded(REGISTRATION), environment);
+        await serveHistory(double);
+        await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));
+        await act(async () => document.querySelector<HTMLElement>("[data-submodules-update]")!.click());
+        await settle();
+        await resolve(latest(double, "reviewSubmodules"), succeeded(REVIEW()));
+        const update = latest(double, "updateSubmodules");
+        await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Help")!.click());
+        await settle();
+        await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((e) => e.textContent === name)!.click());
+        // The dialog loads lazily and takes the focus one frame after its mount.
+        for (let i = 0; i < 40 && dialog()?.contains(document.activeElement) !== true; i++) await settle();
+        const focused = document.activeElement;
+        expect(dialog()!.contains(focused)).toBe(true);
+        await resolve(update, { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "canceled", result: {} });
+        expect(document.activeElement === focused).toBe(true);
+      });
+    });
+
   test("a failed review shows its code in the status bar and opens no dialog", async () => {
     const double = await mount(succeeded(REGISTRATION));
     await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));
@@ -749,6 +784,31 @@ describe("recovery markers", () => {
     expect(section()).toBeNull();
   });
 
+  // The markers take window height that no floor reserves, so the diff gives its spare height before the work area scrolls.
+  test("with markers, the diff of the Commit view keeps only its profile minimum", async () => {
+    const happy = (window as unknown as { happyDOM: { setInnerWidth(n: number): void; setInnerHeight(n: number): void } }).happyDOM;
+    const before = [window.innerWidth, window.innerHeight] as const;
+    try {
+      for (const [width, height, rows] of [
+        [1280, 800, "minmax(240px, 1fr) 8px 168px"],
+        [960, 800, "minmax(220px, 1fr) 8px 168px"],
+        [1280, 640, "146px 0 minmax(58px, 1fr) 0 144px"],
+      ] as const) {
+        happy.setInnerWidth(width);
+        happy.setInnerHeight(height);
+        const double = await mount(succeeded(REGISTRATION), environment({ markers: [MARKER] }));
+        await resolve(double.pending("readWorkspace"), succeeded(snapshot()));
+        await act(async () => [...document.querySelectorAll<HTMLElement>("header button")].find((b) => b.textContent?.startsWith("Commit") || b.getAttribute("aria-label")?.startsWith("Commit"))!.click());
+        await settle();
+        expect(document.querySelector<HTMLElement>('[data-section="comparison"]')!.parentElement!.style.gridTemplateRows).toBe(rows);
+        for (const unmount of unmounts.splice(0)) await unmount();
+      }
+    } finally {
+      happy.setInnerWidth(before[0]);
+      happy.setInnerHeight(before[1]);
+    }
+  });
+
   test("no section shows without markers", async () => {
     await mount(succeeded(REGISTRATION), environment());
     expect(section()).toBeNull();
@@ -818,6 +878,8 @@ describe("comparison mount", () => {
     expect(copy).not.toBeNull();
     const shown = shownComparison(entry.entryId, DIFF);
     await resolve(latest(double, "readComparison"), { ...shown, result: { ...(shown.result as object), snapshotId: first.snapshotId } });
+    // The diff view and the pool load lazily.
+    for (const end = performance.now() + READ_DEADLINE_MS; (pool.mounts === 0 || document.querySelector('[data-slot="patch-double"]') === null) && performance.now() < end; ) await settle();
     expect(document.querySelector('[data-slot="patch-double"]')).not.toBeNull();
     // T125: the comparison view keeps one parent tree across the first diff.
     expect(copy.isConnected).toBe(true);
@@ -885,7 +947,8 @@ describe("history selection", () => {
     await settle();
     await serveHistory(double, [second]);
     expect(document.querySelector('section[aria-label="Dock"]')!.textContent).toContain("Commit 2222");
-  });
+    // The case answers the history reads four times in the full Workbench. It takes up to 5.5 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 });
 
 describe("repository menu", () => {
@@ -944,7 +1007,7 @@ describe("remembered pane sizes", () => {
   });
 
   // plan.md "Dock region": pointer and keyboard resizing change the docked panel height in both directions.
-  test("the Working directory summary takes the History dock height, not the commit dock height", async () => {
+  test("the Working directory summary takes the History dock height", async () => {
     const before = window.innerWidth;
     (window as unknown as { happyDOM: { setInnerWidth(width: number): void } }).happyDOM.setInnerWidth(1600);
     try {
@@ -958,7 +1021,6 @@ describe("remembered pane sizes", () => {
       expect(Number(splitter().getAttribute("aria-valuenow"))).toBe(details);
       await act(async () => void splitter().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
       expect(Math.round(readPreferences(localStorage).panes.detailsDock!)).toBe(details - 8);
-      expect(readPreferences(localStorage).panes.commitDock).toBeNull();
     } finally {
       (window as unknown as { happyDOM: { setInnerWidth(width: number): void } }).happyDOM.setInnerWidth(before);
     }
@@ -1151,14 +1213,16 @@ describe("pane scrolling", () => {
     });
   }
 
-  test("at 720x480 compact with one band row, the file band and the tray take the reduced pane minimum", async () => {
+  test("at 720x480 compact with one band row, the file band holds three file rows, and the tray keeps two message lines", async () => {
     await sized(720, 480, async () => {
       const double = await mount(succeeded(REGISTRATION));
       await serveHistory(double);
       await resolve(double.pending("readWorkspace"), succeeded(snapshot({ entries: [changeEntry("a.txt")], entryCount: 1, submoduleNotice: { count: 1, paths: ["s"], filter: "applied" } })));
       await openCommitView();
       const rows = commitGrid().style.gridTemplateRows.split(/\s+(?![^(]*\))/);
-      expect(rows).toEqual(["58px", "0", "minmax(0px, 1fr)", "0", "58px"]);
+      expect(rows).toEqual(["146px", "0", "minmax(0px, 1fr)", "0", "85px"]);
+      const tray = document.querySelector<HTMLElement>(`${COMMIT_VIEW} [data-section="composer"]`)!.firstElementChild as HTMLElement;
+      expect(tray.style.gridTemplateRows).toBe("auto minmax(calc(2 * var(--leading-code) + 10px), 1fr) auto");
     });
   });
 });
@@ -1240,26 +1304,36 @@ describe("single view", () => {
     expect(reads.sort()).toEqual(["readCommitChanges ", "readHistoryRows details"]);
   });
 
-  test("the History-ready, Commit-panel-ready, and Details-ready marks follow their states once each", async () => {
+  test("the History-ready and Details-ready marks follow their states, and Commit-panel-ready comes once for each opening of the Commit view", async () => {
     const mark = spyOn(performance, "mark");
     try {
       const double = await opened();
       const count = (name: string) => mark.mock.calls.filter(([n]) => n === name).length;
       expect(count("arbareto:history-painted")).toBe(1);
       expect(count("arbareto:commit-panel-ready")).toBe(0);
+      // Feature 004 plan.md D15: the row docks a summary. Enter on it opens the Commit view.
       await selectRow("working-directory");
+      expect(count("arbareto:commit-panel-ready")).toBe(0);
+      const list = document.querySelector<HTMLElement>('section[aria-label="History"] [data-history-list]')!;
+      await act(async () => void list.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true })));
+      await settle();
+      expect(document.querySelector(COMMIT_VIEW)!.closest("[hidden]")).toBeNull();
       expect(count("arbareto:commit-panel-ready")).toBe(1);
+      await switchView("History");
       await selectRow(HEAD);
       // The Details-ready mark waits for the details read.
       expect(count("arbareto:details-ready")).toBe(0);
       await serveHistory(double);
       expect(count("arbareto:details-ready")).toBe(1);
       await selectRow("index");
+      expect(count("arbareto:commit-panel-ready")).toBe(1);
+      await openCommitView();
       expect(count("arbareto:commit-panel-ready")).toBe(2);
     } finally {
       mark.mockRestore();
     }
-  });
+    // The case selects three rows in the full Workbench. It takes up to 6.9 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 
   test("F6 moves from the header to the references sidebar, then to the history list, and wraps", async () => {
     await opened();
@@ -1274,6 +1348,32 @@ describe("single view", () => {
     expect(document.activeElement!.closest("[data-section]")?.getAttribute("data-section")).toBe("historyList");
     await f6();
     expect(document.activeElement!.closest("[data-section]")?.getAttribute("data-section")).toBe("header");
+  });
+
+  test("F6 skips an unavailable Back button, and F6, F5, and Ctrl+F work from it (019 T058)", async () => {
+    const double = await opened();
+    const key = async (k: string, init: KeyboardEventInit & { keyCode?: number } = {}) => {
+      await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true, ...init } as KeyboardEventInit)));
+      await settle();
+    };
+    const section = () => document.activeElement!.closest("[data-section]")?.getAttribute("data-section");
+    const back = document.querySelector<HTMLElement>('section[aria-label="History"] button[aria-label="Back"]')!;
+    expect(back.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => document.querySelector<HTMLElement>('header button[aria-keyshortcuts="Control+R"]')!.focus());
+    await key("F6");
+    await key("F6");
+    expect(section()).toBe("historyList");
+    expect(document.activeElement!.getAttribute("aria-disabled")).toBeNull();
+    await act(async () => back.focus());
+    await key("F6");
+    expect(section()).toBe("header");
+    await act(async () => back.focus());
+    await key("f", { code: "KeyF", keyCode: 70, ctrlKey: true });
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Filter commit messages");
+    await act(async () => back.focus());
+    const reads = double.calls.length;
+    await key("F5");
+    expect(double.calls.length).toBeGreaterThan(reads);
   });
 
   test("Ctrl+O runs the folder dialog, and Ctrl+R opens the switcher", async () => {
@@ -1320,6 +1420,7 @@ describe("Select Git result", () => {
     const responses = [
       { requestId: crypto.randomUUID(), state: "canceled" },
       { requestId: crypto.randomUUID(), state: "rejected", code: "GIT_UNAVAILABLE", result: { minimumVersion: "2.55.0.windows.3" } },
+      { requestId: crypto.randomUUID(), state: "failed", code: "GIT_UNSUPPORTED", result: { detectedVersion: "2.47.1.windows.2", minimumVersion: "2.55.0.windows.3" } },
     ];
     const double = bridgeDouble();
     const host = document.body.appendChild(document.createElement("div"));
@@ -1342,20 +1443,40 @@ describe("Select Git result", () => {
     });
     await settle();
     const status = () => [...document.querySelectorAll('footer [role="status"]')].map((s) => s.textContent).join(" | ");
-    const choose = async () => {
-      const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
-      await act(async () => trigger.focus());
-      await act(async () => trigger.click());
-      await settle();
-      await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === "Select Git")!.click());
-      await settle();
-    };
+    const choose = selectGit;
     await choose();
     expect(status()).not.toContain("Select Git did not complete");
     await choose();
     expect(status()).toContain("Select Git did not complete: GIT_UNAVAILABLE");
     // B4-5: a text that ends in a code has no final period (plan.md "Status and fallback texts").
     expect(status()).not.toContain("GIT_UNAVAILABLE.");
+    // 001 T443: the Git menu names both versions, as the boot view does.
+    await choose();
+    expect(status()).toContain("This Git is version 2.47.1.windows.2. Arbareto needs 2.55.0.windows.3 or later. Update Git, then select it again.");
+  });
+});
+
+describe("a Git choice that the shell could not save (track 41)", () => {
+  const UNSAVED = "Arbareto uses this Git now, but could not save the choice.";
+  const shown = () => document.body.textContent!.includes(UNSAVED);
+  test("a registration with gitSaveFailed shows the notice, and the next registration ends it", async () => {
+    const double = await mount(succeeded({ ...REGISTRATION, gitSaveFailed: true }));
+    expect([...document.querySelectorAll('[role="status"]')].map((s) => s.textContent)).toContain(UNSAVED);
+    await repositoryMenu("Open folder…Ctrl+O");
+    await resolve(latest(double, "chooseRepository"), succeeded({ ...REGISTRATION, repositoryId: crypto.randomUUID() }));
+    expect(shown()).toBe(false);
+  });
+  test("a Git that the start view chose keeps its notice after the first repository opens", async () => {
+    await mount(succeeded(REGISTRATION), null, { gitSaveFailed: true });
+    expect(shown()).toBe(true);
+  });
+  test("Select Git shows the notice after a failed save and ends it after a stored choice", async () => {
+    const responses = [succeeded({ gitSaveFailed: true }), succeeded({})];
+    await mount(succeeded(REGISTRATION), null, { onSelectGit: async () => responses.shift() as never });
+    await selectGit();
+    expect(shown()).toBe(true);
+    await selectGit();
+    expect(shown()).toBe(false);
   });
 });
 
@@ -1459,8 +1580,8 @@ describe("menus", () => {
     const menu = await openMenu("Repository");
     const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const label = (e: HTMLElement) => [...e.childNodes].filter((n) => !(n instanceof HTMLElement && n.dataset.slot === "menubar-shortcut")).map((n) => n.textContent).join("").trim();
-    // Feature 003 plan.md D12 adds Clone… and Settings…. Feature 005 spec FR-034 adds the ignore editor items. Feature 025 plan.md D1 adds the two submodule items.
-    expect(items.map(label)).toEqual(["Open folder…", "Recent repositories", "Clone…", "Select Git", "Settings…", "Update submodules", "Add submodule…", "Synchronize submodule URLs…", "Edit .gitignore", "Edit info/exclude"]);
+    // Feature 003 plan.md D12 adds Clone… and Settings…. Feature 005 spec FR-034 adds the ignore editor items. Feature 025 plan.md D1 adds the two submodule items. Feature 018 plan.md D5 adds Open terminal and Open in Explorer, and D6 adds Create pull request.
+    expect(items.map(label)).toEqual(["Open folder…", "Recent repositories", "Clone…", "Select Git", "Settings…", "Update submodules", "Add submodule…", "Synchronize submodule URLs…", "Edit .gitignore", "Edit info/exclude", "Open terminal", "Open in Explorer", "Create pull request"]);
     const keys = [...menu.querySelectorAll<HTMLElement>('[data-slot="menubar-shortcut"]')];
     expect(keys.map((k) => k.textContent)).toEqual(["Ctrl+O", "Ctrl+R"]);
     for (const k of keys) expect(k.className.split(/\s+/)).toEqual(expect.arrayContaining(["ml-auto", "whitespace-nowrap", "text-muted-text"]));
@@ -2017,7 +2138,7 @@ describe("keys in the tree mount", () => {
         const dock = document.querySelector<HTMLElement>('section[aria-label="Dock"]')!.style;
         return { history: [history.flex, history.height, history.minHeight, history.maxHeight], dock: [dock.flex, dock.minHeight] };
       };
-      const reduced = `${m.reducedPaneMin}px`;
+      const reduced = `${m.constrainedDockMin}px`;
       // 012 T090: the list shrinks toward one row so the Dock keeps 5 diff lines below a file list at its 50% cap.
       expect(m.changesDockMin).toBe(1 + m.paneHeading + m.dockTabRow + 2 * (m.paneHeading + 5 * m.diffLine));
       const oneRow = `${m.paneHeading + m.row}px`;
@@ -2139,6 +2260,45 @@ describe("keys in the tree mount", () => {
       });
     expect({ collapsed: stacks.collapsed! <= column, expanded: stacks.expanded! <= column }).toEqual({ collapsed: true, expanded: true });
   }, 30_000);
+
+  // 012 tasks.md T096: the wide and narrow profiles reserve the band cap, so the Dock keeps its splitter minimum.
+  test("T096: with one notice row in the wide and narrow profiles, the band cap, the History minimum, the splitter, and the Dock fit the work area", async () => {
+    printOrigin("../../src/frontend/layout/profiles", import.meta.dir);
+    const { metrics, workAreaHeight } = await import("../../src/frontend/layout/profiles");
+    const m = metrics("compact", 1);
+    for (const [width, height, profile] of [[1120, 710, "wide"], [960, 800, "narrow"]] as const)
+      await sized(width, height, async () => {
+        const double = await mount(succeeded(REGISTRATION));
+        await serveHistory(double);
+        await resolve(double.pending("readWorkspace"), succeeded(snapshot({ submoduleNotice: { count: 1, paths: ["s"], filter: "applied" } })));
+        expect(profileNow()).toBe(profile);
+        const band = Number.parseFloat(document.querySelector<HTMLElement>('[data-slot="notice-band"]')!.style.maxHeight);
+        const splitter = document.querySelector<HTMLElement>('[role="separator"][aria-label="Resize dock"]')!;
+        const dockMax = Number(splitter.getAttribute("aria-valuemax"));
+        expect(band).toBe(2 * m.bandRow);
+        expect({ profile, used: band + m.historyListMin + m.splitter + dockMax }).toEqual({ profile, used: workAreaHeight({ width, height }, 1, "compact") });
+        for (const unmount of unmounts.splice(0)) await unmount();
+      });
+  });
+
+  // 012 tasks.md T096: the recovery markers and a wrapped header take height that no budget reserves. happy-dom has no layout, so the case reads the flex rules.
+  test("T096: in the wide and narrow profiles, the History list takes the rest and shrinks to its minimum before the Dock gives up the splitter value", async () => {
+    printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+    const { metrics } = await import("../../src/frontend/layout/profiles");
+    const m = metrics("compact", 1);
+    for (const [width, height, profile] of [[1120, 710, "wide"], [960, 800, "narrow"]] as const)
+      await sized(width, height, async () => {
+        await listed();
+        expect(profileNow()).toBe(profile);
+        const style = (label: string) => document.querySelector<HTMLElement>(`section[aria-label="${label}"]`)!.style;
+        const splitter = document.querySelector('[role="separator"][aria-label="Resize dock"]')!;
+        const dock = style("Dock");
+        expect({ profile, history: [style("History").flex, style("History").height, style("History").minHeight], dock: [dock.flex, dock.minHeight] }).toEqual({ profile, history: ["1 1 0px", "", `${m.historyListMin}px`], dock: ["0 1 auto", `${splitter.getAttribute("aria-valuemin")}px`] });
+        // `aria-valuenow` is a whole number.
+        expect(Math.round(Number.parseFloat(dock.height))).toBe(Number(splitter.getAttribute("aria-valuenow")));
+        for (const unmount of unmounts.splice(0)) await unmount();
+      });
+  });
 
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {

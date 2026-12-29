@@ -20,12 +20,15 @@ import { fixtureDir, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { workingFileDigests } from "../git/git-oracle";
 import { buildHistory } from "../git/history-diff-fixtures";
-import { headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
-import { connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp } from "./cdp";
+import { processEntries, readIdentity } from "../git/win32";
+import { Marker } from "../../src/contracts/channel";
+import { clampPanes, headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
+import { connectPage, freePort, holdIpc, INSIDE_WINDOW, keyEvents, MOD, showReferences, stillPicture, watchIpc, type Cdp } from "./cdp";
 import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
+import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, selectGit, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appCopy } from "./stash-app";
+import { close, ControlType, expand, find, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "./commit-menu-fixture.ts", "../../src/frontend/layout/profiles.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -57,6 +60,9 @@ const SPACE_KEYS = [
   { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 0x20, modifiers: 0 },
 ];
 
+// The `cdp.ts` key table has no Page Down key.
+const PAGE_DOWN_KEYS = ["rawKeyDown", "keyUp"].map((type) => ({ type, key: "PageDown", code: "PageDown", windowsVirtualKeyCode: 0x22, modifiers: 0 }));
+
 // ---- App texts (the source of each value is named) ----
 
 // `OPEN_FOLDER` in src/frontend/app/RepositorySwitcher.tsx.
@@ -69,6 +75,9 @@ const ADD_TO_GITIGNORE = "Add to .gitignore…";
 // src/frontend/changes/DeleteConfirm.tsx.
 const recycleTitle = (n: number) => `Move ${n} files to the Recycle Bin?`;
 const RECYCLE_BUTTON = "Move to Recycle Bin";
+// src/frontend/changes/file-actions.ts `DELETE_REASON` and the `STALE_REVIEW` text of a delete.
+const NESTED_TEXT = "This folder holds another Git repository.";
+const CHANGED_TEXT = "The files changed after the review. Arbareto deleted nothing.";
 // src/frontend/changes/file-actions.ts `reveal`.
 const absentText = (path: string) => `${path} does not exist. Select Refresh (F5).`;
 // src/frontend/state/workbench.ts: the discard modal of the ignore editor (D15 "Ignore editor texts").
@@ -186,14 +195,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
 
 // The contrast of the text in each element, measured in a CDP screenshot of the page at device pixels (T179 `measure`).
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -222,22 +231,27 @@ function purge(recycled: string): { inBin: boolean; partner: boolean } {
 }
 
 describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file actions", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
+  // The cases of 001 T442, 012 T096, and 025 start only the app-folder copy, never the installed app.
+  // `appCopy` throws when ARBARETO_APP_DIR names the installed folder.
+  if (reason === null && process.env.ARBARETO_APP_DIR) appCopy(installed!);
+  const copyReason = reason ?? (process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder");
+  if (copyReason !== null) console.log(`SKIP app copy: ${copyReason}`);
   for (const line of MANUAL) console.log(`MANUAL ${TASK}: ${line}`);
 
   const git = (repo: string, args: string[]) => faGit(GIT!, repo, args).toString("utf8");
@@ -256,25 +270,27 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   }
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
-  // One app session on `repo`: Select Git, then the folder picker. The page then gets a CDP connection.
-  async function session(label: string, repo: string): Promise<{ app: OwnedProcess; c: Cdp }> {
+  // One app session on `repo`: Select Git, then the folder picker. The page then gets a CDP connection. `prepare` writes into the new profile root before the start.
+  async function session(label: string, repo: string, prepare?: (profile: string) => void): Promise<{ app: OwnedProcess; c: Cdp }> {
     if (repo === "" || !isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${JSON.stringify(repo)}`);
     const env = appEnv(fixtureDir(`${label}-app`), false);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+    prepare?.(env.set.ARBARETO_PROFILE_ROOT);
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await uia(app.pid, "Use this Git", undefined, invoke);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
     await uia(app.pid, "Select Folder", ControlType.Button, invoke);
-    await uia(app.pid, "References", ControlType.Tree, () => {});
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
+    await showReferences(c, MAX_WAIT_MS);
+    await uia(app.pid, "References", ControlType.Tree, () => {});
     await until<string | null>(c, "the open repository", switcher, (v) => v === switcherLabel(top(repo)), ACTION_WAIT_MS);
     return { app, c };
   }
@@ -287,9 +303,26 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     expect(await waitExit(s.app)).not.toBeNull();
   }
 
+  // The constrained profile shows Commit and Changes as tabs (001 plan.md "Constrained sizes"), and a hidden Changes tab is no F6 stop. The arrow key moves the tab focus, and Enter selects.
+  // The History list has the focus before the call, and F6 goes from it to the commit details.
+  const CHANGES_OPEN = "document.querySelector('[data-section=changedFiles]')?.closest('[hidden]') === null";
+  async function openChanges(c: Cdp): Promise<void> {
+    if ((await until<string | null>(c, "the layout profile", "document.querySelector('[data-profile]')?.dataset.profile ?? null", (v) => v !== null)) !== "constrained") return;
+    const tab = (name: string) => `[...document.querySelectorAll('[data-section=commitDetails] [role=tab]')].find((e) => e.textContent.trim() === ${js(name)})`;
+    if (await c.evaluate<boolean>(CHANGES_OPEN)) return;
+    await press(c, "F6");
+    await until<boolean>(c, "the focus on the Commit tab after F6", `document.activeElement === (${tab("Commit")})`, (v) => v);
+    await press(c, "ArrowRight");
+    await until<boolean>(c, "the focus on the Changes tab", `document.activeElement === (${tab("Changes")})`, (v) => v);
+    await press(c, "Enter");
+    await until<boolean>(c, "the open Changes tab", CHANGES_OPEN, (v) => v);
+  }
+
   const toCommitView = (pid: number) => uia(pid, COMMIT_VIEW, ControlType.Button, invoke);
 
-  test.skipIf(reason !== null)(
+  const shellSkip = reason === null ? shellOwnerSkip() : null;
+  if (shellSkip !== null) console.log(`SKIP ${TASK} Q11: ${shellSkip} (unverified)`);
+  test.skipIf(reason !== null || shellSkip !== null)(
     "Q11, FR-018, FR-019: Show in Explorer on a nested folder, a non-ASCII folder, and a folder link opens the parent with the item selected; a folder deleted after the status read gives the absent text and no window",
     async () => {
       const f = buildFiles(GIT!, "t060-reveal");
@@ -384,6 +417,71 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
     caseTimeout(30),
   );
 
+  test.skipIf(reason !== null)(
+    "T027, FR-021, FR-026, SC-003: Delete permanently through the native shell refuses a folder with a nested repository, changes nothing on Cancel, deletes only the selected file, and keeps a file that changed after the review",
+    async () => {
+      const f = buildFiles(GIT!, "t027-permanent");
+      mkdirSync(join(f.repo, "holder"));
+      writeFileSync(join(f.repo, "holder", "note.txt"), "note\n");
+      cpSync(join(f.repo, "nested"), join(f.repo, "holder", "inner"), { recursive: true });
+      const before = workingFileDigests(f.repo);
+      const index = readFileSync(join(f.repo, ".git", "index"));
+      const s = await session("permanent", f.repo);
+      try {
+        const ipc = await watchIpc(s.c);
+        const dialog = dialogWith("Delete 1 file permanently?");
+        const openOn = async (path: string) => {
+          await revealRow(s.c, path);
+          await focusOn(s.c, changesRow(path), path);
+          await press(s.c, "Delete", MOD.Shift);
+          await until<boolean>(s.c, `the confirmation for ${path}`, `!!(${dialog})`, (v) => v, ACTION_WAIT_MS);
+          await until<Active>(s.c, "the first focus on Cancel", ACTIVE, (a) => a.text === "Cancel");
+        };
+        const confirm = async (n: number) => {
+          await press(s.c, "Tab");
+          await until<Active>(s.c, "the focus on the danger button", ACTIVE, (a) => a.text === "Delete permanently");
+          await press(s.c, "Enter");
+          const reply = await ipc.body<DeleteReply & { code?: string }>((await ipc.wait("run_workbench", n, ACTION_WAIT_MS))[n - 1]!);
+          console.log(`DELETE_REPLY ${TASK}: state=${reply.state} code=${reply.code ?? "-"} outcomes=${js(reply.result?.entries?.map((e) => e.outcome) ?? null)}`);
+          return reply;
+        };
+        await toCommitView(s.app.pid);
+
+        await revealRow(s.c, "holder/note.txt");
+        await focusOn(s.c, changesRow("holder"), "the folder row holder");
+        await press(s.c, "Delete", MOD.Shift);
+        await until<boolean>(s.c, "the nested repository text", `document.body.innerText.includes(${js(NESTED_TEXT)})`, (v) => v, ACTION_WAIT_MS);
+        expect(await s.c.evaluate<number>("document.querySelectorAll('[role=dialog],[role=alertdialog]').length")).toBe(0);
+
+        await openOn("u1.txt");
+        await press(s.c, "Enter");
+        await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
+        expect(ipc.finished("run_workbench").length).toBe(0);
+        expect(workingFileDigests(f.repo)).toEqual(before);
+
+        await openOn("u1.txt");
+        const done = await confirm(1);
+        expect({ state: done.state, outcomes: done.result?.entries.map((e) => e.outcome) }).toEqual({ state: "succeeded", outcomes: ["deleted"] });
+        expect(existsSync(join(f.repo, "u1.txt"))).toBe(false);
+        await until<boolean>(s.c, "the row u1.txt is gone", `!(${changesRow("u1.txt")})`, (v) => v, ACTION_WAIT_MS);
+
+        await openOn("u2.txt");
+        writeFileSync(join(f.repo, "u2.txt"), "changed after the review\n");
+        const stale = await confirm(2);
+        expect({ state: stale.state, code: stale.code }).toEqual({ state: "failed", code: "STALE_REVIEW" });
+        await until<boolean>(s.c, "the changed-file text", `document.body.innerText.includes(${js(CHANGED_TEXT)})`, (v) => v, ACTION_WAIT_MS);
+        expect(readFileSync(join(f.repo, "u2.txt"), "utf8")).toBe("changed after the review\n");
+
+        const others = (files: Record<string, unknown>) => Object.fromEntries(Object.entries(files).filter(([p]) => p !== "u1.txt" && p !== "u2.txt"));
+        expect(others(workingFileDigests(f.repo))).toEqual(others(before));
+        expect(readFileSync(join(f.repo, ".git", "index")).equals(index)).toBe(true);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
+  );
+
   // Spec FR-028, research.md R16 N2: the warning needs a volume without a Recycle Bin. No probe creates and mounts one without elevation.
   console.log(`SKIP ${TASK} FR-028 N2: missing capability volume-without-recycle-bin (unverified)`);
   test.skip("FR-028, N2: the Windows permanent-delete warning on a volume without a Recycle Bin is owned by the Arbareto window (SKIP: volume-without-recycle-bin)", () => {});
@@ -401,6 +499,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         for (let i = 0; i < 20 && (await s.c.evaluate<string | null>(activeRow)) !== b.oids.normal; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(b.oids.normal!);
         await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (6)", ACTION_WAIT_MS);
+        await openChanges(s.c);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         expect((await s.c.evaluate<Active>(ACTIVE)).section).toBe("changedFiles");
         const header = `document.querySelector('[data-section=historyDiff] [data-slot=diff-header]')?.textContent ?? ''`;
@@ -436,6 +535,53 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   );
 
   test.skipIf(reason !== null)(
+    "Track 27 UX9 by keyboard: Blame opens at the selected diff line, and Back returns the focus to the History list",
+    async () => {
+      const f = buildFiles(GIT!, "t38-blame-line");
+      const text = (changed: number[]) => Array.from({ length: 300 }, (_, i) => `line ${i + 1}${changed.includes(i + 1) ? " changed" : ""}\n`).join("");
+      write(f.repo, "long.txt", text([]));
+      git(f.repo, ["--literal-pathspecs", "add", "--", "long.txt"]);
+      git(f.repo, ["commit", "-q", "--no-verify", "-m", "long file"]);
+      write(f.repo, "long.txt", text([5, 150]));
+      git(f.repo, ["--literal-pathspecs", "add", "--", "long.txt"]);
+      git(f.repo, ["commit", "-q", "--no-verify", "-m", "two lines"]);
+      const oid = git(f.repo, ["rev-parse", "HEAD"]).trim();
+      // The new start line of the second hunk, from Git.
+      const line = [...git(f.repo, ["diff", "-U0", "HEAD~1", "HEAD", "--", "long.txt"]).matchAll(/^@@ -\S+ \+(\d+)/gm)][1]![1]!;
+      const s = await session("blame-line", f.repo);
+      try {
+        const list = `document.querySelector('[data-history-list]')`;
+        const activeRow = `document.getElementById(${list}.getAttribute('aria-activedescendant'))?.dataset.rowId ?? null`;
+        await focusOn(s.c, list, "the History list");
+        await press(s.c, "Home");
+        for (let i = 0; i < 5 && (await s.c.evaluate<string | null>(activeRow)) !== oid; i++) await press(s.c, "ArrowDown");
+        expect(await s.c.evaluate<string | null>(activeRow)).toBe(oid);
+        await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (1)", ACTION_WAIT_MS);
+        await openChanges(s.c);
+        // The hunk buttons come with the hunk mapping, which the hunk and line keys need.
+        await until<boolean>(s.c, "the two hunks", `document.querySelectorAll('[data-section=historyDiff] button[aria-label="More actions"]').length === 2`, (v) => v, ACTION_WAIT_MS);
+        await focusOn(s.c, `document.querySelector('[data-section=historyDiff] [data-slot=diff-body]')`, "the diff body");
+        for (let i = 0; i < 2; i++) await press(s.c, "ArrowDown", MOD.Alt);
+        await press(s.c, "ArrowDown", MOD.Shift);
+        await settle(s.c);
+        const blame = `[...document.querySelectorAll('[data-section=historyDiff] button')].find((e) => e.textContent.trim() === 'Blame')`;
+        await focusOn(s.c, blame, "Blame");
+        await press(s.c, "Enter");
+        const view = `document.querySelector('[data-slot=blame-view]')`;
+        await until<string | null>(s.c, `the selected blame line ${line}`, `${view}?.querySelector('[role=option][aria-selected=true]')?.dataset.line ?? null`, (v) => v === line, ACTION_WAIT_MS);
+        // The line is in the shown part of the list.
+        await until<boolean>(s.c, "the visible blame line", `(() => { const r = ${view}.querySelector('[role=option][aria-selected=true]'), l = r.closest('[role=listbox]').getBoundingClientRect(), b = r.getBoundingClientRect(); return b.height > 0 && b.top >= l.top - 1 && b.bottom <= l.bottom + 1; })()`, (v) => v);
+        await until<Active>(s.c, "the focus on Back", ACTIVE, (a) => a.label === "Back");
+        await press(s.c, "Enter");
+        await until<boolean>(s.c, "the focus on the History list", `!${view} && document.activeElement === ${list}`, (v) => v, ACTION_WAIT_MS);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
+  );
+
+  test.skipIf(reason !== null)(
     "T105, plan.md D3 \"Diff scrolling\": a commit diff with a long line scrolls in both directions in one element of the pane height, so the horizontal scroll bar shows at once",
     async () => {
       const f = buildFiles(GIT!, "t105-long-line");
@@ -453,6 +599,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         for (let i = 0; i < 5 && (await s.c.evaluate<string | null>(activeRow)) !== oid; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(oid);
         await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (1)", ACTION_WAIT_MS);
+        await openChanges(s.c);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         // Pierre renders the rows in the shadow root of its host. Each overflow-auto element in the diff section is a candidate scroll container.
         const probe = `(() => {
@@ -549,6 +696,12 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         }
         await c.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 760, deviceScaleFactor: 0, mobile: false });
         await until<string | null>(c, "the constrained profile", `document.querySelector('[data-profile]')?.dataset.profile ?? null`, (v) => v === "constrained");
+        // A session that starts constrained has References open (`showReferences`). `expected` and the T091 click need the closed section.
+        const toggle = `document.querySelector('[data-section="references"] button[aria-label="Show references"]')`;
+        if ((await c.evaluate<string | null>(`${toggle}?.getAttribute('aria-expanded') ?? null`)) === "true") {
+          await c.evaluate(`(${toggle}).click(); true`);
+          await until<boolean>(c, "the collapsed references", `${toggle}?.getAttribute('aria-expanded') === 'false'`, (v) => v, ACTION_WAIT_MS);
+        }
         const heights: number[] = [];
         for (const [name, oid, lastLine] of [["M-R", tip, null], ["2,000 lines", long, 2000]] as const) {
           await select(oid, name);
@@ -574,7 +727,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         const body = `document.querySelector('[data-section=commitDetails] [data-slot=commit-details-body]')`;
         await until<boolean>(c, "the 200-line message", `!!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
         const tall = await c.evaluate<Geometry>(GEOMETRY);
-        const end = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+        const end = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; const e = b.querySelector('[data-slot=message]'); e.scrollIntoView({ block: 'end' }); const r = b.getBoundingClientRect(); const m = e.getBoundingClientRect(); b.scrollTop = b.scrollHeight;
           return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
         console.log(`T089_GEOMETRY 200-line message: ${js(tall)} body=${js(end)} floor=${listFloor}`);
         expect({ listFloor: tall.hist.height >= listFloor - 1, ...inWindow(tall), ...end }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
@@ -586,7 +739,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await until<boolean>(c, "the blame view with the 200-line message", `!!document.querySelector('section[data-slot=blame-view]') && !!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
         await settle(c);
         const blamed = await c.evaluate<Geometry>(GEOMETRY);
-        const blamedEnd = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+        const blamedEnd = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; const e = b.querySelector('[data-slot=message]'); e.scrollIntoView({ block: 'end' }); const r = b.getBoundingClientRect(); const m = e.getBoundingClientRect(); b.scrollTop = b.scrollHeight;
           return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
         console.log(`T092_GEOMETRY blame, 200-line message: ${js(blamed)} body=${js(blamedEnd)} floor=${listFloor}`);
         expect({ listFloor: blamed.hist.height >= listFloor - 1, ...inWindow(blamed), ...blamedEnd }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
@@ -614,7 +767,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
             const want = Math.max(oneRow, Math.min(top, g.column.height - m.changesDockMin));
             const lines = (g.vz?.height ?? 0) / m.diffLine;
             console.log(`T090_GEOMETRY ${size.width}x${size.height} ${name}: ${js(g)} floor=${top} oneRow=${oneRow} want=${want} lines=${lines.toFixed(2)}`);
-            const ok: Record<string, boolean> = { history: Math.abs(g.hist.height - want) <= 1, dockMin: g.dock.height >= m.reducedPaneMin - 0.5, dockInWindow: inWindow(g).dockInWindow, noDocumentScroll: !inWindow(g).documentScrolls };
+            const ok: Record<string, boolean> = { history: Math.abs(g.hist.height - want) <= 1, dockMin: g.dock.height >= m.constrainedDockMin - 0.5, dockInWindow: inWindow(g).dockInWindow, noDocumentScroll: !inWindow(g).documentScrolls };
             if (size === NATIVE_MINIMUM) Object.assign(ok, { oneRow: Math.abs(g.hist.height - oneRow) <= 1, threeLines: lines >= 3 });
             else ok.fiveLines = lines >= 5;
             if (size.height === between) ok.between = g.hist.height > oneRow + 1 && g.hist.height < top - 1;
@@ -630,7 +783,6 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await c.send("Emulation.setDeviceMetricsOverride", { width: NATIVE_MINIMUM.width, height: NATIVE_MINIMUM.height, deviceScaleFactor: 0, mobile: false });
         await until<Geometry>(c, "the 720x480 layout", GEOMETRY, (v) => v.w === NATIVE_MINIMUM.width && v.h === NATIVE_MINIMUM.height && v.profile === "constrained");
         await select(tip, "M-R");
-        const toggle = `document.querySelector('[data-section="references"] button[aria-label="Show references"]')`;
         await c.evaluate(`(${toggle}).click(); true`);
         await until<boolean>(c, "the expanded references", `${toggle}?.getAttribute('aria-expanded') === 'true'`, (v) => v, ACTION_WAIT_MS);
         const refs = `document.querySelector('[data-section="references"]').getBoundingClientRect().height`;
@@ -672,6 +824,283 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       }
     },
     caseTimeout(40),
+  );
+
+  // The Commit view at one size: the whole Changes rows, the message field, and the Commit button (CommitTray.tsx).
+  const COMMIT_BUTTON = `[...document.querySelectorAll('[data-section=composer] button')].find((b) => b.textContent.trim() === 'Commit (Ctrl+Enter)')`;
+  const COMMIT_READ = `(() => {
+    const list = document.querySelector('[data-file-tree=changes]');
+    // A row counts only when its whole box is inside each ancestor that can clip it.
+    const clips = []; for (let e = list; e; e = e.parentElement) if (getComputedStyle(e).overflowY !== 'visible') { const top = e.getBoundingClientRect().top + e.clientTop; clips.push([top, top + e.clientHeight]); }
+    const inside = (e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && clips.every(([top, bottom]) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5); };
+    const field = document.querySelector('[data-section=composer] textarea'); const css = getComputedStyle(field);
+    const whole = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); for (let a = e.parentElement; a; a = a.parentElement) if (getComputedStyle(a).overflowY !== 'visible') { const top = a.getBoundingClientRect().top + a.clientTop; if (r.top < top - 0.5 || r.bottom > top + a.clientHeight + 0.5) return false; } return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5; };
+          return { commit: whole(${COMMIT_BUTTON}), w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, density: document.documentElement.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')), rows: [...list.querySelectorAll('[role=treeitem]')].filter(inside).length, list: list.clientHeight, heading: Math.max(...[...document.querySelectorAll('[data-list-heading=Changes], [data-list-heading=Staged]')].map((e) => e.parentElement.getBoundingClientRect().height + e.parentElement.parentElement.offsetHeight - e.parentElement.parentElement.clientHeight)), field: field.clientHeight, line: Number.parseFloat(css.lineHeight) };
+  })()`;
+  type CommitRead = { commit: boolean; w: number; h: number; profile: string | null; density: Density; scale: number; rows: number; list: number; heading: number; field: number; line: number };
+
+  test.skipIf(reason !== null)(
+    "UX1: with one notice row, the Changes list of the Commit view shows three whole file rows at 1280x640 and 900x600 (at a larger text size, the whole rows that `clampPanes` leaves), and the message field keeps two lines",
+    async () => {
+      const repo = copyMr(GIT!, ensureMr(GIT!), "ux1-rows");
+      const names = Array.from({ length: 5 }, (_, i) => `ux1-${i + 1}.txt`);
+      for (const name of names) write(repo, name, "old\n");
+      git(repo, ["--literal-pathspecs", "add", "--", ...names]);
+      git(repo, ["commit", "-q", "--no-verify", "-m", "ux1 base"]);
+      for (const name of names) write(repo, name, "new\n");
+      // An index gitlink without a `.git` entry at its path gives the submodule row (status.ts `submoduleNotice`).
+      git(repo, ["update-index", "--add", "--cacheinfo", `160000,${git(repo, ["rev-parse", "HEAD"]).trim()},ux1-sub`]);
+      const s = await session("ux1", repo);
+      try {
+        const c = s.c;
+        await toCommitView(s.app.pid);
+        await until<boolean>(c, "the submodule notice row", `!!document.querySelector('[data-slot="notice-band"] [data-slot=submodule-notice]')`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(c, "the ux1 rows", `!!(${changesRow(names[4]!)})`, (v) => v, ACTION_WAIT_MS);
+        const checks: Record<string, unknown> = {};
+        for (const [width, height] of [[1280, 640], [900, 600]] as const) {
+          await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
+          await until<CommitRead>(c, `the ${width}x${height} layout`, COMMIT_READ, (v) => v.w === width && v.h === height && v.profile === "constrained");
+          await settle(c);
+          const read = await c.evaluate<CommitRead>(COMMIT_READ);
+          const m = metrics(read.density, read.scale);
+          const { fileBand } = clampPanes({ client: { width, height }, textScale: read.scale, density: read.density, bandRows: 1, statusArea: 0, tray: 0, listHeading: read.heading });
+          const want = read.scale === 1 ? 3 : Math.floor((fileBand! - 8 - m.button - Math.max(m.paneHeading, read.heading)) / m.row + 1e-3);
+          console.log(`UX1_ROWS ${width}x${height}: ${js(read)} want=${want}`);
+          checks[`${width}x${height}`] = { wholeRows: read.rows >= want, twoLines: read.field >= Math.floor(2 * read.line + 8) };
+        }
+        expect(checks).toEqual({ "1280x640": { wholeRows: true, twoLines: true }, "900x600": { wholeRows: true, twoLines: true } });
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(20),
+  );
+
+  // A commit with five changed files and one staged file.
+  function sixFiles(name: string): { repo: string; names: string[] } {
+    const repo = copyMr(GIT!, ensureMr(GIT!), name);
+    const names = Array.from({ length: 6 }, (_, i) => `gap-${i + 1}.txt`);
+    for (const file of names) write(repo, file, "old 1\nold 2\nold 3\n");
+    git(repo, ["--literal-pathspecs", "add", "--", ...names]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "gap base"]);
+    for (const file of names) write(repo, file, "new 1\nnew 2\nnew 3\n");
+    git(repo, ["add", "--", names[5]!]);
+    return { repo, names };
+  }
+
+  // 001 plan.md "Default sizes" and "Constrained sizes". Each size has its profile (profiles.ts `chooseProfile`). With a marker, the work area can scroll.
+  for (const marker of [false, true])
+    test.skipIf(copyReason !== null)(
+      `001 T442, ${marker ? "one recovery marker" : "no recovery marker"}: the Commit view at 1280x800, 960x884, 1280x640, and 900x600 shows three whole file rows outside the constrained profile, two message lines, and the whole Commit button${marker ? " after Tab" : ""}`,
+      async () => {
+        const { repo, names } = sixFiles(`t442-${marker}`);
+        const s = await session(`t442-${marker}`, repo, (profile) => {
+          if (!marker) return;
+          // Contract §6: a marker file that does not parse is a damaged marker. It blocks no action and stays until Dismiss.
+          mkdirSync(join(profile, "data", "recovery"), { recursive: true });
+          writeFileSync(join(profile, "data", "recovery", "broken.json"), "{");
+        });
+        try {
+          const c = s.c;
+          const markers = `document.querySelector('[data-slot="recovery-markers"]')?.textContent ?? null`;
+          if (marker) await until<string | null>(c, "the damaged marker", markers, (v) => v !== null && v.includes("broken.json"), ACTION_WAIT_MS);
+          else expect(await c.evaluate<string | null>(markers)).toBeNull();
+          await toCommitView(s.app.pid);
+          await until<boolean>(c, "the changed rows", `!!(${changesRow(names[4]!)}) && document.querySelectorAll('[data-file-tree=staged] [role=treeitem]').length > 0`, (v) => v, ACTION_WAIT_MS);
+          const field = "document.querySelector('[data-section=composer] textarea')";
+          await focusOn(c, field, "the message field");
+          await c.send("Input.insertText", { text: "t442" });
+          const checks: Record<string, unknown> = {};
+          const want: Record<string, unknown> = {};
+          for (const [width, height, profile] of [[1280, 800, "wide"], [960, 884, "narrow"], [1280, 640, "constrained"], [900, 600, "constrained"]] as const) {
+            await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
+            await until<CommitRead>(c, `the ${width}x${height} layout`, COMMIT_READ, (v) => v.w === width && v.h === height);
+            // The Tab walk of the size before can leave a scroll position.
+            await c.evaluate("for (let e = document.querySelector('[data-file-tree=changes]'); e; e = e.parentElement) e.scrollTop = 0; true");
+            await settle(c);
+            const read = await c.evaluate<CommitRead>(COMMIT_READ);
+            let commit = read.commit;
+            // A focus move scrolls the button into view, so the wide and narrow sizes also need it in view before Tab.
+            const before = commit || profile === "constrained";
+            if (marker) {
+              await focusOn(c, field, "the message field");
+              for (let i = 0; i < 20 && !(await c.evaluate<boolean>(`document.activeElement === (${COMMIT_BUTTON})`)); i++) await press(c, "Tab");
+              await settle(c);
+              commit = (await c.evaluate<boolean>(`document.activeElement === (${COMMIT_BUTTON})`)) && (await c.evaluate<CommitRead>(COMMIT_READ)).commit;
+            }
+            console.log(`T442_ROWS ${width}x${height} marker=${marker}: ${js(read)} commitAfterTab=${commit}`);
+            const key = `${width}x${height}`;
+            checks[key] = { profile: read.profile, rows: profile === "constrained" || read.rows >= 3, twoLines: read.field >= Math.floor(2 * read.line + 8), before, commit };
+            want[key] = { profile, rows: true, twoLines: true, before: true, commit: true };
+          }
+          expect(checks).toEqual(want);
+        } finally {
+          await end(s);
+        }
+      },
+      caseTimeout(30),
+    );
+
+  // A valid marker of this repository keeps the workspace unknown. The first Refresh gives the recovery row and removes the marker (contract §8, recovery.ts).
+  // `foreign`: the candidate files beside the index. Each gives one line of the row, so one row fills the band.
+  function pendingMarker(repo: string, foreign: number) {
+    const id = "00000000-0000-4000-8000-000000000096";
+    for (let i = 0; i < foreign; i++) writeFileSync(join(repo, ".git", `arbareto-candidate-t096-${i}`), "");
+    const value = { markerId: id, kind: "commit", startedAt: "2026-01-01T00:00:00Z", worktreeRoot: repo, commonDirectory: join(repo, ".git"), commonIdentity: readIdentity(join(repo, ".git")) };
+    return { name: `${id}.json`, value };
+  }
+
+  // This case starts no app.
+  test.skipIf(GIT === null)("012 T096 fixture: the recovery marker has the contract form", () => {
+    const { repo } = buildFiles(GIT!, "t096-marker");
+    expect(Marker.safeParse(pendingMarker(repo, 1).value).error).toBeUndefined();
+  }, HOOK_LIMIT_MS);
+
+  test.skipIf(copyReason !== null)(
+    "012 T096: at 1120x710 and 960x800, with the Dock at its minimum and one recovery row that fills the notice band, the Dock keeps its minimum height and ends inside its column",
+    async () => {
+      const { repo } = sixFiles("t096");
+      const { name, value } = pendingMarker(repo, 6);
+      const s = await session("t096", repo, (profile) => {
+        mkdirSync(join(profile, "data", "recovery"), { recursive: true });
+        writeFileSync(join(profile, "data", "recovery", name), js(value));
+      });
+      try {
+        const c = s.c;
+        const list = `document.querySelector('[data-history-list]')`;
+        const band = `document.querySelector('[data-slot="notice-band"]')`;
+        // NoticeBand.tsx `recoverySentences`, reason `no-retained-request`.
+        const row = `!!${band}?.textContent.includes('because this Git service session has no record of its request.')`;
+        await until<boolean>(c, "the History list", `!!${list}`, (v) => v, ACTION_WAIT_MS);
+        if (!(await c.evaluate<boolean>(row))) {
+          await focusOn(c, list, "the History list");
+          await press(c, "F5");
+        }
+        await until<boolean>(c, "the recovery row", row, (v) => v, ACTION_WAIT_MS);
+        const separator = `document.querySelector('[role=separator][aria-label="Resize dock"]')`;
+        type Dock = { w: number; h: number; profile: string | null; now: number; min: number; height: number; bottom: number; column: number; band: number; markers: boolean; density: Density; scale: number };
+        const READ = `(() => { const sep = ${separator}; const dock = document.querySelector('section[aria-label="Dock"]'); const r = dock?.getBoundingClientRect(); const root = document.documentElement;
+          return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, now: Number(sep?.getAttribute('aria-valuenow') ?? NaN), min: Number(sep?.getAttribute('aria-valuemin') ?? NaN), height: r?.height ?? 0, bottom: r?.bottom ?? 0, column: Math.min(innerHeight, dock?.parentElement.getBoundingClientRect().bottom ?? 0), band: ${band}?.getBoundingClientRect().height ?? 0, markers: document.querySelector('[data-slot="recovery-markers"]') !== null, density: root.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(root).getPropertyValue('--text-scale')) }; })()`;
+        const checks: Record<string, unknown> = {};
+        const want: Record<string, unknown> = {};
+        const sizes = [[1120, 710, "wide"], [960, 800, "narrow"]] as const;
+        const resize = async (width: number, height: number, profile: string) => {
+          await c.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false });
+          await until<Dock>(c, `the ${width}x${height} layout`, READ, (v) => v.w === width && v.h === height && v.profile === profile, ACTION_WAIT_MS);
+          await settle(c);
+        };
+        // The profile is new, so the splitter has its default value. `aria-valuenow` is a whole number.
+        for (const [width, height, profile] of sizes) {
+          await resize(width, height, profile);
+          const g = await c.evaluate<Dock>(READ);
+          console.log(`T096_DEFAULT ${width}x${height}: ${js(g)}`);
+          const key = `${width}x${height} default`;
+          checks[key] = { row: await c.evaluate<boolean>(row), aboveMinimum: g.now > g.min, splitterValue: Math.abs(g.height - g.now) <= 1 };
+          want[key] = { row: true, aboveMinimum: true, splitterValue: true };
+        }
+        for (const [width, height, profile] of sizes) {
+          await resize(width, height, profile);
+          await focusOn(c, separator, "the Dock splitter");
+          await press(c, "Home");
+          await until<Dock>(c, "the Dock minimum", READ, (v) => v.now === v.min);
+          await settle(c);
+          const g = await c.evaluate<Dock>(READ);
+          console.log(`T096_DOCK ${width}x${height}: ${js(g)}`);
+          const key = `${width}x${height}`;
+          // The marker list stays until the next environment read (contract §6), so its height is a part of this state. The log line records it.
+          checks[key] = { row: await c.evaluate<boolean>(row), bandFull: Math.abs(g.band - 2 * metrics(g.density, g.scale).bandRow) <= 1, minimum: g.min > 0 && g.height >= g.min - 0.5, inside: g.bottom <= g.column + 0.5 };
+          want[key] = { row: true, bandFull: true, minimum: true, inside: true };
+        }
+        expect(checks).toEqual(want);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(25),
+  );
+
+  test.skipIf(copyReason !== null)(
+    "Appearance: with Interface and Code text size 20, no text line passes its row in History, the Changes list, the Staged list, and the diff",
+    async () => {
+      const { repo, names } = sixFiles("fonts20");
+      const s = await session("fonts20", repo);
+      try {
+        const c = s.c;
+        await c.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1000, deviceScaleFactor: 0, mobile: false });
+        await uia(s.app.pid, "View", ControlType.MenuItem, expand);
+        await uia(s.app.pid, "Settings…", ControlType.MenuItem, invoke);
+        const tab = "[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.trim() === 'Appearance')";
+        const page = "document.querySelector('[data-slot=appearance]')";
+        await until<boolean>(c, "the Appearance tab", `!!(${tab})`, (v) => v, ACTION_WAIT_MS);
+        await c.evaluate(`(${tab}).click(); true`);
+        await until<boolean>(c, "the Appearance page", `!!${page}`, (v) => v, ACTION_WAIT_MS);
+        await until<boolean>(c, "the unmounted View menu", "document.querySelector('[role=menu]') === null", (v) => v);
+        for (const label of ["Interface text size", "Code text size"]) {
+          const select = `[...${page}.querySelectorAll('select')].find((e) => e.labels[0]?.querySelector('span')?.textContent === ${js(label)})`;
+          await until<boolean>(c, label, `!!(${select})`, (v) => v);
+          await c.evaluate(`(() => { const e = ${select}; e.value = '20'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+          await until<string>(c, `${label} 20`, `(${select}).value`, (v) => v === "20");
+        }
+        await focusOn(c, `[...${page}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Apply')`, "Apply");
+        await press(c, "Enter");
+        // layout/fonts.ts `applyFonts` writes the two sizes on the root element.
+        await until<string[]>(c, "the applied sizes", "['--font-ui', '--font-code'].map((n) => document.documentElement.style.getPropertyValue(n).trim())", (v) => js(v) === js(["20px", "20px"]), ACTION_WAIT_MS);
+        await press(c, "Escape");
+        await until<boolean>(c, "the closed Settings", `!${page}`, (v) => v, ACTION_WAIT_MS);
+
+        // Each text line box, against its row and each part of the row that clips. A range rectangle is the font box, and half of the leading is on each side of it (CSS 2.1 10.8.1).
+        // 1 px is the pixel rounding of the browser. A part of at most 1 px width is text for screen readers only.
+        const LINES = (rows: string) => `(() => {
+          const out = { rows: 0, texts: 0, size: 0, bad: [] };
+          for (const row of ${rows}) {
+            if (row.getBoundingClientRect().height === 0) continue;
+            out.rows++;
+            const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            for (let n; (n = walk.nextNode()); ) {
+              if (n.data.trim() === '') continue;
+              const clips = []; let hidden = false;
+              for (let a = n.parentElement; ; a = a.parentElement) {
+                const b = a.getBoundingClientRect();
+                if (a === row || (getComputedStyle(a).overflowY !== 'visible' && a.clientHeight > 0)) { const top = b.top + a.clientTop; clips.push([top, a.clientHeight > 0 ? top + a.clientHeight : b.bottom]); if (b.width <= 1) hidden = true; }
+                if (a === row) break;
+              }
+              if (hidden) continue;
+              const css = getComputedStyle(n.parentElement); const range = document.createRange(); range.selectNodeContents(n);
+              for (const r of range.getClientRects()) {
+                if (r.width === 0) continue;
+                const line = Number.parseFloat(css.lineHeight); const half = (Number.isFinite(line) ? line : r.height) / 2; const mid = (r.top + r.bottom) / 2;
+                out.texts++; out.size = Math.max(out.size, Number.parseFloat(css.fontSize));
+                if (clips.some(([top, bottom]) => mid - half < top - 1 || mid + half > bottom + 1)) out.bad.push({ text: n.data.slice(0, 40), line: [mid - half, mid + half], clips });
+              }
+            }
+          }
+          return { ...out, bad: out.bad.slice(0, 5), scale: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')) };
+        })()`;
+        type Lines = { rows: number; texts: number; size: number; scale: number; bad: unknown[] };
+        const checks: Record<string, unknown> = {};
+        const want: Record<string, unknown> = {};
+        const area = async (name: string, rows: string, least: number) => {
+          await until<Lines>(c, `the ${name} rows`, LINES(rows), (v) => v.rows >= least && v.texts >= least, ACTION_WAIT_MS);
+          await settle(c);
+          const v = await c.evaluate<Lines>(LINES(rows));
+          console.log(`FONTS_20 ${name}: ${js(v)}`);
+          checks[name] = { size: Math.abs(v.size - 20 * v.scale) < 0.1, bad: v.bad };
+          want[name] = { size: true, bad: [] };
+        };
+        await area("History", "document.querySelectorAll('[data-history-list] [role=option]')", 3);
+        await toCommitView(s.app.pid);
+        await area("Changes", "document.querySelectorAll('[data-file-tree=changes] [role=treeitem]')", 5);
+        await area("Staged", "document.querySelectorAll('[data-file-tree=staged] [role=treeitem]')", 1);
+        await focusOn(c, changesRow(names[0]!), names[0]!);
+        await press(c, "Enter");
+        // Three deleted and three added lines. Pierre renders them in the shadow root of its host.
+        await area("diff", "[...document.querySelectorAll('[data-section=comparison] *')].flatMap((e) => [...(e.shadowRoot?.querySelectorAll('[data-line]:not([data-column-number])') ?? [])])", 6);
+        expect(checks).toEqual(want);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
   );
 
   test.skipIf(reason !== null)(
@@ -789,6 +1218,114 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Escape");
         await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
         expect(existsSync(join(f.repo, "u1.txt"))).toBe(true);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
+  );
+
+  // 001 plan.md "Every in-app dialog follows one size rule". The case uses the current Windows text size. Run it also at 150% and 225%.
+  test.skipIf(reason !== null)(
+    "001 dialog height: Delete permanently of 25 files shows both buttons and the file list, and the keyboard reaches the last warning",
+    async () => {
+      const f = buildFiles(GIT!, "dialog-height");
+      const files = Array.from({ length: 25 }, (_, i) => `many/file-${String(i + 1).padStart(2, "0")}.txt`);
+      mkdirSync(join(f.repo, "many"));
+      for (const path of files) writeFileSync(join(f.repo, path), `${path}\n`);
+      const s = await session("dialog-height", f.repo);
+      try {
+        await toCommitView(s.app.pid);
+        await revealRow(s.c, files[0]!);
+        await focusOn(s.c, changesRow("many"), "the folder row many");
+        await press(s.c, "Delete", MOD.Shift);
+        const dialog = dialogWith("Delete 25 files permanently?");
+        await until<boolean>(s.c, "the Delete confirmation", `!!(${dialog}) && (${dialog}).getAnimations().length === 0`, (v) => v, ACTION_WAIT_MS);
+        await until<string>(s.c, "the focus on Cancel", `document.activeElement.textContent.trim()`, (v) => v === "Cancel");
+        await settle(s.c);
+        const state = await s.c.evaluate<{ buttons: { text: string; inside: boolean; hit: boolean }[]; list: number; focus: string; scrolled: number }>(`(() => {
+          ${INSIDE_WINDOW}
+          const d = ${dialog};
+          const buttons = [...d.querySelectorAll('button')].map((b) => {
+            const r = b.getBoundingClientRect();
+            return { text: b.textContent.trim(), inside: inside(r), hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+          });
+          return { buttons, list: d.querySelector('ul').clientHeight, focus: document.activeElement.textContent.trim(), scrolled: d.scrollTop };
+        })()`);
+        console.log(`DIALOG ${TASK}: ${js(state)}`);
+        expect(state.buttons).toEqual([
+          { text: "Cancel", inside: true, hit: true },
+          { text: "Delete permanently", inside: true, hit: true },
+        ]);
+        expect(state.list).toBeGreaterThan(0);
+        expect(state.focus).toBe("Cancel");
+        // The focus on Cancel must not scroll the title away.
+        expect(state.scrolled).toBe(0);
+        for (let i = 0; i < 12; i++) for (const params of PAGE_DOWN_KEYS) await s.c.send("Input.dispatchKeyEvent", params);
+        const warning = `(() => {
+          const d = ${dialog};
+          const r = [...d.querySelectorAll('p')].find((p) => p.textContent.trim() === "You cannot undo this.").getBoundingClientRect();
+          return r.top >= d.getBoundingClientRect().top && r.bottom <= d.lastElementChild.getBoundingClientRect().top + 1;
+        })()`;
+        await until<boolean>(s.c, "the last warning above the button row", warning, (v) => v);
+        await press(s.c, "Escape");
+        await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
+        expect(files.filter((path) => !existsSync(join(f.repo, path)))).toEqual([]);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
+  );
+
+  test.skipIf(reason !== null)(
+    "001 dialog height: Tab in the Remove worktree dialog keeps each check box in the visible part, above the button row",
+    async () => {
+      const f = buildFiles(GIT!, "dialog-tab");
+      const worktree = join(dirname(f.repo), "dialog-tab-wt");
+      faGit(GIT!, f.repo, ["worktree", "add", "-q", "-b", "dialog-tab", worktree]);
+      writeFileSync(join(worktree, "new.txt"), "new\n");
+      const s = await session("dialog-tab", f.repo);
+      try {
+        const group = `document.querySelector('[data-slot=worktrees-group]')`;
+        const heading = `${group}?.querySelector('button[aria-expanded]')`;
+        await focusOn(s.c, heading, "the Worktrees heading");
+        if ((await s.c.evaluate<string>(`${heading}.getAttribute('aria-expanded')`)) !== "true") await press(s.c, "Enter");
+        const list = `${group}?.querySelector('[role=listbox]')`;
+        await focusOn(s.c, list, "the Worktrees list");
+        const active = `document.getElementById(${list}?.getAttribute('aria-activedescendant') ?? '')?.getAttribute('aria-label') ?? null`;
+        for (let i = 0; i < 3 && !(await s.c.evaluate<string | null>(active))?.startsWith("dialog-tab-wt,"); i++) await press(s.c, "ArrowDown");
+        await until<string | null>(s.c, "the active linked worktree", active, (v) => v?.startsWith("dialog-tab-wt,") === true);
+        await press(s.c, "Delete");
+        const dialog = dialogWith("Remove worktree ");
+        const boxes = `(${dialog})?.querySelectorAll('input[type=checkbox]').length ?? 0`;
+        await until<number>(s.c, "the Remove worktree dialog with both check boxes", boxes, (v) => v === 2, ACTION_WAIT_MS);
+        await settle(s.c);
+        // One full turn in each direction. An enabled control outside the button row must lie above the row.
+        const seen = new Set<string>();
+        for (const modifiers of [0, 0, 0, 0, MOD.Shift, MOD.Shift, MOD.Shift, MOD.Shift]) {
+          await press(s.c, "Tab", modifiers);
+          await settle(s.c);
+          const at = await s.c.evaluate<{ name: string; visible: boolean; hit: boolean }>(`(() => {
+            ${INSIDE_WINDOW}
+            const d = ${dialog};
+            const a = document.activeElement;
+            const row = d.lastElementChild;
+            const r = a.getBoundingClientRect();
+            return {
+              name: a.type === "checkbox" ? a.closest("label").textContent.trim() : a.textContent.trim(),
+              visible: d.contains(a) && inside(r) && r.top >= d.getBoundingClientRect().top && (row.contains(a) || r.bottom <= row.getBoundingClientRect().top),
+              hit: a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+            };
+          })()`);
+          console.log(`TAB ${TASK}: ${js(at)}`);
+          expect(at).toEqual({ name: at.name, visible: true, hit: true });
+          seen.add(at.name);
+        }
+        for (const name of ["Delete my uncommitted changes too", "Also delete the branch"]) expect([...seen].some((s) => s.startsWith(name))).toBe(true);
+        await press(s.c, "Escape");
+        await until<boolean>(s.c, "the closed dialog", `!(${dialog})`, (v) => v);
+        expect(existsSync(join(worktree, "new.txt"))).toBe(true);
       } finally {
         await end(s);
       }
@@ -1078,6 +1615,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         for (let i = 0; i < 20 && (await s.c.evaluate<string | null>(activeRow)) !== f.moved; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(f.moved);
         await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (2)", ACTION_WAIT_MS);
+        await openChanges(s.c);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         expect((await s.c.evaluate<Active>(ACTIVE)).section).toBe("changedFiles");
         const tree = `document.querySelector('[data-section=changedFiles] [role=tree]')`;
@@ -1213,7 +1751,10 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       const f = stageWorld("t120-stage");
       const s = await session("t120-stage", f.sup);
       try {
+        const ipc = await watchIpc(s.c);
         await toCommitView(s.app.pid);
+        // The `edit` row comes with the submodule work read, after the rows of the status read. It moves the other rows.
+        await until<boolean>(s.c, "the edit row", `!!(${changesRow("edit")})`, (v) => v, ACTION_WAIT_MS);
         await focusOn(s.c, `document.querySelector('[data-file-tree=changes] [role=treeitem]')`, "the first Changes row");
         await press(s.c, "Home");
         for (let i = 0; i < 8 && !(await s.c.evaluate<boolean>(`document.activeElement === (${changesRow("sub")})`)); i++) await press(s.c, "ArrowDown");
@@ -1225,6 +1766,10 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await buttonState(s.app.pid, rowStage("sub"), true);
         // The reason line always mounts, so its text is the fact.
         expect(await s.c.evaluate<string>(`(${region}).querySelector('[data-slot="reason-line"]').innerText.trim()`)).toBe("");
+        // The page does not repeat a read that ends BUSY, so Stage file would stay unavailable.
+        const busy: string[] = [];
+        for (const command of new Set(ipc.calls().map((call) => call.command))) for (const call of ipc.finished(command)) if ((await ipc.body<{ code?: string } | null>(call))?.code === "BUSY") busy.push(command);
+        expect(busy).toEqual([]);
         for (const params of SPACE_KEYS) await s.c.send("Input.dispatchKeyEvent", params);
         console.log(`KEY ${TASK}: Space mods=0`);
 
@@ -1258,5 +1803,36 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       }
     },
     caseTimeout(40),
+  );
+
+  // 004 T188: Update submodules would move a submodule that is ahead back to its recorded commit.
+  test.skipIf(reason !== null)(
+    "004 T188: with one submodule ahead of its recorded commit and two behind it, the submodule notice counts only the two behind",
+    async () => {
+      const root = fixtureDir("t188-notice");
+      const lib = join(root, "lib");
+      const sup = join(root, "super");
+      for (const dir of [lib, sup]) {
+        mkdirSync(dir);
+        git(dir, ["init", "-q", "-b", "main"]);
+      }
+      const old = commitIn(lib, "t188 one");
+      commitIn(lib, "t188 two");
+      for (const path of ["ahead", "behind-a", "behind-b"]) git(sup, [...FILE_ALLOW, "submodule", "add", "-q", "--", lib, path]);
+      git(sup, ["commit", "-q", "--no-verify", "-m", "t188 submodules"]);
+      commitIn(join(sup, "ahead"), "t188 three");
+      for (const path of ["behind-a", "behind-b"]) git(join(sup, path), ["switch", "-q", "--detach", old]);
+      // git-status(1) porcelain v2: `SC..` marks each checked-out commit that is not the recorded one.
+      expect(git(sup, ["status", "--porcelain=v2", "-z"]).split("\0").filter((r) => r !== "").map((r) => [r.split(" ")[2], r.split(" ").at(-1)])).toEqual([["SC..", "ahead"], ["SC..", "behind-a"], ["SC..", "behind-b"]]);
+      const s = await session("t188-notice", sup);
+      try {
+        // SubmoduleNotice.tsx keeps a moved submodule out of the count until the relation read answers. One read answers all, so the first text is the final one.
+        const text = await until<string | null>(s.c, "the submodule notice", "document.querySelector('[data-slot=submodule-notice] > span:not([data-icon])')?.textContent ?? null", (v) => v !== null, ACTION_WAIT_MS);
+        expect(text).toBe("Some submodules are not initialized or not at their recorded commit. Count: 2.");
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(12),
   );
 });

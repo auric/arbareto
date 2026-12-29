@@ -42,8 +42,9 @@ use crate::file_facts::{Read as FactRead, is_component, is_wsl_path};
 use crate::file_replace::IGNORE_TARGET_BYTES;
 use crate::jobs::Supervisor;
 use crate::process_requests::{
-    BOOTSTRAP_DEADLINE_MS, Code, Destination, encode_base64, is_identifier,
+    BOOTSTRAP_DEADLINE_MS, Code, Destination, encode_base64, is_identifier, runs_bound_command,
 };
+use crate::rebase_plan;
 use crate::schema::process_reply::{
     FileFactErrorCode, FileFactFileBound, FileFactFileBytes, FileFactLinkTag, FileFactLinkTarget,
     FileFactsReplyFactsItem as Fact, IdentityRefusedReason, WslExit,
@@ -66,6 +67,8 @@ const INVALID: Code = Code::InvalidRequest;
 const STATUS_LISTING_BYTES: usize = 32 * 1024 * 1024;
 /// Feature 005 contract Δ6: `src/contracts/limits.ts` `SUBMODULE_WORK_PAGE`, the most `submoduleWork` targets.
 const SUBMODULE_WORK_PAGE: usize = 16;
+/// Feature 020 contract Δ6: `src/contracts/limits.ts` `COMMIT_MESSAGE_BYTES`, the most bytes of a commit template.
+const TEMPLATE_BYTES: usize = 64 * 1024;
 /// The registration key of the WSL distros (contract §11 "Distro checks").
 const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
 
@@ -82,10 +85,16 @@ pub struct Texts {
     pub file_facts: String,
     /// Contract §6 "WSL file work": the Perl `wslFiles` text.
     pub wsl_files: String,
+    /// Feature 023 contract Δ6: the Perl text of the `wslFiles` modes `rebasePlan` and `rebasePlanRemove`.
+    pub rebase_plan: String,
+    /// Feature 020 contract Δ6: the Perl text of the `wslFiles` mode `template`. Its own text keeps the `wslFiles` command line below its limit.
+    pub template: String,
     /// Feature 002 contract Δ3 "Matching probe": the `/bin/sh` probe text with the Git path and the probe arguments.
     pub matching_probe: String,
     /// Feature 005 contract Δ11: the `/bin/sh` text of the two-phase `submoduleWork` script.
     pub submodule_work: String,
+    /// Feature 026 contract Δ3 "Grep probe": the `/bin/sh` text of one probe run.
+    pub grep_probe: String,
 }
 
 pub fn texts() -> &'static Texts {
@@ -113,8 +122,11 @@ pub fn texts() -> &'static Texts {
             canonical: text("canonical"),
             file_facts: perl("fileFacts"),
             wsl_files: perl("wslFiles"),
+            rebase_plan: perl("rebasePlan"),
+            template: perl("template"),
             matching_probe: text("matchingProbe"),
             submodule_work: text("submoduleWork"),
+            grep_probe: text("grepProbe"),
         }
     })
 }
@@ -165,6 +177,18 @@ pub struct Command {
 }
 
 impl Command {
+    /// Binds a wrapper command to a registered repository: the wrapper checks the Git directory above `directory`, then sets the ceiling.
+    /// Git starts only when that directory has the identity `git_directory`. Otherwise the first stdout byte is `UNBOUND`.
+    pub fn bind(mut self, directory: &str, git_directory: &WslIdentity) -> Command {
+        let id = format!(
+            "{} ef53:{}",
+            git_directory.inode, git_directory.file_system_id
+        );
+        self.arguments
+            .splice(HEAD..HEAD, strings(&["bind", STAT, directory, &id]));
+        self
+    }
+
     /// `wsl: true` gives `CREATE_NO_WINDOW` (contract §6 "Console and input").
     pub fn spawn_request<'a>(&'a self, current_dir: &'a Path) -> SpawnRequest<'a> {
         SpawnRequest {
@@ -185,6 +209,9 @@ impl Command {
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|s| s.to_string()).collect()
 }
+
+/// The arguments of `shell_command` before `rest`.
+const HEAD: usize = 9;
 
 /// `wsl.exe --distribution <distro> --cd / --exec /bin/sh -c <text> sh <rest>`.
 fn shell_command(
@@ -383,6 +410,8 @@ pub enum Mode {
     Difftool,
     /// Feature 027 contract Δ6: `GCM_INTERACTIVE=never SSH_ASKPASS_REQUIRE=never`.
     Background,
+    /// Feature 023 plan.md D11: only `rebase_command` runs it, with the plan ID before the program.
+    Rebase,
 }
 
 impl Mode {
@@ -398,6 +427,7 @@ impl Mode {
             Mode::Mergetool => "mergetool",
             Mode::Difftool => "difftool",
             Mode::Background => "background",
+            Mode::Rebase => "rebase",
         }
     }
 }
@@ -482,6 +512,9 @@ pub fn probe_command(distro: &str, linux_path: &str, base: &[(OsString, OsString
 /// The wrapper writes this byte to stdout inside the started scope, before the program starts (contract §11 "Process launch").
 pub const STARTED: u8 = b'S';
 
+/// The wrapper writes this byte instead when the `.git` of a bound run does not name the registered Git directory. Git did not start.
+pub const UNBOUND: u8 = b'U';
+
 /// The stdout of a wrapper process after its start byte. `None`: the scope did not start, so the program did not run.
 pub fn started(stdout: &[u8]) -> Option<&[u8]> {
     stdout.strip_prefix(&[STARTED])
@@ -533,6 +566,7 @@ pub fn git_command(
     if first != "--no-lazy-fetch"
         || !directory.starts_with('/')
         || (index.is_some() && mode != Mode::Mutation)
+        || mode == Mode::Rebase
     {
         return Err(INVALID);
     }
@@ -544,6 +578,37 @@ pub fn git_command(
         unit,
         index,
         &installation.git,
+        &git,
+        base,
+        stdin,
+    ))
+}
+
+/// Feature 023 plan.md D11, D13: a Git process with the policy `rebase`. The wrapper takes the plan ID before the program.
+/// It derives the plan folder in the distro, because the shell has no fact of the distro `$HOME`.
+pub fn rebase_command(
+    installation: &Installation,
+    unit: &str,
+    plan_id: &str,
+    directory: &str,
+    arguments: &[String],
+    base: &[(OsString, OsString)],
+    stdin: Stdin,
+) -> Result<Command, Code> {
+    let [first, rest @ ..] = arguments else {
+        return Err(INVALID);
+    };
+    if first != "--no-lazy-fetch" || !directory.starts_with('/') || !is_identifier(plan_id) {
+        return Err(INVALID);
+    }
+    let mut git = strings(&[&installation.git, "--no-lazy-fetch", "-C", directory]);
+    git.extend(rest.iter().cloned());
+    Ok(wrapped(
+        installation,
+        Mode::Rebase,
+        unit,
+        None,
+        plan_id,
         &git,
         base,
         stdin,
@@ -583,7 +648,7 @@ pub fn shadow_command(
 }
 
 /// Feature 002 contract Δ3 "Matching probe", Δ6: the fixed `matchingProbe` text through the wrapper in mode `search`.
-/// `arguments`: the probe folder, the tip, the run length `n`, and two runs of `n` items, each with `--no-lazy-fetch` first.
+/// `arguments`: the probe folder, the tip, the run length `n`, and one or more runs of `n` items, each with `--no-lazy-fetch` first.
 pub fn matching_probe_command(
     installation: &Installation,
     unit: &str,
@@ -594,26 +659,63 @@ pub fn matching_probe_command(
     let [folder, tip, n, runs @ ..] = arguments else {
         return Err(INVALID);
     };
-    // The script evaluates `$((2 * count))`. A bash `/bin/sh` runs a command in an array subscript there, so `n` holds only digits.
+    // The script evaluates `$(($# % count))`. A bash `/bin/sh` runs a command in an array subscript there, so `n` holds only digits.
     let count = Some(n.as_str())
         .filter(|n| is_decimal(n) && !n.starts_with('0'))
         .and_then(|n| n.parse::<usize>().ok())
         .ok_or(INVALID)?;
-    let lazy_off = |at: usize| runs.get(at).map(String::as_str) == Some("--no-lazy-fetch");
-    // The folder starts with `/`, so `git init` never reads it as an option.
-    let owned = folder
-        .strip_prefix("/tmp/arbareto-probe-")
-        .is_some_and(is_identifier);
-    if !owned
+    if !owned_probe_folder(folder)
         || tip.len() != 40
         || !is_hex(tip)
-        || count.checked_mul(2) != Some(runs.len())
-        || !lazy_off(0)
-        || !lazy_off(count)
+        || runs.is_empty()
+        || runs.len() % count != 0
+        || !runs
+            .chunks(count)
+            .all(|run| run[0] == "--no-lazy-fetch" && !runs_bound_command(run))
     {
         return Err(INVALID);
     }
     let mut script = strings(&["-c", &texts().matching_probe, "sh", &installation.git]);
+    script.extend(arguments.iter().cloned());
+    Ok(wrapped(
+        installation,
+        Mode::Search,
+        unit,
+        None,
+        "/bin/sh",
+        &script,
+        base,
+        stdin,
+    ))
+}
+
+/// A probe folder of the service. It starts with `/`, so `mkdir`, `git init`, and `-C` never read it as an option.
+fn owned_probe_folder(folder: &str) -> bool {
+    folder
+        .strip_prefix("/tmp/arbareto-probe-")
+        .is_some_and(is_identifier)
+}
+
+/// Feature 026 contract Δ3 "Grep probe": the fixed `grepProbe` text through the wrapper in mode `search`.
+/// `arguments`: the probe folder, then the Git arguments of one run, which name that folder in `--git-dir`.
+pub fn grep_probe_command(
+    installation: &Installation,
+    unit: &str,
+    arguments: &[String],
+    base: &[(OsString, OsString)],
+    stdin: Stdin,
+) -> Result<Command, Code> {
+    let [folder, first, git_dir, ..] = arguments else {
+        return Err(INVALID);
+    };
+    if !owned_probe_folder(folder)
+        || first != "--no-lazy-fetch"
+        || git_dir.strip_prefix("--git-dir=") != Some(folder)
+        || runs_bound_command(&arguments[1..])
+    {
+        return Err(INVALID);
+    }
+    let mut script = strings(&["-c", &texts().grep_probe, "sh", &installation.git]);
     script.extend(arguments.iter().cloned());
     Ok(wrapped(
         installation,
@@ -644,11 +746,8 @@ pub fn submodule_work_command(
         .filter(|n| is_decimal(n) && !n.starts_with('0'))
         .and_then(|n| n.parse::<usize>().ok())
         .filter(|n| *n <= STATUS_LISTING_BYTES);
-    // The folder and each target start with `/`, so `mkdir` and `-C` never read them as options.
-    let owned = folder
-        .strip_prefix("/tmp/arbareto-probe-")
-        .is_some_and(is_identifier);
-    if !owned
+    // Each target starts with `/`, so `-C` never reads it as an option.
+    if !owned_probe_folder(folder)
         || !matches!(phase.as_str(), "a" | "b")
         || bound.is_none()
         || targets.is_empty()
@@ -1171,6 +1270,8 @@ pub fn bind_probe(distro: &str, guid: &str, output: &[u8], identity: bool) -> Op
 
 /// Contract §5 "File facts": 1 MiB per file and 8 MiB per request.
 const FACT_FILE_BYTES: usize = 1_048_576;
+/// Feature 026 contract Δ2: `BLAME_FILE_BYTES`, the bound of a `large` content read.
+const FACT_LARGE_BYTES: usize = 4_194_304;
 const FACT_TOTAL_BYTES: usize = 8_388_608;
 /// A Linux link text has at most `PATH_MAX` − 1 bytes.
 const LINK_TARGET_BYTES: usize = 4_095;
@@ -1187,6 +1288,7 @@ pub struct FactEntry {
 
 /// The Perl probe through the wrapper in `probe` mode. The arguments are the read bits and the three Linux roots.
 /// The read bits are `digest` (1) and the feature 008 `detail` (2) and `stream` (4) of contract Δ6.
+/// The feature 026 `large` (8) raises the file bound of the text (contract Δ2).
 /// A `stream` digest runs inside the distro, so the arguments then hold the approved `sha256sum`.
 /// With `index`, they hold the approved `sha256sum` and the shared index hash (contract §6 "Index digest in a read").
 /// Stdin holds each entry as its root index, its component count, and its components, each ended by NUL.
@@ -1209,7 +1311,10 @@ pub fn file_facts_command(
             input.push(0);
         }
     }
-    let bits = u8::from(digest) | u8::from(read.detail) << 1 | u8::from(read.stream) << 2;
+    let bits = u8::from(digest)
+        | u8::from(read.detail) << 1
+        | u8::from(read.stream) << 2
+        | u8::from(read.large) << 3;
     let mut arguments = strings(&["-e", &texts().file_facts, "--", &bits.to_string()]);
     arguments.extend(roots.iter().cloned());
     if read.stream {
@@ -1353,7 +1458,12 @@ fn fact(
                     (Some(FileFactFileBound::TotalBytes), None, None)
                 }
                 ("data", true) if bounded => {
-                    let length: usize = records.number().filter(|&n| n <= FACT_FILE_BYTES)?;
+                    let bound = if read.large {
+                        FACT_LARGE_BYTES
+                    } else {
+                        FACT_FILE_BYTES
+                    };
+                    let length: usize = records.number().filter(|&n| n <= bound)?;
                     *total = total
                         .checked_add(length)
                         .filter(|&n| n <= FACT_TOTAL_BYTES)?;
@@ -1493,6 +1603,8 @@ pub struct FilesRequest {
     pub fields: Vec<String>,
     /// `indexDigest` with `sharedIndex`: the result holds a shared part.
     pub shared: bool,
+    /// Feature 023 contract Δ6: the plan files of `rebasePlan`, without `editor.sh`. `fields` holds the plan ID.
+    pub files: Vec<(String, Vec<u8>)>,
 }
 
 /// The Perl text through the wrapper in `probe` mode. The arguments are the mode, the three Linux roots, the approved Git, and the approved `sha256sum`.
@@ -1504,6 +1616,25 @@ pub fn wsl_files_command(
     request: &FilesRequest,
     base: &[(OsString, OsString)],
 ) -> Command {
+    if matches!(request.mode, "rebasePlan" | "rebasePlanRemove") {
+        return plan_command(installation, unit, request, base);
+    }
+    if request.mode == "template" {
+        return wrapped(
+            installation,
+            Mode::Probe,
+            unit,
+            None,
+            PERL,
+            &[
+                strings(&["-e", &texts().template, "--", &roots[0], &installation.git]),
+                request.fields.clone(),
+            ]
+            .concat(),
+            base,
+            Stdin::Closed,
+        );
+    }
     let mut tokens = vec![request.bound.bytes().to_string()];
     for entry in &request.entries {
         tokens.push(entry.root.to_string());
@@ -1527,6 +1658,46 @@ pub fn wsl_files_command(
         None,
         PERL,
         &arguments,
+        base,
+        Stdin::Bytes(input),
+    )
+}
+
+/// Feature 023 contract Δ6: the `rebasePlan` text through the wrapper in `probe` mode. The one argument is the mode.
+/// Stdin holds the plan ID. For a write, the file count follows, then the name, the size, and the raw bytes of each file.
+/// The first file is `editor.sh` of the shell.
+fn plan_command(
+    installation: &Installation,
+    unit: &str,
+    request: &FilesRequest,
+    base: &[(OsString, OsString)],
+) -> Command {
+    let mut input = Vec::new();
+    let mut token = |text: &str, raw: &[u8]| {
+        input.extend_from_slice(text.as_bytes());
+        input.push(0);
+        input.extend_from_slice(raw);
+    };
+    for field in &request.fields {
+        token(field, b"");
+    }
+    if request.mode == "rebasePlan" {
+        token(&(request.files.len() + 1).to_string(), b"");
+        token(rebase_plan::PROGRAM, b"");
+        let program = rebase_plan::program().as_bytes();
+        token(&program.len().to_string(), program);
+        for (name, bytes) in &request.files {
+            token(name, b"");
+            token(&bytes.len().to_string(), bytes);
+        }
+    }
+    wrapped(
+        installation,
+        Mode::Probe,
+        unit,
+        None,
+        PERL,
+        &strings(&["-e", &texts().rebase_plan, "--", request.mode]),
         base,
         Stdin::Bytes(input),
     )
@@ -1702,6 +1873,30 @@ fn files_result(records: &mut Records, request: &FilesRequest, at: usize) -> Opt
         ("tool", "toolFile") => Some(FileResult::ToolFile {
             regular: records.flag()?,
         }),
+        ("template", "template") => {
+            let length = records.number()?;
+            let path = std::str::from_utf8(records.raw(length)?).ok()?;
+            let file = match records.token()? {
+                "data" => {
+                    let length = records.number().filter(|&n| n <= TEMPLATE_BYTES)?;
+                    Ok(records.raw(length)?)
+                }
+                state @ ("missing" | "not-file" | "too-large" | "access-denied" | "io-error"
+                | "other-error") => Err(state),
+                _ => return None,
+            };
+            reply::wsl_template(path, file)
+        }
+        ("template", "absent") => Some(FileResult::Absent),
+        ("rebasePlan", "written") => {
+            let length: usize = records.number()?;
+            if !(1..=LINK_TARGET_BYTES).contains(&length) {
+                return None;
+            }
+            reply::wsl_written(std::str::from_utf8(records.raw(length)?).ok()?)
+        }
+        ("rebasePlanRemove", "removed") => Some(FileResult::Removed),
+        ("rebasePlanRemove", "absent") => Some(FileResult::Absent),
         (_, "error") => error_result(records, 0),
         _ => None,
     }
@@ -1820,15 +2015,22 @@ pub struct WslDeleteEntry {
 }
 
 /// The `wslFiles` text in mode `delete` through the wrapper. Stdin holds the entries then the folders.
+/// Feature 025 contract Δ6: `tree` is the component count and the inode of the reviewed folder. Another inode there deletes nothing.
 pub fn delete_command(
     installation: &Installation,
     unit: &str,
     roots: &[String; 3],
     entries: &[WslDeleteEntry],
     folders: &[(usize, Vec<String>)],
+    tree: Option<(usize, &str)>,
     base: &[(OsString, OsString)],
 ) -> Command {
-    let mut tokens: Vec<String> = vec![entries.len().to_string()];
+    let (depth, inode) = tree.unwrap_or((0, "-"));
+    let mut tokens: Vec<String> = vec![
+        entries.len().to_string(),
+        depth.to_string(),
+        inode.to_string(),
+    ];
     for entry in entries {
         tokens.push(entry.root.to_string());
         tokens.push(entry.path.len().to_string());
@@ -3042,7 +3244,15 @@ mod tests {
             },
         ];
         let folders = [(0usize, strings(&["a", "b"])), (0usize, strings(&["a"]))];
-        let command = delete_command(&installation(), &unit, &roots, &entries, &folders, &base());
+        let command = delete_command(
+            &installation(),
+            &unit,
+            &roots,
+            &entries,
+            &folders,
+            None,
+            &base(),
+        );
         assert_eq!(
             perl_tail(&command),
             strings(&[
@@ -3058,7 +3268,7 @@ mod tests {
         assert_eq!(
             stdin_bytes(&command),
             format!(
-                "3\x000\x001\x00build.log\x00file\x004\x001000000000\x00{}\x00\
+                "3\x000\x00-\x000\x001\x00build.log\x00file\x004\x001000000000\x00{}\x00\
                  0\x001\x00big.bin\x00file\x002000000\x007000000000\x00-\x00\
                  0\x002\x00src\x00ln\x00link\x00../out\x00\
                  2\x000\x002\x00a\x00b\x000\x001\x00a\x00",
@@ -3964,6 +4174,11 @@ mod tests {
             ("run length a[$(id)]", edit(2, "a[$(id)]")),
             ("run length 1 with runs of 2", edit(2, "1")),
             ("run length 3 with runs of 2", edit(2, "3")),
+            ("an incomplete run", {
+                let mut arguments = probe_arguments();
+                arguments.push("--no-lazy-fetch".to_string());
+                arguments
+            }),
             ("one item too many", {
                 let mut arguments = probe_arguments();
                 arguments.push("--grep=c".to_string());
@@ -3976,6 +4191,34 @@ mod tests {
             (
                 "a second run without --no-lazy-fetch first",
                 edit(5, "--grep=b"),
+            ),
+            (
+                "clone",
+                strings(&[
+                    PROBE_DIR,
+                    PROBE_TIP,
+                    "4",
+                    "--no-lazy-fetch",
+                    "clone",
+                    "/a",
+                    "/b",
+                ]),
+            ),
+            (
+                "worktree add in the second run",
+                strings(&[
+                    PROBE_DIR,
+                    PROBE_TIP,
+                    "4",
+                    "--no-lazy-fetch",
+                    "rev-list",
+                    "--stdin",
+                    "--all",
+                    "--no-lazy-fetch",
+                    "worktree",
+                    "add",
+                    "/b",
+                ]),
             ),
         ];
         for (name, arguments) in cases {
@@ -4003,6 +4246,87 @@ mod tests {
             .is_ok(),
             "run length 1"
         );
+        // Feature 019 contract Δ2: one or more runs of one length.
+        for runs in [1, 3] {
+            let mut arguments = strings(&[PROBE_DIR, PROBE_TIP, "2"]);
+            for _ in 0..runs {
+                arguments.extend(strings(&["--no-lazy-fetch", "--stdin"]));
+            }
+            let command = matching_probe_command(
+                &installation(),
+                "arbareto-op-1.scope",
+                &arguments,
+                &base(),
+                Stdin::Closed,
+            );
+            assert!(command.is_ok(), "{runs} runs of 2");
+        }
+    }
+
+    /// Feature 026 contract Δ3 "Grep probe": the fixed script through the wrapper in mode `search`, and each broken argument is refused.
+    #[test]
+    fn the_grep_probe_runs_the_contract_script_in_search_mode_and_refuses_each_broken_argument() {
+        let git_dir = format!("--git-dir={PROBE_DIR}");
+        let arguments = strings(&[PROBE_DIR, "--no-lazy-fetch", &git_dir, "grep", "-e", "є"]);
+        let run = |arguments: &[String]| {
+            grep_probe_command(
+                &installation(),
+                "arbareto-op-1.scope",
+                arguments,
+                &base(),
+                Stdin::Closed,
+            )
+        };
+        let command = run(&arguments).expect("probe");
+        let probe = json_text("grepProbe");
+        let at = command.arguments.len() - arguments.len();
+        assert_eq!(command.arguments[at..], arguments);
+        assert_eq!(
+            command.arguments[at - 5..at],
+            strings(&["/bin/sh", "-c", &probe, "sh", "/usr/local/bin/git"])
+        );
+        assert_eq!(command.arguments[10], "search");
+        for line in [
+            "mkdir -- \"$dir\" || exit 125",
+            "trap 'rm -rf -- \"$dir\"' EXIT",
+        ] {
+            assert!(probe.lines().any(|l| l == line), "{line}");
+        }
+        let edit = |at: usize, value: &str| {
+            let mut arguments = arguments.clone();
+            arguments[at] = value.to_string();
+            arguments
+        };
+        let cases = [
+            ("no arguments", Vec::new()),
+            ("no Git arguments", arguments[..1].to_vec()),
+            ("no --git-dir", arguments[..2].to_vec()),
+            ("another folder", edit(0, "/tmp/other")),
+            (
+                "a folder below the probe folder",
+                edit(0, &format!("{PROBE_DIR}/x")),
+            ),
+            ("no --no-lazy-fetch first", edit(1, "--no-optional-locks")),
+            ("another --git-dir", edit(2, "--git-dir=/home/u/r/.git")),
+            (
+                "clone",
+                strings(&[PROBE_DIR, "--no-lazy-fetch", &git_dir, "clone", "/a", "/b"]),
+            ),
+            (
+                "worktree add",
+                strings(&[
+                    PROBE_DIR,
+                    "--no-lazy-fetch",
+                    &git_dir,
+                    "worktree",
+                    "add",
+                    "/b",
+                ]),
+            ),
+        ];
+        for (name, arguments) in cases {
+            assert_eq!(run(&arguments).err(), Some(INVALID), "{name}");
+        }
     }
 
     /// The folder, phase `a`, the bound `TRUST_INPUT_BYTES`, and two targets.
@@ -4228,6 +4552,98 @@ mod tests {
         }
     }
 
+    /// Feature 023 plan.md D11: the wrapper takes the plan ID and derives the folder in the distro, because the shell does not know `$HOME`.
+    #[test]
+    fn a_rebase_command_passes_a_checked_plan_id_before_git_and_no_other_command_uses_the_mode() {
+        let arguments = strings(&["--no-lazy-fetch", "rebase", "--continue"]);
+        let rebase = |plan: &str, directory: &str, arguments: &[String]| {
+            rebase_command(
+                &installation(),
+                "arbareto-op-3.scope",
+                plan,
+                directory,
+                arguments,
+                &base(),
+                Stdin::Closed,
+            )
+        };
+        let command = rebase(OPERATION, "/r", &arguments).expect("command");
+        assert_eq!(command.arguments[10], "rebase");
+        assert_eq!(command.arguments[11], "", "no index");
+        assert_eq!(
+            command.arguments[16..],
+            strings(&[
+                OPERATION,
+                "/usr/local/bin/git",
+                "--no-lazy-fetch",
+                "-C",
+                "/r",
+                "rebase",
+                "--continue"
+            ])
+        );
+        let upper = OPERATION.to_uppercase();
+        let (nul, newline) = (format!("{OPERATION}\0"), format!("{OPERATION}\n"));
+        let (up, slash) = (format!("../{OPERATION}"), format!("{OPERATION}/.."));
+        let absolute = format!("/home/u/.local/state/arbareto/rebase-plans/{OPERATION}");
+        for plan in [
+            "", "..", "-x", &upper, &nul, &newline, &up, &slash, &absolute,
+        ] {
+            assert_eq!(
+                rebase(plan, "/r", &arguments).err(),
+                Some(INVALID),
+                "{plan:?}"
+            );
+        }
+        assert_eq!(rebase(OPERATION, "-x", &arguments).err(), Some(INVALID));
+        assert_eq!(
+            rebase(OPERATION, "/r", &arguments[1..]).err(),
+            Some(INVALID)
+        );
+        let plain = git_command(
+            &installation(),
+            Mode::Rebase,
+            "arbareto-op-3.scope",
+            None,
+            "/r",
+            &arguments,
+            &base(),
+            Stdin::Closed,
+        );
+        assert_eq!(plain.err(), Some(INVALID), "a rebase without a plan");
+    }
+
+    /// Contract §6 "Repository binding": the binding comes before the unit name, and it holds the identity text of the wrapper compare.
+    #[test]
+    fn a_bound_command_names_its_directory_and_the_registered_git_directory() {
+        let arguments = strings(&["--no-lazy-fetch", "status"]);
+        let command = git_command(
+            &installation(),
+            Mode::Read,
+            "arbareto-op-1.scope",
+            None,
+            "/r",
+            &arguments,
+            &base(),
+            Stdin::Closed,
+        )
+        .expect("command");
+        let identity = WslIdentity {
+            guid: GUID.to_string(),
+            file_system_id: "fedc9aa3bd65bc57".to_string(),
+            inode: "42".to_string(),
+        };
+        let plain = command.arguments.clone();
+        let bound = command.bind("/r", &identity).arguments;
+        assert_eq!(bound[..9], plain[..9]);
+        assert_eq!(
+            bound[9..13],
+            ["bind", "/usr/bin/stat", "/r", "42 ef53:fedc9aa3bd65bc57"]
+        );
+        assert_eq!(bound[13..], plain[9..]);
+        assert_eq!(bound[13], "arbareto-op-1.scope");
+    }
+
     #[test]
     fn the_wrapper_sets_no_prompt_and_runs_setsid_wait_inside_the_scope_in_every_mode() {
         let wrapper = json_text("wrapper");
@@ -4242,8 +4658,11 @@ mod tests {
             .position(|l| *l == "export GIT_TERMINAL_PROMPT=0")
             .expect("GIT_TERMINAL_PROMPT=0");
         assert!(prompt < case, "outside the mode branches");
+        // The optional binding comes first, and then the seven fixed arguments.
+        assert_eq!(lines[0], "if [ \"$1\" = bind ]; then");
+        let bound = lines.iter().position(|l| *l == "fi").expect("fi");
         assert_eq!(
-            lines[..2],
+            lines[bound + 1..bound + 3],
             [
                 "unit=$1 mode=$2 index=$3 run=$4 ctl=$5 setsid=$6 noexp=$7",
                 "shift 7"
@@ -4530,6 +4949,9 @@ mod tests {
                 let _ = out.flush();
                 std::thread::sleep(Duration::from_millis(300));
             }
+            if mode == Some("late") && lines == 1 {
+                std::thread::sleep(Duration::from_secs(2));
+            }
             let answer = match mode {
                 Some("constant") => format!("{lines} 500"),
                 Some("unknown") => format!("{lines} -"),
@@ -4582,6 +5004,7 @@ mod tests {
 
     /// A WSL Job takes its activity sum only from the anchor. A Job child changes the Job `IO_COUNTERS` every 100 ms.
     /// With a constant anchor sum, the tracker still stalls. With a changing or an unknown anchor sum, it never stalls.
+    /// A first answer after more than the stall time is only the base, so it is no stall.
     /// The anchor gets one line each second while the process is tracked.
     #[test]
     fn a_wsl_job_takes_its_activity_only_from_one_anchor_line_each_second() {
@@ -4590,7 +5013,12 @@ mod tests {
 
         let fixture = Fixture::new();
         let directory = std::env::temp_dir();
-        for (mode, stalls) in [("constant", true), ("count", false), ("unknown", false)] {
+        for (mode, stalls) in [
+            ("constant", true),
+            ("count", false),
+            ("unknown", false),
+            ("late", false),
+        ] {
             let supervisor = Supervisor::start().expect("supervisor");
             supervisor.open(OPERATION).expect("open");
             let lines_file = fixture.path(&format!("lines-{mode}"));
@@ -5570,13 +5998,14 @@ mod tests {
             "/home/u/r/.git".to_string(),
             "/home/u/r/.git".to_string(),
         ];
-        for (digest, detail, stream, flag) in [
-            (false, false, false, "0"),
-            (true, false, false, "1"),
-            (false, true, false, "2"),
-            (true, true, false, "3"),
-            (true, false, true, "5"),
-            (true, true, true, "7"),
+        for (digest, detail, stream, large, flag) in [
+            (false, false, false, false, "0"),
+            (true, false, false, false, "1"),
+            (false, true, false, false, "2"),
+            (true, true, false, false, "3"),
+            (true, false, true, false, "5"),
+            (true, true, true, false, "7"),
+            (true, false, false, true, "9"),
         ] {
             let command = file_facts_command(
                 &inst,
@@ -5585,7 +6014,8 @@ mod tests {
                 FactRead {
                     detail,
                     stream,
-                    content: false,
+                    content: large,
+                    large,
                 },
                 &roots,
                 &entries(&[(0, &["a"])]),
@@ -5614,16 +6044,19 @@ mod tests {
             detail: true,
             stream: false,
             content: false,
+            large: false,
         };
         let stream = FactRead {
             detail: false,
             stream: true,
             content: false,
+            large: false,
         };
         let both = FactRead {
             detail: true,
             stream: true,
             content: false,
+            large: false,
         };
         let hex = "ab".repeat(32);
         let file = json!({ "kind": "file", "size": 6, "lastWrite": "1000000000", "executable": false, "ownerExecute": false });
@@ -5796,6 +6229,7 @@ mod tests {
         let one = entries(&[(0, &["a"])]);
         let content = FactRead {
             content: true,
+            large: false,
             ..FactRead::default()
         };
         let lines = FactRead {
@@ -5830,6 +6264,20 @@ mod tests {
                 json!({ "kind": "file", "size": 1048577, "lastWrite": "1000000000", "executable": false, "ownerExecute": false, "bound": "file-bytes" })
             ]
         );
+        // Feature 026 contract Δ2: only `large` takes more than 1 MiB, up to 4 MiB.
+        let large = FactRead {
+            large: true,
+            ..content
+        };
+        for (length, read, taken) in [
+            (4_194_304, large, true),
+            (4_194_305, large, false),
+            (1_048_577, content, false),
+        ] {
+            let data = vec![b'x'; length];
+            let facts = read_reply(facts_output(&data_record(&data, read)), &one, true, read);
+            assert_eq!(content_of(&facts[0]).0.is_some(), taken, "{length} bytes");
+        }
         let plain = read_reply(
             facts_output(&data_record(b"plain\n", FactRead::default())),
             &one,
@@ -6402,7 +6850,7 @@ mod tests {
     }
 
     /// One real WSL mutation in a supervised Job: the anchor, one wrapped `/bin/sh -c <script>`, and the anchor count.
-    /// Returns the image names in the Job while the anchor runs.
+    /// Returns the image names in the Job after the mutation exit. The `wslhost.exe` of the anchor can join later.
     fn real_mutation(
         supervisor: &Arc<Supervisor>,
         reference: &Reference,
@@ -6445,12 +6893,17 @@ mod tests {
             "mutation exit: deadline {deadline} stdout {:?}",
             String::from_utf8_lossy(&out.stdout)
         );
-        let images = supervisor
+        let images = job_images(supervisor, operation);
+        (images, supervisor.active_descendants(operation, None))
+    }
+
+    /// The image names in the Job of an operation now.
+    fn job_images(supervisor: &Supervisor, operation: &str) -> Vec<String> {
+        supervisor
             .process_ids(operation)
             .into_iter()
             .filter_map(crate::spawn::tests::image_name)
-            .collect();
-        (images, supervisor.active_descendants(operation, None))
+            .collect()
     }
 
     /// T387, contract §11 "Process ownership": `wslhost.exe` joins the Job of each `wsl.exe`.
@@ -6468,12 +6921,17 @@ mod tests {
             .map(|n| format!("0f0f0f0f-0000-4000-8002-{:08x}{n:04x}", std::process::id()))
             .collect();
         for operation in &operations {
-            let (images, count) =
+            let (mut images, count) =
                 real_mutation(&supervisor, &reference, &inst, operation, "exec /bin/true");
-            assert!(
+            // `wsl.exe` starts `wslhost.exe` after the Linux process. The one of the anchor stays until the anchor ends.
+            let joined = eventually(WAIT, || {
+                images = job_images(&supervisor, operation);
                 images
                     .iter()
-                    .any(|image| image.eq_ignore_ascii_case("wslhost.exe")),
+                    .any(|image| image.eq_ignore_ascii_case("wslhost.exe"))
+            });
+            assert!(
+                joined,
                 "wslhost.exe in the Job while the anchor runs: {images:?}"
             );
             assert_eq!(count, Some(0), "no Linux descendant");
@@ -7386,6 +7844,7 @@ mod tests {
         let roots = [root.clone(), format!("{root}/.git"), format!("{root}/.git")];
         let read = FactRead {
             content: true,
+            large: false,
             ..FactRead::default()
         };
         let mut found = Vec::new();

@@ -7,13 +7,13 @@ import { validateRequest, type ChangeEntry, type Response, type ServiceRequest }
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
 import { revisionTextRefusal } from "../contracts/filter-text";
-import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, FILTER_TEXT_BYTES, GIT_PROCESS_DEADLINE_MS, HISTORY_REVISION_TEXT_BYTES, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
+import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, FILTER_TEXT_BYTES, GIT_PROCESS_DEADLINE_MS, HISTORY_REVISION_TEXT_BYTES, HISTORY_VIEW_COMMITS, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
 import { isIdentifier } from "../contracts/operations";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
 import { isWindows, NATIVE } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
-import { RunnerRefusal, type FileToolsRunner, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
+import { RunnerRefusal, type FileToolsRunner, type GitRunner, type OpenFolderReply, type OpenTerminalReply, type SyncRunner, type WslRunner } from "./git-runner";
 import { createApprovals } from "./approvals";
 import { commandSource, createCommandLog, recordCalls, type CommandLog } from "./command-log";
 import { createBlameReader, type BlameOptions } from "./blame";
@@ -32,6 +32,7 @@ import { createDictionaries, type DictionaryFetch, type DictionaryTimer } from "
 import { checkUpdate } from "./update-check";
 import catalogFile from "../contracts/dictionaries.json";
 import { Catalog } from "../contracts/dictionaries";
+import { openFolderOf, openTerminalRequest } from "./open-tools";
 import { createCommitReviewer } from "./commit-review";
 import { createComparisonReader, rawRecord } from "./comparison";
 import { getEnvironment } from "./environment";
@@ -46,6 +47,7 @@ import { createHistoryViews } from "./history-view";
 import { createHunkPublisher, hunkApprovals, type HunkPublisherOptions } from "./hunk-publish";
 import { createSessionLog, type DiagnosticCause } from "./log";
 import { createOperationRegistry } from "./operations";
+import { noteProxyEnvironment, releaseProxies } from "./proxy-output";
 import { createReadScheduler, type ReadEnd, type RereadTarget } from "./read-scheduler";
 import { createRefsReader, type RefsOutcome } from "./refs";
 import { createRecovery } from "./recovery";
@@ -82,6 +84,7 @@ import "./file-move";
 import "./switch";
 import "./branch-ops";
 import { listRemotes as readRemotes } from "./remotes";
+import { reviewPullRequest as reviewTarget } from "./pull-request";
 import { releasePlans } from "./remotes-prune";
 import "./merge-rebase";
 import "./commit-actions";
@@ -96,6 +99,9 @@ import { openWorktreeTarget, readWorktreeList } from "./worktrees";
 import { approveWslGit, probeWslGit, routeRegistration, type WslGit } from "./wsl";
 
 export type { Handshake } from "../contracts/channel";
+
+/** The frames that wait for the startup revalidation. It stays out of `limits.ts`, because each name there is an OUTPUT_LIMIT reason (envelope.ts `LIMIT_NAMES`). */
+export const STARTUP_FRAMES = 8;
 
 type Fields = Record<string, unknown>;
 
@@ -199,6 +205,8 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
 }
 
 export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, historyHeaderRuns, historyDateRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog(), rebasePlansFolder, rebaseCheckpoint, background }: SessionOptions) {
+  // A Windows Git gets the environment of this service. A WSL Git reads the distro environment, which the service does not know (027 contract gap G3).
+  noteProxyEnvironment(environment);
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -216,7 +224,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   );
   // Null until the startup revalidation or a `chooseGit` gives a result.
   let git: GitProbeResult | null = null;
-  // Contract §6 "Startup contexts": public requests wait for the revalidation of `savedGit`. Contract §5 "Pending reads" caps the queue.
+  // Contract §6 "Startup contexts": public requests wait for the revalidation of `savedGit`. `STARTUP_FRAMES` caps the queue, because it holds whole frames.
   let startup: (() => void)[] | null = null;
 
   // Contract §2: the envelope fields that the response of a validated request repeats, by `requestId`.
@@ -300,6 +308,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readRawIndex,
     unknown: (w) => recovery.unknown(w),
     reconciling: (w) => exclusion.running(w.commonIdentity).some((operationId) => registry.get(operationId)?.state === "reconciling"),
+    ...(rebasePlansFolder === undefined ? {} : { rebasePlans: rebasePlansFolder }),
   });
   const refs = createRefsReader({ runner, trust, listingTuple: reader.listingTuple });
   const tracking = createTrackingReader({ runner, trust, listingTuple: reader.listingTuple });
@@ -393,6 +402,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       comparisons.release(workspace.repositoryId);
       reviews.release(workspace.repositoryId);
       submoduleReviews.release(workspace.repositoryId);
+      submoduleReads.release(workspace.repositoryId);
       syncs.release(workspace.repositoryId);
       approvals.release(workspace.repositoryId);
       workbench.release(workspace.repositoryId);
@@ -401,6 +411,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       releasePlans(workspace.repositoryId);
       for (const owners of [committer.owners, syncs.owners, updater.owners, publisher.owners]) for (const [operationId, id] of owners) if (id === workspace.repositoryId) owners.delete(operationId);
       trust.release(workspace, replaced);
+      releaseProxies(workspace.repositoryId);
       recovery.release(workspace);
     },
   });
@@ -618,15 +629,17 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readTreeFile"
         | "resolveRevision"
         | "searchFiles"
-        | "readWorkingFile";
+        | "readWorkingFile"
+        | "reviewPullRequest";
       repositoryId: string;
+      background?: true;
     },
     run: (target: { operationId: string; signal: AbortSignal }) => Promise<ReadResult>,
     reread: (target: RereadTarget) => Promise<ReadResult | null>,
     failed: ReadResult,
     selection?: string,
   ) => {
-    if (!scheduler.accepts(request.repositoryId)) return reject(request.requestId, "BUSY");
+    if (!scheduler.accepts(request.repositoryId, request.background)) return reject(request.requestId, "BUSY");
     const { operationId, signal } = registry.start(request.operation, request.requestId);
     registry.apply(operationId, { type: "valid-read" });
     scheduler.schedule<ReadResult, ReadResult | null>({
@@ -634,6 +647,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       repositoryId: request.repositoryId,
       signal,
       ...(selection === undefined ? {} : { selection }),
+      background: request.background ?? false,
       // Feature 005 contract Δ3 `readBlame`: each step has its own deadline, and the blame step takes HISTORY_PROCESS_DEADLINE_MS.
       // Contract Δ3 `previewIgnore`: 30 s per process, and no deadline for the whole preview.
       ...(request.operation === "reviewSubmodules" || request.operation === "readBlame" || request.operation === "previewIgnore" || request.operation === "readSubmoduleWork" ? { deadline: false as const } : {}),
@@ -863,6 +877,18 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       "listRemotes",
     );
   };
+  // Feature 018 contract Δ1 `reviewPullRequest`. Without a selection key, a menu read never cancels the read of an `openPullRequest`.
+  const reviewPullRequest: Handler<"reviewPullRequest"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    scheduleRead(
+      request,
+      async (t) => factResult(await reviewTarget({ runner, trust, reader, ...t, workspace, installation }, request.payload.branch), (v) => v),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
+    );
+  };
   // Feature 023 contract Δ3 `readRebaseRange`: one read slot, and the generation decides at acceptance as for `readStashes`.
   const readRebaseRange: Handler<"readRebaseRange"> = (request) => {
     const workspace = workspaceOf(request.repositoryId);
@@ -983,6 +1009,34 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     ask(path, parent);
   };
 
+  // Feature 018 contract Δ1, spec FR-010 and FR-016: no trust check, no Git process, and no command log record.
+  const openTool = (request: { requestId: string; operation: "openTerminal" | "openRepositoryFolder" }, folder: string, ask: () => Promise<OpenTerminalReply | OpenFolderReply>) => {
+    const { operationId } = registry.start(request.operation, request.requestId);
+    registry.apply(operationId, { type: "valid-read" });
+    const finish = (code: ErrorCode | null, result?: unknown) => {
+      if (registry.get(operationId)?.state === "cancel-requested") return registry.apply(operationId, { type: "processes-stopped" });
+      registry.apply(operationId, code === null ? { type: "read-complete", result: "succeeded" } : { type: "read-complete", result: "failed", code }, result);
+    };
+    ask().then(
+      (reply) => {
+        if (reply.result === "started") return void finish(null);
+        if (reply.result === "folderMissing") return void finish("FOLDER_MISSING", { path: folder });
+        if (reply.result === "folderRefused") return void finish("FOLDER_REFUSED", "program" in reply ? { path: folder, program: reply.program } : { path: folder });
+        const { result, ...facts } = reply;
+        finish(result === "programMissing" ? "PROGRAM_MISSING" : "START_FAILED", facts);
+      },
+      // The start can have run without its reply, so the outcome is unknown.
+      (error: unknown) => finish(error instanceof RunnerRefusal ? error.code : "STATE_UNKNOWN"),
+    );
+  };
+  const openTerminal: Handler<"openTerminal"> = (request) => {
+    const w = workspaceOf(request.repositoryId);
+    if (installationOf(w) === null) return reject(request.requestId, gitCode());
+    const target = openTerminalRequest(w);
+    if (target === null) return reject(request.requestId, "UNKNOWN_TARGET");
+    openTool(request, target.folder, () => runner.openTerminal(target));
+  };
+
   // Feature 013 contract Δ1: an unknown repository gives UNKNOWN_TARGET before any operation, as `revealPath` does.
   const fileTool = (request: { requestId: string; payload: { repositoryId: string } }, run: (w: Workspace, installation: ReadInstallation) => void) => {
     if (!registrations.has(request.payload.repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
@@ -1090,7 +1144,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     const seams = background!;
     const emit = (r: Omit<BackgroundResult, "repositoryId" | "at">) => seams.emit({ repositoryId, at: new Date().toISOString(), ...r });
     if (!registrations.has(repositoryId)) return "done";
-    const pause = pauseOf(await seams.networkFacts().catch((): NetworkFacts => ({ failed: true })));
+    const pause = pauseOf(await commandLog.timeNetworkFacts(() => seams.networkFacts()).catch((): NetworkFacts => ({ failed: true })));
     if (pause === "hidden") return "hidden";
     if (pause !== null) {
       emit({ outcome: "paused", reason: pause });
@@ -1176,8 +1230,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
           }),
         () => emit({ outcome: "running", remote }),
       );
-      // FR-007: a slot of this service waits for `slotFreed`. A cross-instance BUSY has a remedy and no free signal (contract gap G1), so the next interval counts.
-      if (response.code === "BUSY") return { end: (response.result as { remedy?: unknown } | undefined)?.remedy === undefined ? "silent" : "done", ends };
+      // FR-007: a slot of this service waits for `slotFreed`. A cross-instance BUSY has no free signal (contract gap G1), so the next interval counts.
+      if (response.code === "BUSY") return { end: (response.result as { reason?: unknown } | undefined)?.reason === "cross-instance" ? "done" : "silent", ends };
       const end = fetchResult(response, remote, changed);
       if (end.outcome === "stopped") {
         emit(end);
@@ -1887,6 +1941,11 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       commandLog.clear();
       registry.apply(operationId, { type: "read-complete", result: "succeeded" }, { cleared: true });
     },
+    openTerminal,
+    openRepositoryFolder: (request) => {
+      const folder = openFolderOf(workspaceOf(request.repositoryId));
+      openTool(request, folder, () => runner.openFolder({ folder }));
+    },
     readCommitIdentity,
     readEarlierMessages,
     readCommitTemplate,
@@ -1900,6 +1959,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     searchFiles,
     readWorkingFile,
     readCompareChanges,
+    // Feature 018 contract Δ1.
+    reviewPullRequest,
   };
 
   function receiveHandshake(frame: Fields) {
@@ -1975,8 +2036,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         const size = incoming.body.length;
         if (!startup) return receivePublic(frame, size);
         // A held oversize frame keeps only its answer, not its decoded body.
-        if (size > PUBLIC_FRAME_BODY_BYTES) return void (startup.length < PENDING_READS_GLOBAL ? startup.push(() => reject(null, "FRAME_LIMIT")) : reject(null, "FRAME_LIMIT"));
-        if (startup.length < PENDING_READS_GLOBAL) return void startup.push(() => receivePublic(frame, size));
+        if (size > PUBLIC_FRAME_BODY_BYTES) return void (startup.length < STARTUP_FRAMES ? startup.push(() => reject(null, "FRAME_LIMIT")) : reject(null, "FRAME_LIMIT"));
+        if (startup.length < STARTUP_FRAMES) return void startup.push(() => receivePublic(frame, size));
         const requestId = requestIdOf(frame.request);
         return reject(requestId, claim(requestId) ? "SERVICE_UNAVAILABLE" : "INVALID_REQUEST");
       }

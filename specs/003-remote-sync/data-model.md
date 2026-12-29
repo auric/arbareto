@@ -39,7 +39,10 @@ Label rule (renderer):
 | `binding.mode` | For `pull` and `integrate`: the payload mode or null. |
 | `binding.modeConfig` | For `pull` and `integrate`: the last value of each of `pull.ff`, `pull.rebase`, `branch.<branch>.rebase`, and `merge.ff`. A key without an entry is absent, and a key without `=` has null. A changed value gives `STALE_REVIEW` (contract Δ3). |
 | `binding.skippedCommit` | For `skip`: the `REBASE_HEAD` object ID. |
+| `binding.ignoredReplaced`, `binding.ignoredDigest` | For `integrate`: the count and the digest of the ignored files that the merge replaces. Both are absent for none. |
+| `binding.laterUnchecked` | For `integrate`: `true` when Git can replace files that the count does not hold. Else absent. |
 | `binding.todo` | For `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file. A todo with an `exec` line, unreadable, or above `SYNC_REBASE_TODO_BYTES` gives `rebase-exec`, and no token goes out (contract Δ3 read 9). The unreadable and oversized cases have their own remedy text (plan.md D7). |
+| `binding.stop` | For `continue` and `skip` while rebasing: the 023 plan.md D8 stop kind, or null for an unreadable `amend` or `done` (added 2026-12-24). |
 
 `sync` re-reads each bound value. A difference gives `STALE_REVIEW`. A trust difference gives `TRUST_CHANGED` or `TRUST_REQUIRED`.
 
@@ -104,9 +107,14 @@ An invalid value gives refusal `invalid-config`. The `sync` result names the sou
 | `none` | No integration started. |
 | `up-to-date` | Behind was 0. |
 | `mode-required` | The renderer must ask. |
+| `review-required` | Only `pull`. The fetch ended. The merge would replace ignored files or refuse, or Arbareto could not check all files. The renderer sends `reviewSync {action: "integrate"}` with the mode of the pull. |
 | `done` | Git exited 0, and the §8 checks hold. |
 | `stopped` | A merge or rebase is in progress. `operation` and `unmerged` count follow. |
 | `refused` | Git exited non-zero, and the state is normal. `outputTail` follows. |
+
+Amended (2026-12-22, 017 T035 to T038): a stopped cherry-pick or revert also gives `stopped` for `abort`, `continue`, and `skip`. `outputTail` follows for a stopped `abort`, and for a stop with 0 unmerged paths.
+
+Amended (2026-12-22, 017 T035 to T038): an Abort that exits 0 and does not return HEAD gives `refused` with `outputTail`, and the outcome is `failed-with-effects` (017 contract Δ4).
 
 A killed integrate process has no exit status. When the reconciliation then finds no merge or rebase marker, no value applies, so `integration` is absent, and the outcome comes from the observed changes (§8).
 
@@ -116,7 +124,7 @@ A killed integrate process has no exit status. When the reconciliation then find
 |---|---|---|---|---|---|
 | fetch, fetch-all | Every process exit 0, and the listing diff equals the lines. | Exit 0, and the diff has more changes. | A process failed, and no ref changed. | A process failed or a limit fired, and a ref changed. | Cancel, and no ref changed. |
 | push | Status `pushed`, `forced`, `created`, or `up-to-date`, also with `upstreamNotSet`. | Success, and another local change is observed. | `PUSH_REJECTED` with its reason, or no line and no change. | A limit or Cancel, and a local ref or config changed. | Cancel, and no local change. The remote can hold the push. |
-| pull, integrate | Integration `up-to-date` or `done`, or `mode-required`. | `done`, and an observed value differs from the expected one. | No effect. | The fetch changed refs, and the integration is `stopped`, `refused`, or not started. | Cancel, and no change. |
+| pull, integrate | Integration `up-to-date` or `done`, or `mode-required` or `review-required`. | `done`, and an observed value differs from the expected one. | No effect. | The fetch changed refs, and the integration is `stopped`, `refused`, or not started. | Cancel, and no change. |
 | abort, continue, skip | State `normal` after abort; Git exit 0 and state `normal` after continue or skip. | Another observed change. | Git refused, and nothing changed. | `stopped` again, or a partial change. | Cancel, and no change. |
 | clone | Exit 0 and registration. | Not used. | A refusal before the start, a failure, or a limit. After the start, the result holds `{exists, empty}`, or the code only without a fact (contract Δ3 `clone` step 6). | Not used. Clone is no mutation. | Cancel. The result holds `{exists, empty}`, or the code only without a fact. |
 

@@ -3,14 +3,15 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import { CompareChanges } from "../../src/contracts/envelope";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { describedBy } from "./commit-fake";
-import { A, B, C, groups, keyMenu, menu, menuWorld, option, rightClick, selectRow, short, stashRowWorld } from "./commit-menu-fake";
+import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, rightClick, selectRow, short, stashRowWorld } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, expectChromiumFocus, hoverTooltip, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, expectChromiumFocus, history, hoverTooltip, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
 
 // tasks.md T027 (feature 016, WP5). Stories US4 and US5. Spec FR-030 to FR-038, FR-036a. Plan D6, D9. Contract Δ3, Δ5.
 // Each `readCompareChanges` answer passes the `CompareChanges` schema before the test sends it.
@@ -180,6 +181,20 @@ describe("the Compare group of the commit menu (FR-030)", () => {
     expect(option(C).querySelector('[data-slot="compare-mark"]')).not.toBeNull();
   });
 
+  test("the Working directory and Commit index rows offer no Compare item", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    for (const item of ["0", "1"]) {
+      const row = historyList().querySelector<HTMLElement>(`[role="option"][data-item="${item}"]`)!;
+      expect([A, B, C]).not.toContain(row.dataset.rowId!);
+      await rightClick(row);
+      expect(menu()).toBeNull();
+      await click(row);
+      await act(async () => historyList().focus());
+      await press(historyList(), "F10", { shiftKey: true });
+      expect(menu()).toBeNull();
+    }
+  });
+
   test("a stash row shows no Compare group (control mutation of T029)", async () => {
     const W0 = "e0e0e0e0e0e0".padEnd(40, "5");
     const world = stashRowWorld(W0, menuWorld());
@@ -229,6 +244,8 @@ describe("the comparison of two commits (FR-033, FR-034)", () => {
     const file = double.pending("readCommitFile")!;
     expect(file.args[1]).toEqual({ changesId: result.changesId, fileId: 1 });
     await answer(file, succeeded(fileResult(result.changesId, 1)));
+    // The diff view loads lazily.
+    for (const end = performance.now() + READ_DEADLINE_MS; pane()!.querySelector('[data-slot="patch-double"]') === null && performance.now() < end; ) await settle();
     expect(treeRows()).toEqual(["src, 2", "a.txt, modified", "b.txt, modified"]);
     const list = pane()!.querySelector<HTMLElement>('[data-slot="changed-files"]')!;
     expect(text(document.getElementById(list.getAttribute("aria-labelledby")!)!)).toBe(CHANGED_FILES(2));
@@ -282,6 +299,27 @@ describe("the comparison of two commits (FR-033, FR-034)", () => {
     for (const init of [{}, { altKey: true }, { altKey: true, shiftKey: true }]) await press(body, "F3", init);
     expect(double.calls.slice(before).map((c) => c.operation)).toEqual([]);
     expect(pane()).not.toBeNull();
+  });
+
+  test("an active path filter of the History list filters no file of the comparison", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    await click(option(C));
+    const read = double.pending("readCommitChanges")!;
+    const { viewId, oid: commit } = payloadOf(read);
+    const files = [{ fileId: 0, status: "modified", pathBytes: b64("src/a.txt"), kind: "file" }];
+    await answer(read, succeeded({ changesId: fixtureId(0x1800), viewId, oid: commit, parents: [A], base: { kind: "parent", index: 0, oid: A }, files, completeness: { state: "complete" } }));
+    const row = document.querySelector<HTMLElement>('[data-slot="changed-files"] [role="treeitem"][aria-label^="a.txt"]')!;
+    await act(async () => row.focus());
+    await press(row, "f");
+    expect(payloadOf(double.calls.findLast((c) => c.operation === "searchHistory")!).paths).toEqual(["src/a.txt"]);
+    expect(document.querySelector('[data-slot="path-chip"]')).not.toBeNull();
+    await commitItem(B, MARK);
+    await commitItem(C, CMP_MARKED(B));
+    const call = double.pending("readCompareChanges")!;
+    expect(payloadOf(call)).toEqual({ viewId: expect.any(String), left: { kind: "commit", oid: B }, right: { kind: "commit", oid: C } });
+    await showListing(double, call, compared(SB, SC, ["src/a.txt", "src/b.txt"]));
+    expect(document.querySelector('[data-slot="path-chip"]')).not.toBeNull();
+    expect(treeRows().filter((r) => r!.includes(".txt"))).toEqual(["a.txt, modified", "b.txt, modified"]);
   });
 
   test("the pane has no File tree tab, and H, F, and T do nothing (FR-036a)", async () => {
@@ -480,6 +518,151 @@ describe("the working-tree comparison (FR-035, contract Δ5)", () => {
     expect(compareCalls(double).length).toBeGreaterThan(before);
     expect(double.count("openHistory")).toBe(views);
   });
+
+  // T041: a status re-read keeps the listing and the selected path.
+  const selectedRow = () => tree()?.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute("aria-label") ?? null;
+  async function statusChange() {
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await settle();
+    await settle();
+  }
+  const rowNamed = (label: string) => [...tree()!.querySelectorAll('[role="treeitem"]')].find((r) => r.getAttribute("aria-label") === label)!;
+  /** Selects the fifth file, then sends `changes` status changes. Returns the list node from before the first change. */
+  async function fifthSelected(changes = 1) {
+    const opened = await openWorkingTree();
+    await showListing(opened.double, opened.call, compared(SB, { workingTree: true }, ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]));
+    await click(rowNamed("e.txt, modified"));
+    const file = opened.double.pending("readCommitFile");
+    if (file !== undefined) await answer(file, succeeded(fileResult(payloadOf(file).changesId as string, 4)));
+    expect(selectedRow()).toBe("e.txt, modified");
+    const list = tree();
+    expect(list).not.toBeNull();
+    for (let i = 0; i < changes; i++) {
+      const before = compareCalls(opened.double).length;
+      await statusChange();
+      expect(compareCalls(opened.double).length).toBeGreaterThan(before);
+    }
+    return { double: opened.double, list };
+  }
+  const SHIFTED = ["0.txt", "a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+
+  test("a status change keeps the list and the selected file while it reads, then selects the same path bytes in the new listing (T041)", async () => {
+    const { double, list } = await fifthSelected();
+    expect(tree() === list).toBe(true);
+    expect(selectedRow()).toBe("e.txt, modified");
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 5 });
+    expect(tree() === list).toBe(true);
+    expect(selectedRow()).toBe("e.txt, modified");
+  });
+
+  test("during the re-read, CMP_READING with Cancel shows above the kept list; Cancel ends in CMP_CANCELED with the focus on Close comparison (T041)", async () => {
+    const { double, list } = await fifthSelected();
+    expect(tree() === list).toBe(true);
+    const status = pane()!.querySelector('[role="status"]');
+    expect(text(status!)).toContain(CMP_READING);
+    const call = double.pending("readCompareChanges")!;
+    const operationId = fixtureId(0x16a5);
+    await act(async () => (call.args[2] as (e: unknown) => void)({ requestId: fixtureId(0x16a4), operationId, state: "accepted", counters: {} }));
+    const cancel = button("Cancel", status!);
+    await act(async () => cancel.focus());
+    await click(cancel);
+    expect(double.calls.filter((c) => c.operation === "cancel").map((c) => c.args[0])).toContainEqual({ operationId });
+    await answer(call, { requestId: fixtureId(0x16a4), operationId, state: "canceled" });
+    expect(text(pane()!)).toContain(CMP_CANCELED);
+    expect(text(pane()!)).not.toContain(CMP_READING);
+    expect(tree()).toBeNull();
+    expect(document.activeElement === button(CMP_CLOSE, pane()!)).toBe(true);
+  });
+
+  test("a second status change during the re-read keeps the list and the selected file (T041)", async () => {
+    const { double, list } = await fifthSelected(2);
+    expect(tree() === list).toBe(true);
+    expect(selectedRow()).toBe("e.txt, modified");
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 5 });
+    expect(tree() === list).toBe(true);
+  });
+
+  test("a file selected during the re-read is the selected file of the new listing (T041)", async () => {
+    const { double } = await fifthSelected();
+    await click(rowNamed("b.txt, modified"));
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 2 });
+    expect(selectedRow()).toBe("b.txt, modified");
+  });
+
+  test("a status change selects the first file in tree order when the selected path is gone (T041)", async () => {
+    const { double } = await fifthSelected();
+    const result = compared(SB, { workingTree: true }, ["c.txt", "b.txt"]);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(payloadOf(double.pending("readCommitFile")!)).toEqual({ changesId: result.changesId, fileId: 1 });
+    expect(selectedRow()).toBe("b.txt, modified");
+    // The diff of the gone file does not stay under the name of another file.
+    expect(shownDiff()).toBeNull();
+    expect(text(pane()!)).toContain(READING_DIFF);
+  });
+
+  const READING_DIFF = "Arbareto reads the diff.";
+  const shownDiff = () => pane()!.querySelector('[data-slot="patch-double"]');
+  /** A mark on the diff node. A remount loses it, and with it the scroll position. */
+  const sameDiff = (node: Element | null) => node !== null && shownDiff() === node;
+  /** The live region of the diff header. */
+  const readingLine = () => pane()!.querySelector('[data-slot="diff-header"] [role="status"]');
+
+  test("a status change keeps the diff node from the listing read to the file read, and a new patch replaces its text in place (T041)", async () => {
+    const { double } = await fifthSelected();
+    const node = shownDiff();
+    expect(sameDiff(node)).toBe(true);
+    // The live region is there, and empty, before its text comes.
+    const line = readingLine();
+    expect(line?.textContent).toBe("");
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    expect(sameDiff(node)).toBe(true);
+    // The line marks the old diff as old. It is in the header, so the diff does not move.
+    expect(readingLine() === line).toBe(true);
+    expect(text(line!)).toBe(READING_DIFF);
+    expect(text(pane()!).split(READING_DIFF)).toHaveLength(2);
+    const announced = line!.firstChild;
+    // A second status change drops the file read. The shown diff still stays.
+    await statusChange();
+    expect(sameDiff(node)).toBe(true);
+    const next = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(next));
+    expect(sameDiff(node)).toBe(true);
+    const file = double.pending("readCommitFile")!;
+    expect(payloadOf(file)).toEqual({ changesId: next.changesId, fileId: 5 });
+    // The same text node means one announcement for both status changes.
+    expect(readingLine() === line && line!.firstChild === announced).toBe(true);
+    await answer(file, succeeded({ ...fileResult(next.changesId, 5), patch: b64(PATCH.replace("+new", "+newer")) }));
+    expect(sameDiff(node)).toBe(true);
+    expect(node!.textContent).toContain("+newer");
+    expect(readingLine() === line).toBe(true);
+    expect(line!.textContent).toBe("");
+  });
+
+  test("a failed file read after a status change replaces the kept diff with the failure (T041)", async () => {
+    const { double } = await fifthSelected();
+    const result = compared(SB, { workingTree: true }, SHIFTED);
+    await answer(double.pending("readCompareChanges"), succeeded(result));
+    await answer(double.pending("readCommitFile"), failed("GIT_FAILED"));
+    expect(shownDiff()).toBeNull();
+    expect(text(pane()!)).toContain("Arbareto cannot read the diff: GIT_FAILED.");
+    expect(text(pane()!)).not.toContain(READING_DIFF);
+  });
+
+  test("a pick of another file after a status change shows no diff of the earlier file (T041)", async () => {
+    const { double } = await fifthSelected();
+    await answer(double.pending("readCompareChanges"), succeeded(compared(SB, { workingTree: true }, SHIFTED)));
+    await click(rowNamed("b.txt, modified"));
+    expect(shownDiff()).toBeNull();
+    expect(text(pane()!)).toContain(READING_DIFF);
+  });
 });
 
 // ---- Branch menu (FR-031; mockup board M6) ----
@@ -557,6 +740,24 @@ describe("the branch menu item (FR-031)", () => {
     expect(reasonOf(CMP_BRANCH("main"))).toBe(CMP_BRANCH_UNBORN);
   });
 
+  test("the comparison wins over an older branch click that still reads", async () => {
+    const world = branchWorld({ oids: [1, 2, 3, 4].map(oid) });
+    await mountWorkbench(workbench, world);
+    let release = () => {};
+    world.answers.readHistoryRows = (args) => {
+      const rows = history(world, "readHistoryRows", args);
+      return "oid" in (args[1] as { at: object }).at ? new Promise((resolve) => (release = () => resolve(rows))) : rows;
+    };
+    await click(await sidebarRow("feature"));
+    delete world.answers.readHistoryRows;
+    await branchMenu("feature");
+    await click(menuItem(CMP_BRANCH("main")));
+    expect(pane()).not.toBeNull();
+    await act(async () => release());
+    for (let i = 0; i < 3; i++) await settle();
+    expect(pane()).not.toBeNull();
+  });
+
   test("the item opens the comparison of HEAD and the branch ref with no History row selected; no Swap sides; Refresh sends the ref again", async () => {
     const double = await mountWorkbench(workbench, branchWorld());
     expect(document.querySelector('[data-history-list] [role="option"][aria-selected="true"]')).toBeNull();
@@ -570,7 +771,11 @@ describe("the branch menu item (FR-031)", () => {
     expect(buttons(CMP_SWAP, pane()!)).toHaveLength(0);
     await press(document.body, "F5");
     await settle();
-    expect(payloadOf(compareCalls(double).at(-1)!)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+    const again = compareCalls(double).at(-1)!;
+    expect(payloadOf(again)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+    // Spec Edge Cases: the branch tip moved from commit 4 to commit 5 between the two reads.
+    await showListing(double, again, compared({ oid: oid(1), subject: "Head subject" }, { oid: oid(5), subject: "Moved subject" }, ["a.txt"]));
+    expect(heading()).toBe(CMP_HEADER(oid(1), "Head subject", oid(5), "Moved subject"));
   });
 });
 

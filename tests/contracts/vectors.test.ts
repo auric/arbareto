@@ -117,7 +117,7 @@ describe("golden vectors", () => {
   test("each feature 003 operation, code, policy, and private request has a valid vector", () => {
     const texts = (schema: string) => vectors.filter(({ kind, vector }) => kind === "valid" && vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
     const operations = [...texts("renderer-envelope"), ...texts("service-envelope")].map((t) => t.operation);
-    const added = ["readTracking", "reviewSync", "sync", "clone", "connectInTerminal", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen"];
+    const added = ["readTracking", "reviewSync", "sync", "clone", "connectInTerminal", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "chooseCloneParent"];
     expect(operations).toEqual(expect.arrayContaining(added));
     expect(texts("response").map((t) => t.code)).toEqual(expect.arrayContaining(["SYNC_UNAVAILABLE", "PUSH_REJECTED", "PUTTY_UNAVAILABLE", "DESTINATION_NOT_EMPTY"]));
     expect(texts("process-request").map((t) => t.environmentPolicy)).toEqual(expect.arrayContaining(["remote", "integrate"]));
@@ -129,8 +129,8 @@ describe("golden vectors", () => {
   test("each feature 003 shell-read schema has its valid and invalid vectors", () => {
     const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
     const operations = texts("valid", "native-first-envelope").map((t) => t.operation);
-    expect(operations).toEqual(expect.arrayContaining(["clone", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen"]));
-    expect(texts("invalid", "native-first-envelope").map((t) => t.operation)).toEqual(expect.arrayContaining(["clone", "chooseSyncPath"]));
+    expect(operations).toEqual(expect.arrayContaining(["clone", "readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "chooseCloneParent"]));
+    expect(texts("invalid", "native-first-envelope").map((t) => t.operation)).toEqual(expect.arrayContaining(["clone", "chooseSyncPath", "chooseCloneParent"]));
     const started = (kind: string) => texts(kind, "mutation-request").map((t) => `${String(t.kind)}:${String(t.action ?? t.direction ?? "")}`);
     expect(started("valid")).toEqual(expect.arrayContaining(["sync:pull", "applyFile:resolve"]));
     expect(started("invalid")).toEqual(expect.arrayContaining(["sync:", "applyHunk:resolve"]));
@@ -292,6 +292,18 @@ describe("golden vectors", () => {
     expect(texts("invalid", "event").some((t) => Array.isArray(t.skipped) && t.skipped.length === 0)).toBe(true);
     // Orchestrator default 2026-12-14: a `helper` entry of the list carries its `value`.
     expect(texts("valid", "event").some((t) => Array.isArray(t.skipped) && t.skipped.some((s: Record<string, unknown>) => s.reason === "helper" && typeof s.value === "string"))).toBe(true);
+  });
+
+  // Feature 017 T008, contract Δ1 to Δ3 and Δ6: the payload vectors of each new action, and each reason of a merged row.
+  test("each feature 017 action has its payload vectors, and each merged row reason has a vector", () => {
+    const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
+    const payloads = (kind: string) => texts(kind, "renderer-envelope").filter((t) => t.operation === "reviewWorkbench" || t.operation === "reviewSync").map((t) => t.payload as { action: string; commits?: string[] });
+    for (const kind of ["valid", "invalid"]) {
+      expect(payloads(kind).map((p) => p.action)).toEqual(expect.arrayContaining(["delete-tag", "delete-merged-branches", "set-upstream", "unset-upstream", "push-tag", "delete-remote-tag"]));
+      expect(payloads(kind).some((p) => p.action === "cherry-pick" && (p.commits?.length ?? 0) > 1)).toBe(true);
+    }
+    const rows = texts("valid", "review-workbench-result").filter((t) => t.action === "delete-merged-branches").flatMap((t) => (t.plan as { rows: { reason: string | null }[] }).rows);
+    expect(rows.map((r) => r.reason)).toEqual(expect.arrayContaining(["other-worktree", "head-unresolved", "config-in-include", "letter-case", "invalid-name"]));
   });
 
   const faulted = vectors.filter(({ kind, vector }) => kind === "invalid" && FAULT_SCHEMAS.includes(vector.schema));

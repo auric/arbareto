@@ -12,12 +12,13 @@ import { afterAll, afterEach, expect } from "bun:test";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, FIXED_TIMESTAMPS, fixtureEnv, ownedPath, useFixtureRoot } from "../git/fixture-root";
 import { fixtureGitPath, GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, heapAfterGc, heapByConstructor, keyEvents, MOD, watchIpc, type Cdp, type HeapUsage, type IpcLog, type KeyEvent } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, powershellJson, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, powershellJson, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type OwnedProcess } from "./installed-app";
 import { KINDS, median, mib, splitText, type Kind, type Sample } from "./perf-memory";
-import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
+import { close, ControlType, findWithin, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./event-timing.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts"]) printOrigin(helper, import.meta.dir);
 const SAMPLER = printOrigin("./measure-ram-split.ps1", import.meta.dir);
@@ -94,21 +95,21 @@ export async function focusOn(c: Cdp, expression: string, what: string): Promise
 
 // ---- Page timing (history-revert-perf.test.ts `PAGE` and `timed`) ----
 
-const PAGE = `(() => {
+export const PAGE = `(() => {
   if (window.__t040 !== undefined) return true;
   ${eventTimingPage("__t040")}
   window.__t040Keys = [];
   addEventListener('keydown', (e) => window.__t040Keys.push(e.timeStamp), { capture: true });
   window.__t040 = {
-    arm(checks, limit) {
+    arm(checks, limit, input) {
       const armed = performance.now();
       let start = null;
       const onInput = (e) => { if (start === null) start = e.timeStamp; };
-      addEventListener('keydown', onInput, { capture: true });
+      addEventListener(input, onInput, { capture: true });
       const done = checks.map(() => null);
       this.value = null;
       const end = (ok, why) => {
-        removeEventListener('keydown', onInput, { capture: true });
+        removeEventListener(input, onInput, { capture: true });
         const times = done.map((t) => (t === null || start === null ? null : t - start));
         const valid = ok && start >= armed && times.every((t) => t !== null && t >= 0);
         this.value = { ok: valid, why: valid ? null : why ?? 'the event time lies before arm or after a check', start, times };
@@ -128,9 +129,10 @@ const PAGE = `(() => {
   };
   return true;
 })()`;
-export async function timed(c: Cdp, name: string, checks: string[], act: () => Promise<void>, limit = STEP_LIMIT_MS): Promise<number[]> {
+// `input` is the event that starts the time.
+export async function timed(c: Cdp, name: string, checks: string[], act: () => Promise<void>, limit = STEP_LIMIT_MS, input: "keydown" | "contextmenu" | "pointermove" = "keydown"): Promise<number[]> {
   step(name);
-  await c.evaluate(`window.__t040.arm([${checks.map((check) => `() => (${check})`).join(", ")}], ${limit})`);
+  await c.evaluate(`window.__t040.arm([${checks.map((check) => `() => (${check})`).join(", ")}], ${limit}, ${js(input)})`);
   await act();
   const r = (await until<{ ok: boolean; why: string | null; times: (number | null)[] } | null>(c, "the timed step", "window.__t040.value", (v) => v !== null, limit + 5_000))!;
   if (!r.ok) throw new Error(`a timed step is not valid: ${js(r)} ${js(await c.evaluate<unknown>(FACTS))}`);
@@ -145,16 +147,17 @@ export function record(what: string, runs: number[], budget?: number): number {
 
 // ---- B9: the 001 SC-005 inputs (W3C Event Timing, event-timing.ts) ----
 
-const p95 = (xs: number[]) => xs.toSorted((a, b) => a - b)[Math.max(0, Math.ceil(0.95 * xs.length) - 1)]!;
+export const p95 = (xs: number[]) => xs.toSorted((a, b) => a - b)[Math.max(0, Math.ceil(0.95 * xs.length) - 1)]!;
 // `trigger` starts the search or the tree read. Then a probe key goes to the History filter field every 100 ms until `finish` resolves. The field searches on Enter only.
-export async function probing(c: Cdp, label: string, trigger: () => Promise<void>, finish: () => Promise<unknown>): Promise<{ label: string; pass: boolean }> {
+// `field` names another probe field. The caller clears its text.
+export async function probing(c: Cdp, label: string, trigger: () => Promise<void>, finish: () => Promise<unknown>, field = filterField): Promise<{ label: string; pass: boolean }> {
   await c.evaluate("(window.__t040Keys = [], window.__t040Events = [], true)");
   await trigger();
   let finished = false;
   const running = finish().finally(() => void (finished = true));
   running.catch(() => {});
   while (!finished) {
-    if (!(await c.evaluate<boolean>(`document.activeElement === ${filterField}`))) await c.evaluate(`${filterField}?.focus(); true`);
+    if (!(await c.evaluate<boolean>(`document.activeElement === ${field}`))) await c.evaluate(`${field}?.focus(); true`);
     await press(c, "x");
     await Bun.sleep(PROBE_INTERVAL_MS);
   }
@@ -165,13 +168,27 @@ export async function probing(c: Cdp, label: string, trigger: () => Promise<void
   const r = { p95: p95(durations), max: Math.max(...durations) };
   console.log(`OBSERVATION ${TASK}: B9 SC-005 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 at most ${r.p95} ms, max at most ${r.max} ms, budgets p95 ${INPUT_P95_MS} ms, max ${INPUT_MAX_MS} ms`);
   // The probe keys stay in the filter field. Escape clears only its text (HistoryFilter.tsx).
-  if ((await c.evaluate<number>(`${filterField}?.value.length ?? 0`)) > 0) {
+  if (field === filterField && (await c.evaluate<number>(`${filterField}?.value.length ?? 0`)) > 0) {
     await focusOn(c, filterField, "the History filter");
     await press(c, "Escape");
     await until<string>(c, "the empty History filter", `${filterField}.value`, (v) => v === "");
   }
   return { label, pass: r.p95 <= INPUT_P95_MS && r.max <= INPUT_MAX_MS };
 }
+
+// ---- UI stalls (W3C Long Tasks: a main-thread task above 50 ms) ----
+
+// Drains the long tasks since the last call. The first call starts the observer.
+export const stalls = (c: Cdp) => c.evaluate<number[]>(`(() => {
+  if (window.__t040Long === undefined) {
+    window.__t040LongTasks = [];
+    window.__t040Long = new PerformanceObserver((list) => window.__t040LongTasks.push(...list.getEntries().map((e) => e.duration)));
+    window.__t040Long.observe({ entryTypes: ['longtask'] });
+    return [];
+  }
+  window.__t040LongTasks.push(...window.__t040Long.takeRecords().map((e) => e.duration));
+  return window.__t040LongTasks.splice(0);
+})()`);
 
 // ---- Memory: private bytes every 100 ms ----
 
@@ -241,6 +258,8 @@ export async function peak(s: Sampler, fromMs: number, toMs: number): Promise<{ 
 // Only the renderer has a forced collection in the packaged build (CDP). The window starts after the collection.
 export type Held = { window: Window; heap: HeapUsage };
 export async function held(c: Cdp, s: Sampler, label: string): Promise<Held> {
+  // The sampler can start late. Without a first sample, the window can hold less than WINDOW_MS of samples.
+  await sampleAfter(s, 0);
   const heap = await heapAfterGc(c);
   const window = await windowAt(s, Date.now() + WINDOW_MS);
   console.log(`OBSERVATION ${TASK}: held ${label}: after a forced garbage collection, renderer ${mib(window.kinds.wvRenderer)} MiB (median of ${WINDOW_MS / 1000} s), V8 heap used ${mib(heap.usedSize)} MiB of ${mib(heap.totalSize)} MiB; Arbareto ${mib(window.bytes)} MiB; split MiB: ${splitText(window.kinds)}`);
@@ -276,8 +295,8 @@ foreach ($p in $tree) { $gp = Get-Process -Id $p.ProcessId -ErrorAction Silently
 ConvertTo-Json -Compress -Depth 3 -InputObject @($list)`) as { pid: number; name: string; cpu: number }[];
   return Object.fromEntries(list.map((p) => [`${p.pid}`, { name: p.name, cpu: p.cpu }]));
 }
-// Starts a CPU record. The result prints the CPU seconds of each process in the run, Git apart.
-export function cpuRecord(rootPid: number): (what: string) => void {
+// Starts a CPU record. The result prints the CPU seconds of each process in the run, Git apart, and returns their sum.
+export function cpuRecord(rootPid: number): (what: string) => number {
   const before = cpuTree(rootPid);
   return (what) => {
     const after = cpuTree(rootPid);
@@ -285,7 +304,29 @@ export function cpuRecord(rootPid: number): (what: string) => void {
     const git = rows.filter((p) => /^git/i.test(p.name));
     const app = rows.filter((p) => !/^git/i.test(p.name));
     console.log(`OBSERVATION ${TASK}: CPU ${what}: Arbareto ${app.reduce((a, p) => a + p.s, 0).toFixed(3)} s (${app.map((p) => `${p.pid} ${p.name} ${p.s.toFixed(3)}`).join("; ")}); Git apart: ${git.length === 0 ? "no Git process alive at the read (unverified)" : git.map((p) => `${p.pid} ${p.name} ${p.s.toFixed(3)}`).join("; ")}`);
+    return rows.reduce((a, p) => a + p.s, 0);
   };
+}
+
+// ---- One measured step for the files that give their own task label (016 T032, 019 T042) ----
+
+// The median of the counted runs. Without a budget, the record names no target.
+export function recordFor(task: string, what: string, runs: number[], budget?: number): number {
+  if (runs.length === 0) throw new Error(`${what}: no counted run`);
+  const m = median(runs);
+  console.log(`OBSERVATION ${task}: ${what}: ${runs.length} counted runs ${js(runs.map(r1))} ms, median ${r1(m)} ms${budget === undefined ? ", no fixed target" : `, budget ${r1(budget)} ms`}`);
+  return m;
+}
+// The CPU record of `body`, its peak memory with each Git process apart, and the peak above `base`.
+export async function measured<T>(task: string, s: Session, sampler: Sampler, label: string, base: number, body: () => Promise<T>): Promise<{ value: T; grown: number }> {
+  const cpu = cpuRecord(s.app.pid);
+  const from = Date.now();
+  const value = await body();
+  const to = Date.now();
+  cpu(`${task} ${label}`);
+  const p = await peak(sampler, from, to);
+  console.log(`OBSERVATION ${task}: memory ${label}: peak Arbareto ${mib(p.bytes)} MiB, minus the base ${mib(p.bytes - base)} MiB; Git apart, peak ${mib(p.git)} MiB; split MiB: ${p.split}`);
+  return { value, grown: p.bytes - base };
 }
 
 // ---- Git's own time ----
@@ -324,17 +365,16 @@ export function packaged() {
       console.log(`STOPPED ${TASK}: ${app.pid}`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.
-  const discovery = process.env.ARBARETO_APP_DIR ? findInstalledApp(readAppFolder) : { skip: "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)" };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip
     : GIT === null ? "Git executable absent"
@@ -343,8 +383,8 @@ export function packaged() {
     : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
 
-  const uia = async <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T): Promise<T> => {
-    const found = await find(pid, name, MAX_WAIT_MS, type);
+  const uia = async <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T, ms = MAX_WAIT_MS): Promise<T> => {
+    const found = await findWithin(pid, name, type, ms);
     try {
       return body(found);
     } finally {
@@ -353,22 +393,26 @@ export function packaged() {
   };
   let starts = 0;
   // Opens `repo` in History and waits for the row of `first`, the newest commit. `network` false starts no CDP `Network` domain.
-  async function session(label: string, repo: string, top: string, first: string, network = true): Promise<Session> {
+  // `prepare` changes the test-owned environment before the start. `onPage` runs before the repository opens.
+  // `historyLimit` is the exact text of a History that refuses the repository. It replaces the row, and no filter warm-up runs.
+  async function session(label: string, repo: string, top: string, first: string, network = true, hooks: { prepare?: (env: AppEnv) => void; onPage?: (c: Cdp, pid: number) => Promise<unknown>; historyLimit?: string } = {}): Promise<Session> {
     if (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${repo}`);
-    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    const left = processEntries().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
+    hooks.prepare?.(env);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = network ? await watchIpc(c, undefined, NETWORK_BUFFERS) : null;
     console.log(`OBSERVATION ${TASK}: ${label}: the CDP Network domain is ${network ? `on, buffers ${js(NETWORK_BUFFERS)}` : "off"}`);
     await uia(app.pid, "Use this Git", undefined, invoke);
+    await hooks.onPage?.(c, app.pid);
     await uia(app.pid, "Open folder… (Ctrl+O)", undefined, invoke);
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
     await uia(app.pid, "Select Folder", ControlType.Button, invoke);
@@ -379,7 +423,15 @@ export function packaged() {
     }
     expect(await c.evaluate<boolean>(PAGE)).toBe(true);
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
-    await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && !!document.querySelector('[data-history-list] [role=option][data-row-id="${first}"]')`, (v) => v, OPEN_WAIT_MS);
+    const limit = hooks.historyLimit;
+    const history = limit === undefined ? `!!document.querySelector('[data-history-list] [role=option][data-row-id="${first}"]')` : `[...document.querySelectorAll('[data-view="history"] span')].some((e) => e.textContent === ${js(limit)})`;
+    try {
+      await until<boolean>(c, limit === undefined ? "the History rows" : "the History limit text", `document.querySelector('[data-view="history"]')?.hidden === false && ${history}`, (v) => v, OPEN_WAIT_MS);
+    } catch (e) {
+      console.log(`DIAGNOSIS ${TASK}: ${label}: the visible page text: ${js(await c.evaluate<string>("document.body.innerText.slice(0, 4000)").catch(String))}`);
+      throw e;
+    }
+    if (limit !== undefined) return { app, c, ipc };
     // The first non-empty filter text costs one style and layout pass per session (012 research.md R7 "T046 harness faults"). It must not fall into an SC-005 window.
     await focusOn(c, filterField, "the History filter");
     await press(c, "x");

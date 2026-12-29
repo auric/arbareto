@@ -5,6 +5,7 @@
 // Upstream rules cite git-for-windows 49d759b (v2.56.0.windows.1), the revision of the T280 probe (research R5).
 
 import { IdentityReply, TRUST_DIALOG_NAMES, type FileFact, type TrustAction, type TrustDetails, type TrustRecord } from "../contracts/channel";
+import { hasDosDrivePrefix } from "../contracts/drive-prefix";
 import type { ConfigScope } from "../contracts/envelope";
 import type { ErrorCode } from "../contracts/errors";
 import {
@@ -20,14 +21,16 @@ import {
   TRUST_REPORT_HOOKS,
 } from "../contracts/limits";
 import { NATIVE, PATH_RULES } from "../contracts/native-path";
+import { isWindowsComponent } from "../contracts/windows-name";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { ConfigSource } from "./merge-rebase";
 import { gitPathText } from "./wsl";
-import { configListArgs, HOOK_EVENTS, hooksPathArgs } from "./commands";
+import { configListArgs, homeFolderArgs, HOOK_EVENTS, hooksPathArgs } from "./commands";
 import { worktreeConfigListArgs, worktreeHooksPathArgs } from "./workbench-commands";
 import type { ReadInstallation } from "./snapshot";
 import { createCollector, RunnerRefusal, type FileFactsRequest, type GitRunner, type WalkStop, type WslIndexResult, type WslRunner } from "./git-runner";
 import { sameIdentity, type PhysicalIdentity } from "./identity";
+import { noteProxySetting } from "./proxy-output";
 import type { Workspace } from "./registration";
 import { redactUrlUserInfo } from "../contracts/submodules";
 
@@ -202,7 +205,7 @@ function splitCmdlineProgram(line: string): string | null {
   return quote === "" && word !== "" ? word : null;
 }
 
-// path.c `interpolate_path`: `~/` takes `HOME`. `~user/` and `%(prefix)/` need facts that the service does not hold, so they give null.
+// path.c `interpolate_path`: `~/` takes the home folder. `~user/` and `%(prefix)/` need facts that the service does not hold, so they give null.
 function interpolatePath(value: string, home: string | undefined): string | null {
   if (value.startsWith("%(prefix)/")) return null;
   if (!value.startsWith("~")) return value;
@@ -214,6 +217,7 @@ function interpolatePath(value: string, home: string | undefined): string | null
 // ---- Listing ----
 
 const SCOPES: ReadonlySet<string> = new Set(["system", "global", "local", "worktree", "command", "submodule", "unknown"]);
+const SESSION_SCOPES: ReadonlySet<string> = new Set(["system", "global", "command"]);
 // Git `config.c` `config_origin_type_name`.
 const ORIGIN_TYPES = ["file:", "blob:", "standard input:", "submodule-blob:", "command line:"];
 
@@ -243,7 +247,8 @@ const decode = (bytes: Uint8Array): { text: string; exact: boolean } => {
 
 // `config list --show-scope --show-origin -z`: scope NUL origin NUL key, then LF and the value when it has one, then NUL (builtin/config.c).
 // `truncated` drops an incomplete last entry. Null: the output is not that format.
-export function parseConfigListing(bytes: Uint8Array, truncated: boolean): ConfigEntry[] | null {
+// `owner`: the `repositoryId` of the listing, or null outside a repository. It takes the proxy values of the repository scopes.
+export function parseConfigListing(bytes: Uint8Array, truncated: boolean, owner: string | null): ConfigEntry[] | null {
   const entries: ConfigEntry[] = [];
   let at = 0;
   while (at < bytes.length) {
@@ -264,11 +269,13 @@ export function parseConfigListing(bytes: Uint8Array, truncated: boolean): Confi
     const lf = keyValue.text.indexOf("\n");
     const key = lf < 0 ? keyValue.text : keyValue.text.slice(0, lf);
     if (!SCOPES.has(scope) || !ORIGIN_TYPES.some((type) => origin.text.startsWith(type)) || key === "") return null;
+    const value = lf < 0 ? null : keyValue.text.slice(lf + 1);
+    noteProxySetting(key, value, SESSION_SCOPES.has(scope) ? null : owner);
     entries.push({
       scope: scope as ConfigScope,
       origin: origin.text,
       key,
-      value: lf < 0 ? null : keyValue.text.slice(lf + 1),
+      value,
       exact: origin.exact && keyValue.exact,
       originBytes,
       keyValueBytes,
@@ -298,6 +305,7 @@ export function valueShown(p: KeyParts): boolean {
   if (section === "filter") return subsection !== null && (variable === "clean" || variable === "process" || variable === "smudge");
   if (section === "core") return subsection === null && ["fsmonitor", "hookspath", "sshcommand", "gitproxy", "askpass"].includes(variable);
   if (section === "hook") return subsection !== null && variable === "command";
+  if (section === "gc") return subsection === null && variable === "recentobjectshook";
   // Feature 013 contract Δ6 adds `diff.guitool`, `merge.guitool`, `difftool.<x>.cmd`, and `difftool.<x>.path`.
   if (section === "diff") return subsection === null ? variable === "external" || variable === "guitool" : variable === "textconv" || variable === "command";
   if (section === "gpg") return variable === "program" || (subsection === "ssh" && variable === "defaultkeycommand");
@@ -372,23 +380,103 @@ interface ProgramKey {
 // Feature 013 plan.md D2: the keys that can name the diff tool, besides `merge.tool`.
 const DIFF_TOOL_KEYS: ReadonlySet<string> = new Set(["diff.guitool", "merge.guitool", "diff.tool"]);
 
-// The classes of a transport program: only `sync` (feature 003 plan.md D11).
+// The classes of a transport program that only Git's own fetch and push run: `sync` (feature 003 plan.md D11).
 const TRANSPORT = { reads: false, commit: false, sync: true, workbench: false, mergetool: false, difftool: false, revision: false } as const;
+// Each action that runs a clean filter, and each action that runs a smudge filter. Only `git status` and `git commit` run clean and not smudge.
+const CLEAN = { reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false } as const;
+const SMUDGE = { reads: false, commit: false, sync: true, workbench: true, mergetool: true, difftool: true, revision: true } as const;
+// Automatic maintenance (git-maintenance(1) `--auto`) runs after a commit, a fetch, a merge, and a rebase.
+const MAINTENANCE = { reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false } as const;
+// Git Credential Manager v2.9.1 `AuthenticationBase.TryFindHelperCommand` runs the value of these keys for a sign-in. It is the default helper of Git for Windows.
+const MANAGER_HELPERS: ReadonlySet<string> = new Set(["uihelper", "githubhelper", "bitbuckethelper", "gitlabhelper"]);
+// credential.c and transport-helper.c start `git credential-<name>` and `git remote-<name>`. git.c `run_argv` takes an alias when no such program exists.
+const HELPER_ALIAS = /^(?:credential|remote)-/i;
 // Feature 004 plan.md D12: a merge tool key takes the class `mergetool`. Feature 013 plan.md D4: git-mergetool--lib reads `merge.tool` and falls back
 // to `mergetool.<x>.cmd` and `mergetool.<x>.path` in diff mode too (lib:283-292, :487-490), so they take the class `difftool` as well.
 const MERGE_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: true, difftool: true, revision: false } as const;
 // Feature 013 plan.md D4: a diff tool key takes only the class `difftool`.
 const DIFF_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: true, revision: false } as const;
 
+// git-config(1) of Git 2.56: these `http` keys set limits, timeouts, and labels of a connection. None changes its destination, its protection, or its sign-in data.
+const TUNING_KEYS: ReadonlySet<string> = new Set(["postbuffer", "maxrequests", "minsessions", "lowspeedlimit", "lowspeedtime", "keepaliveidle", "keepaliveinterval", "keepalivecount", "retryafter", "maxretries", "maxretrytime", "noepsv", "useragent", "version"]);
+// git-config(1) documents these `credential` keys, and none changes where the password goes. `helper` is a program key. Each other key belongs to the helper program, for example `credential.httpProxy`.
+// `credential.protectProtocol` is not in the list: it lets a URL carry a line break into the helper protocol.
+const CREDENTIAL_KEYS: ReadonlySet<string> = new Set(["helper", "username", "usehttppath", "sanitizeprompt", "interactive"]);
+
+// A key that changes where or how a connection goes. A stored password can then reach another server. It starts no program. An unknown key counts.
+export function connectionKey({ section, subsection, variable }: KeyParts): boolean {
+  if (section === "http") return !TUNING_KEYS.has(variable);
+  // builtin/fetch.c: a group with the name of a remote replaces that remote, so a fetch contacts other servers.
+  if (section === "remotes") return true;
+  if (section === "remote") return subsection !== null && (variable === "proxy" || variable === "proxyauthmethod");
+  if (section === "fetch") return subsection === null && variable === "bundleuri";
+  return section === "credential" && !CREDENTIAL_KEYS.has(variable) && !MANAGER_HELPERS.has(variable);
+}
+
+// remote.c `valid_remote`: the names of the remotes without a `url` and a `vcs` value. An empty `url` value resets the list.
+// remote.c `handle_config` ignores a name that starts with `/`.
+// Git then takes the URL from the file `remotes/<name>` or `branches/<name>` of the common folder. Without a file, the name is the URL.
+export function remotesWithoutUrl(entries: readonly ConfigEntry[]): Set<string> {
+  const names = new Set<string>();
+  const urls = new Set<string>();
+  const helpers = new Set<string>();
+  for (const { key, value } of entries) {
+    const p = keyParts(key);
+    if (p === null || p.section !== "remote" || p.subsection === null || p.subsection.startsWith("/")) continue;
+    names.add(p.subsection);
+    if (p.variable === "vcs") helpers.add(p.subsection);
+    if (p.variable !== "url") continue;
+    if (value) urls.add(p.subsection);
+    else urls.delete(p.subsection);
+  }
+  return new Set([...names].filter((name) => !urls.has(name) && !helpers.has(name)));
+}
+
+const remoteOf = (e: ConfigEntry): string | null => {
+  const p = keyParts(e.key);
+  return p !== null && p.section === "remote" ? p.subsection : null;
+};
+
+// The URLs of Git and of git-lfs-config(5).
+const urlKey = ({ section, subsection, variable }: KeyParts): boolean =>
+  section === "remote" ? subsection !== null && /^(?:lfs)?(?:push)?url$/.test(variable) : section === "lfs" && subsection === null && (variable === "url" || variable === "pushurl");
+// For a Windows Git: each path names a host, except a plain local path. Windows can connect to that host and send sign-in data.
+// A plain local path is a drive path, a relative path, or one leading slash and then ordinary Windows names.
+// So a UNC path, a device path, and an NT path such as `\??\UNC\<host>` name a host (Microsoft Learn "File path formats on Windows systems", "NT Namespaces").
+// connect.c `parse_connect_url`: `file://<host>/<share>` names a host. The path is percent-decoded, as in url.c `url_decode`.
+// Git starts `git-upload-pack` through its MSYS2 shell, which gives `/proc` and `/dev` another meaning.
+// Contract gap: a mapped drive letter also names a host, and the URL does not show it.
+export function namesHost(url: string): boolean {
+  const file = url.startsWith("file://");
+  const path = file ? url.slice("file://".length).replace(/%[0-9a-f]{2}/gi, (code) => String.fromCharCode(parseInt(code.slice(1), 16))) : url;
+  if (hasDosDrivePrefix(path) || (file && path.startsWith("/") && hasDosDrivePrefix(path.slice(1)))) return false;
+  if (!/^[\\/]/.test(path)) return file;
+  const names = path.slice(1).split(/[\\/]/);
+  return names[0] === "" || /^(?:proc|dev)$/i.test(names[0]!) || !names.every((name) => name === "" || isWindowsComponent(name));
+}
+
 // Contract §12 "Trust" and feature 003 plan.md D11: the transport programs that a fetch or a push can run (probe S6).
 // git-config(1): Git runs `core.sshCommand` and `remote.<name>.uploadpack` through the shell.
 export function programKey(p: KeyParts): ProgramKey | null {
   const { section, subsection, variable } = p;
-  if (section === "core" && subsection === null && variable === "sshcommand") return { form: "shell", ...TRANSPORT };
-  if (section === "core" && subsection === null && variable === "askpass") return { form: "direct", ...TRANSPORT };
+  // The LFS smudge filter downloads files (git-lfs-smudge(1)) with `core.sshCommand`, `core.askPass`, and the credential helpers. Git for Windows installs that filter by default.
+  if (section === "core" && subsection === null && variable === "sshcommand") return { form: "shell", ...SMUDGE };
+  if (section === "core" && subsection === null && variable === "askpass") return { form: "direct", ...SMUDGE };
   if (section === "core" && subsection === null && variable === "gitproxy") return { form: "proxy", ...TRANSPORT };
   if (section === "remote" && subsection !== null && (variable === "uploadpack" || variable === "receivepack")) return { form: "shell", ...TRANSPORT };
-  if (section === "credential" && variable === "helper") return { form: "credential", ...TRANSPORT };
+  if (section === "credential" && variable === "helper") return { form: "credential", ...SMUDGE };
+  if (section === "credential" && MANAGER_HELPERS.has(variable)) return { form: "direct", ...SMUDGE };
+  // An alias value takes the `!` form of a credential helper.
+  if (section === "alias" && HELPER_ALIAS.test(subsection ?? variable) && (subsection === null || variable === "command")) return { form: "credential", ...SMUDGE };
+  // git-lfs-config(5). The LFS filter runs the extensions, and its download runs the transfer program. git-lfs compares the key without case.
+  if (section === "lfs" && subsection !== null) {
+    const group = subsection.toLowerCase();
+    if (group.startsWith("extension.") && variable === "clean") return { form: "shell", ...CLEAN };
+    if (group.startsWith("extension.") && variable === "smudge") return { form: "shell", ...SMUDGE };
+    if (group.startsWith("customtransfer.") && variable === "path") return { form: "direct", ...SMUDGE };
+  }
+  // git-config(1): "use the shell to execute the specified command(s)".
+  if (section === "gc" && subsection === null && variable === "recentobjectshook") return { form: "shell", ...MAINTENANCE };
   // Feature 003 plan.md D11: a remote helper. Only an entry that `selectsHelper` becomes a program.
   if ((section === "remote" && subsection !== null && (variable === "vcs" || variable === "url" || variable === "pushurl")) || (section === "url" && subsection !== null && (variable === "insteadof" || variable === "pushinsteadof"))) {
     return { form: "helper", ...TRANSPORT };
@@ -409,15 +497,17 @@ export function programKey(p: KeyParts): ProgramKey | null {
   // Research.md R9: the mergetool script runs `checkout-index` and `git add`, so each filter and the monitor can run there.
   // Feature 013 plan.md D4: the diff tool sides run each filter and the monitor (R3 B4, probe P3). `cat-file --filters` runs smudge and process only.
   if (section === "filter" && subsection !== null) {
-    if (variable === "clean") return { form: "shell", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false };
+    if (variable === "clean") return { form: "shell", ...CLEAN };
     if (variable === "process") return { form: "shell", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: true };
-    if (variable === "smudge") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: true, difftool: true, revision: true };
+    if (variable === "smudge") return { form: "shell", ...SMUDGE };
   }
   if (section === "core" && subsection === null && variable === "fsmonitor") return { form: "monitor", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false };
   if (section === "hook" && subsection !== null && variable === "command") return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
   // Feature 013 probe P1 (research.md R8): `git difftool` runs `diff.<x>.command` in place of the named tool.
   if (section === "diff" && subsection !== null && variable === "command") return { form: "shell", ...DIFF_TOOL };
-  if (section === "diff" && (subsection === null ? variable === "external" : variable === "textconv")) return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
+  // wt-status.c `wt_longstatus_print_verbose` runs textconv for the message file of `commit.verbose`: Continue and an interactive rebase. `git commit --file=-` writes no such file.
+  if (section === "diff" && subsection !== null && variable === "textconv") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
+  if (section === "diff" && subsection === null && variable === "external") return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
   if (section === "gpg" && variable === "program") return { form: "pathname", reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
   if (section === "gpg" && subsection === "ssh" && variable === "defaultkeycommand") return { form: "split", reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
   return null;
@@ -532,19 +622,36 @@ interface View {
   identityPath: (path: string) => string | null;
 }
 
+// The facts that the listings of one service session keep. A session has one environment object.
+// `homes`: the home folder of each Git installation, when Git gave one. `silent`: the include targets that gave no answer in time.
+interface Memory {
+  homes: Map<string, string>;
+  silent: Set<string>;
+}
+const memories = new WeakMap<ServiceEnvironment, Memory>();
+function memoryOf(environment: ServiceEnvironment): Memory {
+  let found = memories.get(environment);
+  if (found === undefined) memories.set(environment, (found = { homes: new Map(), silent: new Set() }));
+  return found;
+}
+
+// The path of a root as the Git of the workspace takes it. A WSL root holds the `wslIdentityPath` form `\\\\wsl.localhost\\<distro>\\<name>…`.
+export const gitPathOnHost = (w: Pick<Workspace, "wsl">, path: string): string => (w.wsl === undefined ? path : `/${path.split("\\").slice(4).join("/")}`);
+
 // Contract §11 "Trust and environment": a WSL workspace lists with the POSIX rules on the Linux paths of its distro, because Linux Git prints those.
 // Its roots hold the `wslIdentityPath` form `\\wsl.localhost\<distro>\<name>…`, so the Linux path is `/` and the names after the distro.
-// The bare-name rule takes the `PATH` of the Git probe. The probe reads no `HOME`, so a `~/` value stays unresolved.
+// The bare-name rule takes the `PATH` of the Git probe.
 function viewOf(w: Workspace, environment: ServiceEnvironment): View {
   const roots = { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory };
-  if (w.wsl === undefined) return { rules: NATIVE, roots, path: environmentValue(environment, "PATH"), home: environmentValue(environment, "HOME"), identityPath: (path) => path };
+  const home = memoryOf(environment).homes.get(w.gitInstallationId);
+  if (w.wsl === undefined) return { rules: NATIVE, roots, path: environmentValue(environment, "PATH"), home: environmentValue(environment, "HOME") || home, identityPath: (path) => path };
   const { distro, pathEnv } = w.wsl;
-  const linux = (unc: string) => `/${unc.split("\\").slice(4).join("/")}`;
+  const linux = (unc: string) => gitPathOnHost(w, unc);
   return {
     rules: PATH_RULES.posix,
     roots: { worktreeRoot: linux(roots.worktreeRoot), gitDirectory: linux(roots.gitDirectory), commonDirectory: linux(roots.commonDirectory) },
     path: pathEnv,
-    home: undefined,
+    home,
     identityPath: (path) => wslIdentityPath(distro, path),
   };
 }
@@ -581,6 +688,9 @@ function ancestry(path: string, rules: Rules): { path: string; below: string[] }
   return chain;
 }
 
+// Contract §5 "Include target deadline". `READ_DEADLINE_MS` ends the whole read, so the rest of the read needs time after this step.
+const INCLUDE_TARGET_DEADLINE_MS = 5_000;
+
 type PlaceFailure = { ok: false; stop: WalkStop["stop"] } | { ok: false; code: ErrorCode };
 
 // Contract §7 "Inside and outside" for protected paths.
@@ -613,7 +723,8 @@ function createPlaces(runner: GitRunner, target: ListingTarget, roots: Roots, id
 
   return {
     // A path under a root by text gets no request. A UNC or device path gets no request and stays outside, as a location only.
-    async decide(paths: readonly string[]): Promise<PlaceFailure | null> {
+    // `late`: a shorter bound than the walk deadline of the shell.
+    async decide(paths: readonly string[], late?: AbortSignal): Promise<PlaceFailure | null> {
       if (signal.aborted) return { ok: false, stop: "canceled" };
       const open = [...new Set(paths)].filter((path) => !places.has(path));
       const asked = new Set<string>();
@@ -634,8 +745,9 @@ function createPlaces(runner: GitRunner, target: ListingTarget, roots: Roots, id
       }
       const chunks: [string, string][][] = [];
       for (let at = 0; at < forms.length; at += IDENTITY_PATHS) chunks.push(forms.slice(at, at + IDENTITY_PATHS));
+      const stop = late === undefined ? signal : AbortSignal.any([signal, late]);
       // Every chunk settles before the decision ends, so no identity call outlives the listing.
-      const settled = await Promise.allSettled(chunks.map((chunk) => runner.identities(operationId, context, chunk.map(([, form]) => form), signal)));
+      const settled = await Promise.allSettled(chunks.map((chunk) => runner.identities(operationId, context, chunk.map(([, form]) => form), stop)));
       const answers: (unknown[] | WalkStop)[] = [];
       for (const result of settled) {
         if (result.status === "fulfilled") answers.push(result.value);
@@ -645,7 +757,7 @@ function createPlaces(runner: GitRunner, target: ListingTarget, roots: Roots, id
       if (signal.aborted) return { ok: false, stop: "canceled" };
       for (const [i, chunk] of chunks.entries()) {
         const answer = answers[i]!;
-        if (!Array.isArray(answer)) return { ok: false, stop: answer.stop };
+        if (!Array.isArray(answer)) return { ok: false, stop: late?.aborted ? "deadline" : answer.stop };
         // Contract §6 "Errors": a malformed reply fails the call with PROCESS_OWNERSHIP_FAILED.
         if (answer.length !== chunk.length) return { ok: false, code: "PROCESS_OWNERSHIP_FAILED" };
         for (const [j, [path]] of chunk.entries()) {
@@ -989,6 +1101,25 @@ function createFactReader(runner: ListingRunner, target: ListingTarget, roots: R
   };
 }
 
+// The home folder of the Git of `workspace`, for the memory of the session. Null: Git can have none.
+// Git exits 128 without a home folder and also for a configuration file that it cannot read, so that code names no cause.
+async function gitHome(runner: GitRunner, { workspace: w, operationId, signal }: ListingTarget): Promise<string | null | ListingFailure> {
+  const stdout = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+  const stderr = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+  const context = { contextKind: "registeredOperation" as const, gitInstallationId: w.gitInstallationId, repositoryId: w.repositoryId };
+  try {
+    const exit = await runner.run({ operationId, context, arguments: homeFolderArgs(), environmentPolicy: "read", limits: { deadlineMs: GIT_PROCESS_DEADLINE_MS }, stdout, stderr, signal });
+    if (signal.aborted) return { ok: false, stop: "canceled" };
+    if (exit.deadline) return { ok: false, stop: "deadline" };
+    const { text, exact } = decode(stdout.take());
+    if (exit.exitCode === 128) return null;
+    return exit.exitCode === 0 && exact && text.endsWith("/\0") ? text.slice(0, -2) : { ok: false, code: "GIT_FAILED" };
+  } catch (error) {
+    if (error instanceof RunnerRefusal) return { ok: false, code: error.code };
+    throw error;
+  }
+}
+
 // Contract §7 fact table, column "Listed as a hook". hook.c `find_hook`: POSIX Git lists an entry after `access(X_OK)`.
 // Git for Windows lists each existing entry.
 function listedHook(walked: Walked, rules: Rules): boolean {
@@ -1080,7 +1211,20 @@ export interface ChangeFiles {
   complete: boolean;
 }
 
-// Git `config.c` `do_git_config_sequence` and `handle_path_include`, resolved from the `git var` lines, the environment seam, and the listing.
+// Git `config.c` `git_config_include`: `include.path` has no subsection, and `includeIf.<condition>.path` has one.
+const includeKey = (parts: KeyParts | null): boolean => parts !== null && parts.variable === "path" && (parts.section === "include" ? parts.subsection === null : parts.section === "includeif" && parts.subsection !== null);
+
+// Git `config.c` `handle_path_include`: the target file of an include entry. Null: the service cannot resolve it.
+// Undefined: a relative target without a file origin, which Git refuses.
+function includeTarget(entry: ConfigEntry, layout: Layout): string | null | undefined {
+  const target = entry.value === null || !entry.exact ? null : interpolatePath(entry.value, layout.home);
+  if (target === null) return null;
+  if (layout.rules.isAbsolute(target)) return resolveIn(layout, target);
+  const file = originFile(entry, layout);
+  return file === null ? undefined : layout.rules.path.resolve(layout.rules.path.dirname(file), target);
+}
+
+// Git `config.c` `do_git_config_sequence`, resolved from the `git var` lines, the environment seam, and the listing.
 // `configFiles` holds the kept `git var` lines of the installation (contract §7 "Configuration file paths"). Git already applied its overrides to them.
 function configPaths(entries: readonly ConfigEntry[], roots: Roots, layout: Layout, configFiles: readonly string[] | undefined): { paths: string[]; complete: boolean } {
   const { rules } = layout;
@@ -1097,15 +1241,10 @@ function configPaths(entries: readonly ConfigEntry[], roots: Roots, layout: Layo
   // Contract §8: `config.worktree` is a candidate when `extensions.worktreeConfig` is set.
   if (entries.some((e) => e.key === "extensions.worktreeconfig" && parseMaybeBool(e.value) === 1)) add(rules.path.join(roots.paths.gitDirectory, "config.worktree"));
   for (const entry of entries) {
-    const parts = keyParts(entry.key);
-    if (parts === null || parts.variable !== "path" || !(parts.section === "include" ? parts.subsection === null : parts.section === "includeif" && parts.subsection !== null)) continue;
-    if (entry.value === null) continue;
-    const target = interpolatePath(entry.value, layout.home);
-    const file = originFile(entry, layout);
-    if (target === null || !entry.exact) complete = false;
-    else if (rules.isAbsolute(target)) add(target);
-    // A relative include needs a file origin. Git refuses another one.
-    else if (file !== null) paths.push(rules.path.resolve(rules.path.dirname(file), target));
+    if (!includeKey(keyParts(entry.key)) || entry.value === null) continue;
+    const target = includeTarget(entry, layout);
+    if (target === null) complete = false;
+    else if (target !== undefined) paths.push(target);
   }
   const seen = new Set<string>();
   return { paths: paths.filter((path) => !seen.has(folded(rules, path)) && seen.add(folded(rules, path))), complete };
@@ -1154,6 +1293,10 @@ export interface TrustListing {
   files: { integrations: (FileState | null)[]; folder: (FileState | null)[] };
   // Contract §12 "Trust": a submodule listing whose repository-controlled hooks folder lies outside the roots. It lists no hook of that folder.
   hooksOutside?: true;
+  // Contract §12 "Trust": the `core.hooksPath` entry of a submodule listing whose hooks folder lies inside the roots. It holds no relative value.
+  hooksWithin?: ConfigEntry;
+  // Contract §7 "Git folder inside the worktree", for the Git directory of a submodule listing.
+  storeWithin?: true;
   // Contract §11 "Change polling": the index digest of the first phase-1 request, when the target asked for it.
   index?: WslIndexResult;
 }
@@ -1201,7 +1344,7 @@ export async function listTrust(runner: ListingRunner, target: ListingTarget, en
   const inputLimited = config.stdout.limited || hooks.stdout.limited || config.stdout.bytes + hooks.stdout.bytes > TRUST_INPUT_BYTES;
   if (!config.stdout.limited && config.exit.exitCode !== 0) return { ok: false, code: "GIT_FAILED" };
   if (!hooks.stdout.limited && hooks.exit.exitCode !== 0) return { ok: false, code: "GIT_FAILED" };
-  const entries = parseConfigListing(config.stdout.take(), config.stdout.limited);
+  const entries = parseConfigListing(config.stdout.take(), config.stdout.limited, workspace.repositoryId);
   if (entries === null) return { ok: false, code: "MALFORMED_GIT_OUTPUT" };
   let hooksText: string | null = null;
   if (!hooks.stdout.limited) {
@@ -1210,11 +1353,11 @@ export async function listTrust(runner: ListingRunner, target: ListingTarget, en
     if (text === null || !text.exact || text.text.includes("\n")) return { ok: false, code: "MALFORMED_GIT_OUTPUT" };
     hooksText = text.text;
   }
-  return buildListing(runner, target, entries, hooksText, inputLimited, viewOf(workspace, environment), configFiles);
+  return buildListing(runner, target, entries, hooksText, inputLimited, environment, configFiles);
 }
 
 // Contract §12 "Trust": the listing of a submodule Git directory from its own `config list` output. `root` is the folder where Git runs its programs.
-// `hooksDirectory` is the absolute hooks folder, or null. The workspace roots decide inside and outside.
+// `hooksDirectory` is the absolute hooks folder, or null. Undefined: no Git directory names it, so an absolute or `~/` value of `entries` does. The workspace roots decide inside and outside.
 // A path below `gitDirectory` but outside the roots is repository-controlled, as a location only (contract §6 "File facts").
 // A null `gitDirectory`: a `clone` row before its clone.
 export function listSubmoduleTrust(
@@ -1222,22 +1365,30 @@ export function listSubmoduleTrust(
   target: ListingTarget,
   environment: ServiceEnvironment,
   entries: ConfigEntry[],
-  hooksDirectory: string | null,
+  hooksDirectory: string | null | undefined,
   submodule: { root: string; gitDirectory: string | null },
 ): Promise<ListingOutcome> {
-  return buildListing(runner, target, entries, hooksDirectory, false, viewOf(target.workspace, environment), undefined, submodule);
+  return buildListing(runner, target, entries, hooksDirectory, false, environment, undefined, submodule);
 }
 
 async function buildListing(
   runner: ListingRunner,
   target: ListingTarget,
   entries: ConfigEntry[],
-  hooksText: string | null,
+  hooksText: string | null | undefined,
   inputLimited: boolean,
-  view: View,
+  environment: ServiceEnvironment,
   configFiles: readonly string[] | undefined,
   submodule?: { root: string; gitDirectory: string | null },
 ): Promise<ListingOutcome> {
+  const { homes, silent } = memoryOf(environment);
+  const installation = target.workspace.gitInstallationId;
+  if (viewOf(target.workspace, environment).home === undefined && entries.some((e) => /~(\/|$)/.test(e.value ?? ""))) {
+    const home = await gitHome(runner, target);
+    if (typeof home === "object" && home !== null) return home;
+    if (home !== null) homes.set(installation, home);
+  }
+  const view = viewOf(target.workspace, environment);
   const { rules, path } = view;
   const roots = rootsOf(view.roots, rules);
   const layout: Layout = {
@@ -1248,16 +1399,17 @@ async function buildListing(
     home: view.home,
   };
   // Contract §7: resolve the printed directory against the directory where Git ran.
-  const hooksDirectory = hooksText === null ? null : resolveIn(layout, hooksText);
+  const hooksPath = entries.findLast((e) => e.key === "core.hookspath");
+  const hooksNamed = hooksPath?.exact ? interpolatePath(hooksPath.value ?? "", layout.home) : null;
+  const hooksRelative = hooksNamed !== null && !rules.isAbsolute(hooksNamed);
+  const hooksAt = hooksText === undefined ? (hooksRelative ? null : hooksNamed) : hooksText;
+  const hooksDirectory = hooksAt === null ? null : resolveIn(layout, hooksAt);
   const places = createPlaces(runner, target, roots, view.identityPath);
   const placeFor = (at: string, controlled: boolean): Place => (controlled ? placeByText(at, roots) : places.at(at));
   // Contract §12 "Trust": a submodule Git directory outside the roots is repository-controlled by its Git-printed text. The service reads nothing there.
   const ownGitDirectory = submodule?.gitDirectory == null ? null : componentsOf(submodule.gitDirectory, rules);
-  const inOwnGitDirectory = (at: string): boolean => {
-    if (ownGitDirectory === null) return false;
-    const parts = componentsOf(at, rules);
-    return ownGitDirectory.length <= parts.length && ownGitDirectory.every((part, i) => rules.fold(part) === rules.fold(parts[i]!));
-  };
+  const below = (folder: readonly string[], parts: readonly string[]) => folder.length <= parts.length && folder.every((part, i) => rules.fold(part) === rules.fold(parts[i]!));
+  const inOwnGitDirectory = (at: string): boolean => ownGitDirectory !== null && below(ownGitDirectory, componentsOf(at, rules));
   const inRepository = (at: string): boolean => places.at(at).inside || inOwnGitDirectory(at);
 
   // Contract §7 "Repository-controlled resolution", the two entry rules. An origin that Git printed in another encoding counts as inside.
@@ -1269,6 +1421,33 @@ async function buildListing(
   }
   const originFailure = await places.decide(origins);
   if (originFailure !== null) return originFailure;
+  // Git reads no target of an inactive condition, so a target without a place must not end the listing. It counts as inside the roots.
+  const targets = [...new Set(entries.map((e) => (repositoryScope(e) || !includeKey(keyParts(e.key)) ? null : includeTarget(e, layout))))].filter((t) => typeof t === "string");
+  const silentKey = (at: string) => view.identityPath(at) ?? at;
+  const unplaced = new Set(targets.filter((at) => silent.has(silentKey(at))));
+  // The retries of one listing share the deadline.
+  const targetsLate = targets.length === 0 ? undefined : AbortSignal.timeout(INCLUDE_TARGET_DEADLINE_MS);
+  const placeTargets = async (paths: readonly string[]): Promise<PlaceFailure | null> => {
+    const failure = await places.decide(paths, targetsLate);
+    if (failure === null) return null;
+    const stop = "stop" in failure ? failure.stop : null;
+    if (stop === "canceled") return failure;
+    // A request that got no answer in time names no slow target, so all its targets count. One wait is enough.
+    if (stop === null && paths.length > 1) {
+      for (const at of paths) {
+        const ended = await placeTargets([at]);
+        if (ended !== null) return ended;
+      }
+      return null;
+    }
+    for (const at of paths) {
+      unplaced.add(at);
+      if (stop === "deadline") silent.add(silentKey(at));
+    }
+    return null;
+  };
+  const targetStop = await placeTargets(targets.filter((at) => !unplaced.has(at)));
+  if (targetStop !== null) return targetStop;
   const entryControlled = (entry: ConfigEntry): boolean => {
     if (repositoryScope(entry)) return true;
     const file = originFile(entry, layout);
@@ -1284,7 +1463,8 @@ async function buildListing(
     const kind = parts && programKey(parts);
     // Git runs every `credential.helper` value in order (credential.c), so each one counts. The `core.gitProxy` entry that matches the host decides, so each one counts too.
     // Each remote URL, `vcs`, and `insteadOf` entry counts. An empty value of the `helper` form can still count (`selectsHelper`).
-    const each = kind !== null && (kind.form === "credential" || kind.form === "proxy" || kind.form === "helper");
+    // Git runs every `gc.recentObjectsHook` (git-config(1)). remote.c `handle_config` takes the first `uploadpack` and `receivepack`, not the last.
+    const each = kind !== null && (kind.form === "credential" || kind.form === "proxy" || kind.form === "helper" || parts!.section === "gc" || parts!.section === "remote");
     if (!kind || (!each && last.get(entry.key) !== entry) || entry.value === null || (entry.value === "" && kind.form !== "helper")) continue;
     if (kind.form === "proxy" && proxyCommand(entry.value) === "") continue;
     if (kind.form === "helper" && !selectsHelper(parts!, entry.value)) continue;
@@ -1293,7 +1473,6 @@ async function buildListing(
     const program = entry.exact ? programOf(kind.form, entry.value, layout.home, rules) : ({ kind: "unresolved" } as const);
     programs.push({ entry, kind, program, controlled: entryControlled(entry) });
   }
-  const hooksPath = last.get("core.hookspath");
   const hooksPathControlled = hooksPath !== undefined && entryControlled(hooksPath);
   // Feature 004 plan.md D12: without a `mergetool.<tool>.path` value, git-mergetool--lib runs the program of `translate_merge_tool_path`.
   // No contract table names that program, so every `PATH` entry counts, not one file name.
@@ -1341,6 +1520,7 @@ async function buildListing(
   const folderPlace = hooksDirectory === null ? outside : placeFor(hooksDirectory, hooksPathControlled);
   // Contract §12 "Trust": a repository-controlled submodule hooks folder outside the roots enters the list as a location only.
   const hooksOutside = submodule !== undefined && hooksDirectory !== null && !folderPlace.inside && (hooksPathControlled || inOwnGitDirectory(hooksDirectory));
+  const hooksWithin = submodule !== undefined && folderPlace.inside && !hooksRelative ? hooksPath : undefined;
   const eventAt = (folder: Inside, name: string): Inside => ({ inside: true, root: folder.root, below: [...folder.below, name] });
   const starts: Inside[] = [];
   if (folderPlace.inside) {
@@ -1372,15 +1552,17 @@ async function buildListing(
       for (const suffix of rules.hookSuffixes) {
         const entry = walkedAt(eventAt(folderPlace, event + suffix));
         // hook.c `find_hook`: Git for Windows tries `<event>.exe` only when `<event>` does not exist.
-        if (entry.kind === "fact" && entry.fact.kind === "absent") continue;
-        if (listedHook(entry, rules)) listedFolder.push({ hook: { event, path: rules.path.join(hooksDirectory!, event + suffix) }, walked: entry });
+        // An entry that is a link counts without a target and without the execute bit. The hops of the folder come first.
+        const linked = entry.hops.length > folderWalk!.hops.length;
+        if (entry.kind === "fact" && entry.fact.kind === "absent" && !linked) continue;
+        if (linked || listedHook(entry, rules)) listedFolder.push({ hook: { event, path: rules.path.join(hooksDirectory!, event + suffix) }, walked: entry });
         break;
       }
     }
   }
   // Only a folder inside a root lists entries, so each listed hook is repository-controlled.
   const folder = listedFolder.map(({ hook }) => ({ ...hook, repositoryControlled: true }));
-  const folderUnlisted = folderWalk !== null && folderWalk.kind !== "fact";
+  const folderUnlisted = folderWalk !== null && (folderWalk.kind !== "fact" || (folderWalk.fact.kind === "absent" && folderWalk.hops.length > 0));
 
   // Fingerprint order: program integrations in listing order, then hooks-folder hooks in event order.
   const lookups = new Map<ProgramIntegration, BareLookup>();
@@ -1491,16 +1673,50 @@ async function buildListing(
     return p !== null && p.section === "protocol" && p.variable === "allow" && entryControlled(e);
   });
   const protocolControlled = protocolEntries.length > 0;
+  // A remote that only the user's settings name counts when the repository holds its legacy file. The service cannot look for a name that is no file name.
+  const noUrl = remotesWithoutUrl(entries);
+  for (const name of noUrl) {
+    if (entries.some((e) => remoteOf(e) === name && entryControlled(e)) || !layout.rules.isComponent(name)) continue;
+    const files = await reader.walk(["remotes", "branches"].map((folder): Inside => ({ inside: true, root: "commonDirectory", below: [folder, name] })));
+    if (!(files instanceof Map)) return files;
+    if ([...files.values()].every((at) => at.kind === "fact" && at.fact.kind === "absent")) noUrl.delete(name);
+  }
+  // The LFS smudge filter connects with the same keys, so they take its classes and `sync`.
+  const connectionEntries = entries.filter((e) => {
+    const p = keyParts(e.key);
+    const remote = remoteOf(e);
+    if (remote !== null && noUrl.has(remote)) return true;
+    return p !== null && (connectionKey(p) || (layout.rules.path.sep === "\\" && urlKey(p) && namesHost(e.value ?? ""))) && entryControlled(e);
+  });
+  const connection = connectionEntries.length > 0;
+  // Contract §7 "Include keys".
+  const includes = entries.filter((e) => {
+    if (!includeKey(keyParts(e.key))) return false;
+    if (entryControlled(e)) return true;
+    const target = includeTarget(e, layout);
+    // Contract §7 "Home folder": without the folder, the place of a `~/` target stays unknown.
+    if (target === null && layout.home === undefined && e.exact && /^~(\/|$)/.test(e.value ?? "")) return true;
+    return typeof target === "string" && (unplaced.has(target) || inRepository(target));
+  });
+  // Contract §7 "Git folder inside the worktree". Git `read-cache.c` `verify_path` takes the name `.git` in each letter case.
+  const { worktreeRoot: top, gitDirectory, commonDirectory } = roots.components;
+  const openIn = (parts: readonly string[]) => below(top, parts) && !parts.slice(top.length).some((part) => part.toLowerCase() === ".git");
+  const openStore = openIn(gitDirectory) || openIn(commonDirectory);
+  const treeEntry = openStore ? last.get("core.worktree") : undefined;
+  const all = inputLimited || openStore || includes.length > 0;
+  // Contract §7 "Hooks folder inside the repository".
+  const hooksPathCounts = hooksPath !== undefined && (hooksPathControlled || folderPlace.inside);
+  const hooksFolder = hooksPathCounts || folderUnlisted;
   const approvalRequired = {
-    reads: inputLimited || integrations.some((i) => i.reads && i.repositoryControlled),
-    commit: inputLimited || hooksPathControlled || folderUnlisted || commitHooks || integrations.some((i) => i.commit && i.repositoryControlled),
-    sync: inputLimited || hooksPathControlled || folderUnlisted || protocolControlled || activeHooks.some((h) => SYNC_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.sync && i.repositoryControlled),
-    workbench: inputLimited || hooksPathControlled || folderUnlisted || activeHooks.some((h) => WORKBENCH_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.workbench && i.repositoryControlled),
+    reads: all || integrations.some((i) => i.reads && i.repositoryControlled),
+    commit: all || hooksFolder || commitHooks || integrations.some((i) => i.commit && i.repositoryControlled),
+    sync: all || hooksFolder || protocolControlled || connection || activeHooks.some((h) => SYNC_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.sync && i.repositoryControlled),
+    workbench: all || hooksFolder || connection || activeHooks.some((h) => WORKBENCH_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.workbench && i.repositoryControlled),
     // Feature 004 plan.md D12: the script runs `git add`, which can run `post-index-change` (research.md R9).
-    mergetool: inputLimited || hooksPathControlled || folderUnlisted || activeHooks.some((h) => h.event === "post-index-change" && h.repositoryControlled) || integrations.some((i) => i.mergetool && i.repositoryControlled),
+    mergetool: all || hooksFolder || connection || activeHooks.some((h) => h.event === "post-index-change" && h.repositoryControlled) || integrations.some((i) => i.mergetool && i.repositoryControlled),
     // Feature 013 plan.md D4: `git difftool` and `cat-file --filters` run no hook, and both pass `--no-optional-locks`, so no index write runs one.
-    difftool: inputLimited || integrations.some((i) => i.difftool && i.repositoryControlled),
-    revision: inputLimited || integrations.some((i) => i.revision && i.repositoryControlled),
+    difftool: all || connection || integrations.some((i) => i.difftool && i.repositoryControlled),
+    revision: all || connection || integrations.some((i) => i.revision && i.repositoryControlled),
     open: true as const,
   };
   const config = configPaths(entries, roots, layout, configFiles);
@@ -1514,20 +1730,28 @@ async function buildListing(
       fingerprint: digest.hex(),
       inputLimited,
       approvalRequired,
-      programs: programNames(activeHooks, hooksDirectory, integrations, [...(hooksPathControlled ? [hooksPath!] : []), ...protocolEntries], folderUnlisted),
+      programs: programNames(activeHooks, hooksDirectory, integrations, [...(hooksPathCounts ? [hooksPath] : []), ...protocolEntries, ...includes, ...(treeEntry === undefined ? [] : [treeEntry])], connectionEntries, folderUnlisted),
       changeFiles: { configPaths: config.paths, programFiles: reader.programFiles, complete: config.complete },
       files: { integrations: integrationFiles, folder: folderFiles },
+      ...(hooksWithin === undefined ? {} : { hooksWithin }),
+      ...(ownGitDirectory !== null && openIn(ownGitDirectory) ? { storeWithin: true as const } : {}),
       ...(hooksOutside ? { hooksOutside: true as const } : {}),
       ...(reader.index() === undefined ? {} : { index: reader.index() }),
     },
   };
 }
 
-// githooks(5) `post-rewrite`: `git commit --amend` runs it. The 001 class `commit` lists no such event, so an amend also needs approval for it.
-export function rewriteHooks(listing: Pick<TrustListing, "hooks">): boolean {
+// An active repository-controlled hook of `event`, for an action that runs a hook outside the event list of its class.
+export function controlledHook(listing: Pick<TrustListing, "hooks">, event: string): boolean {
   const { configured, folder } = listing.hooks;
-  return [...configured.filter((h) => !h.disabled && !h.eventDisabled), ...folder].some((h) => h.event === "post-rewrite" && h.repositoryControlled);
+  return [...configured.filter((h) => !h.disabled && !h.eventDisabled), ...folder].some((h) => h.event === event && h.repositoryControlled);
 }
+
+// githooks(5) `post-rewrite`: `git commit --amend` runs it. The 001 class `commit` lists no such event, so an amend also needs approval for it.
+export const rewriteHooks = (listing: Pick<TrustListing, "hooks">): boolean => controlledHook(listing, "post-rewrite");
+
+// builtin/am.c runs these hooks for a rebase with the apply backend. No class lists them.
+export const applyHooks = (listing: Pick<TrustListing, "hooks">): boolean => ["applypatch-msg", "pre-applypatch", "post-applypatch"].some((event) => controlledHook(listing, event));
 
 // Plan.md D14: a name that is empty, that holds invalid UTF-8, or that holds a character of the Unicode general category Cc, Cf, Zl, or Zp
 // shows as this text. Such a character, such as U+202E RIGHT-TO-LEFT OVERRIDE, can make a name read differently from its bytes.
@@ -1538,13 +1762,14 @@ export const shownName = (text: string, exact = true): string => (!exact || text
 
 // Feature 004 data-model §10 `programs` and contract Δ6 `details`: each repository-controlled program by name and scope, never a value.
 // Every text is redacted (contract §7 "URL user information") and passes `shownName`. A kind lists at most 20 names, then the count of the others.
-// `keys`: the repository-controlled `core.hooksPath` and `protocol.allow` entries, which need approval without a program of their own.
+// `keys`: the `core.hooksPath`, `protocol.allow`, `core.worktree`, and include entries that need approval without a program of their own.
 // `folderUnlisted`: plan.md D14. The listing cannot read the hooks folder, which then needs approval without a named hook.
 function programNames(
   hooks: readonly ((ConfiguredHook & { repositoryControlled: boolean }) | (FolderHook & { repositoryControlled: boolean }))[],
   hooksDirectory: string | null,
   integrations: readonly ProgramIntegration[],
   keys: readonly ConfigEntry[],
+  connection: readonly ConfigEntry[],
   folderUnlisted: boolean,
 ): TrustDetails {
   const kinds = {
@@ -1555,6 +1780,7 @@ function programNames(
     mergeTools: [] as TrustDetails["mergeTools"]["names"],
     signing: [] as TrustDetails["signing"]["names"],
     other: [] as TrustDetails["other"]["names"],
+    connection: [] as TrustDetails["connection"]["names"],
   };
   const seen = new Set<string>();
   // Two names that both show as UNSHOWN_NAME stay two names, so `add` compares the texts before `shownName`.
@@ -1584,12 +1810,13 @@ function programNames(
     else if (subsection === null && (section === "merge" || section === "diff") && (variable === "tool" || variable === "guitool")) add("mergeTools", { tool: redactUrlUserInfo(entry.value ?? ""), scope }, exact);
     else if (section === "mergetool" || section === "difftool") add("mergeTools", { tool: redactUrlUserInfo(subsection!), scope }, exact);
     else if (section === "gpg") add("signing", { key: redactUrlUserInfo(key), scope }, exact);
-    // A `hook.<name>.command` program shows as its hooks. A program of no class needs no approval, such as `diff.<driver>.textconv`.
+    // A `hook.<name>.command` program shows as its hooks. A program of no class needs no approval, such as `diff.external`.
     else if (section !== "hook" && (reads || commit || sync || workbench || difftool || revision)) add("other", { key: redactUrlUserInfo(key), scope }, exact);
   }
   for (const entry of keys) add("other", { key: redactUrlUserInfo(entry.key), scope: entry.scope }, entry.exact);
+  for (const entry of connection) add("connection", { key: redactUrlUserInfo(entry.key), scope: entry.scope }, entry.exact);
   const capped = <T>(items: T[]) => ({ names: items.slice(0, TRUST_DIALOG_NAMES), more: Math.max(0, items.length - TRUST_DIALOG_NAMES) });
-  return { hooks: capped(kinds.hooks), filters: capped(kinds.filters), monitors: capped(kinds.monitors), mergeDrivers: capped(kinds.mergeDrivers), mergeTools: capped(kinds.mergeTools), signing: capped(kinds.signing), other: capped(kinds.other) };
+  return { hooks: capped(kinds.hooks), filters: capped(kinds.filters), monitors: capped(kinds.monitors), mergeDrivers: capped(kinds.mergeDrivers), mergeTools: capped(kinds.mergeTools), signing: capped(kinds.signing), other: capped(kinds.other), connection: capped(kinds.connection) };
 }
 
 const SHELL_COMMAND = "<shell command>";
@@ -1841,7 +2068,7 @@ export function createTrust({ runner, environment, configFiles = () => undefined
         const entry = listing.entries.findLast((e) => e.key === key);
         if (entry === undefined) continue;
         if (!entry.exact || entry.value === null) return null;
-        const path = interpolatePath(entry.value.replace(/^:\(optional\)/, ""), environmentValue(environment, "HOME"));
+        const path = interpolatePath(entry.value.replace(/^:\(optional\)/, ""), viewOf(w, environment).home);
         if (path === null) return null;
         if (path !== "") files.push(NATIVE.path.resolve(w.worktreeRoot, path));
       }

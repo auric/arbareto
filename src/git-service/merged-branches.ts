@@ -9,19 +9,20 @@ import { deleteSteps } from "./branch-ops";
 import { isObjectId, isRefName } from "./commands";
 import { createCollector } from "./git-runner";
 import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
-import { heldElsewhere, readWorktrees, refTarget, unavailable } from "./ref-facts";
+import { fileCheck, heldElsewhere, isHeadBranch, readWorktrees, refTarget, unavailable } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { changedRefs, changes } from "./sync";
 import { remoteHeadArgs } from "./sync-commands";
 import { observe } from "./sync-integrate";
 import { parseSymref } from "./sync-parsers";
-import { readOut, readWave, refKey, refText } from "./sync-review";
+import { copyRefs, dropRef, readOut, readWave, refKey, refText } from "./sync-review";
 import { parseConfigListing, type ConfigEntry } from "./trust";
 import { localConfigArgs, mergedArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
 const HEADS = "refs/heads/";
-type Reason = "other-worktree" | "head-unresolved" | "config-in-include" | "invalid-name";
+type Operation = "rebase" | "bisect";
+type Reason = "other-worktree" | "head-unresolved" | "config-in-include" | "letter-case" | "invalid-name";
 
 interface Row {
   ref: string;
@@ -29,6 +30,7 @@ interface Row {
   section: boolean;
   reason: Reason | null;
   worktree: string | null;
+  operation?: Operation;
   defaultOf: string | null;
 }
 
@@ -78,7 +80,7 @@ async function sections(ctx: ObserveContext, names: readonly string[], entries: 
   const read = await readOut(ctx, localConfigArgs(), TRUST_INPUT_BYTES);
   if ("limited" in read) return { code: "OUTPUT_LIMIT" };
   if (!("value" in read)) return read;
-  const local = parseConfigListing(read.value, false);
+  const local = parseConfigListing(read.value, false, ctx.workspace.repositoryId);
   if (local === null) return { code: "MALFORMED_GIT_OUTPUT" };
   for (const [name, c] of counts) c.own = of(local, name);
   return { value: counts };
@@ -100,37 +102,41 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
     const parsed = parseMerged(listing.value, of);
     if (parsed === null) return { code: "MALFORMED_GIT_OUTPUT" };
     // Spec FR-031: the current branch and the target are not listed.
-    const current = head.state === "detached" ? null : refKey(head.target);
-    const listed = parsed.filter((l) => l.key !== current && l.key !== refKey(p.target));
+    const { records } = worktrees.value;
+    const listed = parsed.filter((l) => !isHeadBranch(records, head, l.key) && l.key !== refKey(p.target));
     // Spec FR-033: `mergedArgs` stops the read one row above the bound.
     if (listed.length > MERGED_BATCH_ROWS) return unavailable("limit");
 
     const valid = listed.filter((l) => named(l.key) && (l.remote === "" || named(l.remote)));
     const remotes = [...new Set(valid.filter((l) => l.upstream !== "" && l.remote !== "" && l.remote !== ".").map((l) => refText(l.remote)))];
     const names = valid.map((l) => refText(l.key).slice(HEADS.length));
-    const second = await readWave([Promise.all(remotes.map((remote) => defaultRef(ctx, remote))), sections(ctx, names, common.listing.entries)]);
+    const second = await readWave([Promise.all(remotes.map((remote) => defaultRef(ctx, remote))), sections(ctx, names, common.listing.entries), Promise.all(names.map((name) => fileCheck(ctx, `${HEADS}${name}`)))]);
     if (isStop(second)) return second;
-    const [defaults, counts] = second;
+    const [defaults, counts, files] = second;
     const failed = defaults.find((d) => !("value" in d));
     if (failed !== undefined && !("value" in failed)) return failed;
     if (!("value" in counts)) return counts;
+    const unreadable = files.find((f) => !("value" in f) && !("refused" in f));
+    if (unreadable !== undefined && !("value" in unreadable)) return unreadable;
+    const twins = new Set(names.filter((_, i) => "refused" in files[i]!));
     const defaultKeys = new Map(remotes.map((remote, i) => [remote, (defaults[i] as { value: string | null }).value]));
 
     const rows: Row[] = listed.map((l) => {
       const ref = refText(l.key);
       const remote = l.remote === "" ? null : refText(l.remote);
       if (!named(l.key) || (l.remote !== "" && !named(l.remote))) return { ref, oid: l.oid, section: false, reason: "invalid-name", worktree: null, defaultOf: null };
-      const held = heldElsewhere(worktrees.value.records, ref, head);
+      const held = heldElsewhere(records, ref, head);
       const count = counts.value.get(ref.slice(HEADS.length))!;
-      const reason = (held?.result?.reason as Reason | undefined) ?? (count.own < count.listed ? "config-in-include" : null);
+      const reason = (held?.result?.reason as Reason | undefined) ?? (twins.has(ref.slice(HEADS.length)) ? "letter-case" : count.own < count.listed ? "config-in-include" : null);
       const worktree = typeof held?.result?.worktree === "string" ? held.result.worktree : null;
+      const operation = held?.result?.operation as Operation | undefined;
       const defaultOf = remote !== null && l.upstream !== "" && defaultKeys.get(remote) === l.upstream ? remote : null;
-      return { ref, oid: l.oid, section: count.own > 0, reason, worktree, defaultOf };
+      return { ref, oid: l.oid, section: count.own > 0, reason, worktree, ...(operation === undefined ? {} : { operation }), defaultOf };
     });
     const plan = {
       target: p.target,
       targetOid: target.value,
-      rows: rows.map((r) => ({ ref: r.ref, oid: r.oid, available: r.reason === null, reason: r.reason, worktree: r.worktree, checked: r.reason === null && r.defaultOf === null, defaultOf: r.defaultOf })),
+      rows: rows.map((r) => ({ ref: r.ref, oid: r.oid, available: r.reason === null, reason: r.reason, worktree: r.worktree, ...(r.operation === undefined ? {} : { operation: r.operation }), checked: r.reason === null && r.defaultOf === null, defaultOf: r.defaultOf })),
     };
     // Plan.md D5: the open review gives the rows and no token.
     if (p.branches === undefined) return { bound: { targetOid: target.value, rows, branches: null }, plan, token: false };
@@ -164,7 +170,7 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
     if (!("value" in o)) return r.unknown(o, { action });
     const { refs, head, state, lock } = o.value;
     // Spec FR-039: the fresh listing gives the lists.
-    const fresh = (row: Row) => refs.get(refKey(row.ref));
+    const fresh = (row: Row) => refs.oids.get(refKey(row.ref));
     const failed = stop === null || stop.end.canceled ? null : { ref: stop.row.ref, reason: fresh(stop.row) !== undefined && fresh(stop.row) !== stop.row.oid ? ("moved" as const) : ("step-failed" as const) };
     const result = {
       action,
@@ -173,8 +179,8 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
       failed,
       untouched: order.filter((row) => fresh(row) !== undefined && row.ref !== failed?.ref).map((row) => row.ref),
     };
-    const expected = new Map(r.before.refs);
-    for (const row of order) expected.delete(refKey(row.ref));
+    const expected = copyRefs(r.before.refs);
+    for (const row of order) dropRef(expected, refKey(row.ref));
     const sameState = !lock && Bun.deepEquals(head, r.common.head, true) && state === r.common.operationState;
     conclude(
       r,

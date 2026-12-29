@@ -52,9 +52,13 @@ export const ERROR_CODES_BY_CATEGORY = {
   release: ["RELEASE_LINK_UNAVAILABLE", "RELEASE_LINK_OPEN_FAILED"],
   // Feature 018 contract Δ3 `setUpdateCheck`. The contract gives this code no 001 category.
   update: ["UNAVAILABLE_LOCAL_BUILD"],
+  // Feature 018 contract Δ1 `openTerminal` and `openRepositoryFolder`, and Δ3 `setTerminal`. The contract gives these codes no 001 category.
+  tools: ["PROGRAM_MISSING", "FOLDER_MISSING", "FOLDER_REFUSED", "START_FAILED", "SETTINGS_NOT_SAVED"],
+  // Feature 018 contract Δ3 `setFonts`. The contract gives these codes no 001 category.
+  fonts: ["FONT_NAME_CHARACTER", "FONT_NAME_LENGTH", "FONT_NAME_SPACE"],
   // Feature 020 contract Δ8. The contract gives these codes no 001 category.
-  commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED", "IDENTITY_MISSING"],
-  // Feature 019 and 026 contracts/operations.md: a WSL repository refuses an operation that has no WSL probe script yet.
+  commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED"],
+  // Feature 019 contracts/operations.md: no operation gives this code since 2026-12-24. The 0.1.8 contract has it, so it stays.
   wslRoute: ["WSL_UNSUPPORTED"],
 } as const;
 
@@ -98,6 +102,7 @@ export const SYNC_UNAVAILABLE_REASONS = [
   "push-remote-differs",
   "invalid-config",
   "no-lease",
+  "no-push-destination",
   "ff-only",
   "interactive-rebase",
   "upstream-gone",
@@ -189,6 +194,8 @@ export const REMOTE_REASONS = [
   "remote-missing",
   "remote-exists",
   "remote-name-overlap",
+  "remote-name-case",
+  "remote-refs-exist",
   "invalid-remote-name",
   "invalid-url",
   "credentials-in-url",
@@ -306,6 +313,8 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "merge-in-selection",
   "no-remote-branch",
   "no-upstream",
+  // 0.1.9: the branch shares its ref file with a branch whose name differs in letter case.
+  "letter-case",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;

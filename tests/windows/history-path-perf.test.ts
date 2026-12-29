@@ -204,7 +204,7 @@ describe.skipIf(process.platform !== "win32")("T040 packaged History path budget
                 if (r.state !== "succeeded") throw new Error(`${tag}: load_history reply ${n} after End: ${js(r)}`);
                 if (r.result?.complete === true) break;
               }
-              // End selects the last row after the complete reply (history-view.ts end()). A Home key before that select loses the race.
+              // End selects the last row after the complete reply (history-view.ts end()). A selection key before that select cancels it (019 T050), so the case waits for it.
               await until<boolean>(s.c, "the selected last commit after End", `(() => { const o = (${historyList})?.querySelector('[role=option][aria-selected=true]'); const n = o?.getAttribute('aria-setsize'); return n != null && n !== '-1' && o.getAttribute('aria-posinset') === n; })()`, (v) => v);
               await toFile(s, w);
               await ipcQuiet(ipcOf(s), "the complete History");

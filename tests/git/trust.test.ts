@@ -847,7 +847,7 @@ describe("approval required for reads and for commit (contract §7 \"Mutation tr
       const { environment } = ownGlobal(built, [["core.hooksPath", ".githooks"]]);
       await withService({ name: "t071-global-hooks-path", environment }, async (service) => {
         const { repositoryId, generation } = await service.register(repo);
-        expect((await trustOf(service, repositoryId)).approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: false, mergetool: false });
+        expect((await trustOf(service, repositoryId)).approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: true, mergetool: true });
         const { workspace } = await readBoth(service, repositoryId, generation);
         expect(outcome(workspace)).toEqual(SUCCEEDED);
         expect(ran([canary.log])).toEqual([]);
@@ -1865,7 +1865,7 @@ describe("F07 per-worktree records (contract §7 \"Trust approval store\")", () 
 describe("stale record (contract §7 \"Mutation trust\")", () => {
   // Every repository-controlled integration of F17: filters, monitor, diff tools, and the pre-commit hook.
   function removeIntegrations(repo: string): void {
-    for (const key of ["filter.canary.clean", "filter.proc.process", "core.fsmonitor", "diff.external", "diff.tcv.textconv"]) config(repo, "--unset", key);
+    for (const key of ["filter.canary.clean", "filter.proc.process", "core.fsmonitor", "diff.external", "diff.tcv.textconv", "http.extraheader"]) config(repo, "--unset", key);
     rmSync(join(repo, ".git", "hooks", "pre-commit"));
   }
 
@@ -1995,6 +1995,7 @@ describe("shared listing (contract §7 \"Shared listing\")", () => {
         config(repo, "include.path", slash(target));
         expect(existsSync(target)).toBe(false);
         const { repositoryId } = await service.register(repo);
+        await approve(service, repositoryId);
         // The first read after registration keeps no tuple (contract §7 "Shared listing").
         expect(outcome(await service.readWorkspace(repositoryId))).toEqual(SUCCEEDED);
 
@@ -2143,7 +2144,7 @@ describe("inside and outside (contract §7 \"Inside and outside\")", () => {
       expect(service.runner.calls.slice(from).map((c) => c.arguments.join(" ")).sort()).toEqual([configListArgs().join(" "), hooksPathArgs().join(" ")].sort());
       const hooks = (trust.hooks as ClassifiedHook[]).filter((h) => h.event === "pre-commit");
       expect(hooks.map((h) => ({ folder: h.path !== undefined, repositoryControlled: h.repositoryControlled }))).toEqual([{ folder: true, repositoryControlled: true }]);
-      expect(trust.approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: false, mergetool: false });
+      expect(trust.approvalRequired).toEqual({ reads: false, commit: true, sync: true, workbench: true, mergetool: true });
       // A hooks-folder hook blocks no read (contract §7 "Mutation trust").
       expect(outcome(await service.readWorkspace(repositoryId))).toEqual(SUCCEEDED);
     });
@@ -3276,6 +3277,9 @@ describe("trust class workbench (T033)", () => {
           ["gpg.ssh.defaultKeyCommand", run.command],
           // ll-merge.c `ll_ext_merge` runs a merge driver with `use_shell` (contract Δ7).
           ["merge.canary.driver", `${run.command} %O %A %B`],
+          // A switch runs the LFS smudge filter, and its download runs these programs (`program-keys.test.ts`).
+          ["core.sshCommand", run.command],
+          ["credential.helper", `!${run.command}`],
           // The 001 condition `hooksPathControlled`.
           ["core.hooksPath", ".githooks"],
         ];
@@ -3292,12 +3296,10 @@ describe("trust class workbench (T033)", () => {
           expect(await reviewed(event)).toEqual({ label: event, state: "failed", code: "TRUST_REQUIRED", token: undefined });
           rmSync(join(f.repo, ".git", "hooks", event));
         }
-        // Plan.md D12 lists neither the commit hook nor the transport programs, so a review needs no approval for them.
+        // Plan.md D12 lists neither the commit hook nor the push hook, so a review needs no approval for them.
         const others: [string, () => void][] = [
           ["pre-commit", () => hookAt(f, "pre-commit", run.command)],
           ["pre-push", () => hookAt(f, "pre-push", run.command)],
-          ["core.sshCommand", () => void wb(wbRepoOf(f), ["config", "core.sshCommand", run.command])],
-          ["credential.helper", () => void wb(wbRepoOf(f), ["config", "credential.helper", `!${run.command}`])],
           ["protocol.allow", () => void wb(wbRepoOf(f), ["config", "protocol.allow", "always"])],
         ];
         for (const [label, add] of others) {

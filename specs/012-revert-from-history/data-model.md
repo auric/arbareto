@@ -261,5 +261,5 @@ Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{
 ## 10. View state (renderer, not stored)
 
 - `historyRevert`: `null`, or `{kind, origin, review: "checking" | {plan, token} | {refused: reason}, running: boolean}`. `kind`: `files`, `reset`, `lines`, `pick`, `reset-commit`, `pick-lines`. `origin` names the control that gets the focus back.
-- `marks`: the marked `fileId` values of the commit file list (`markIds()` of `changes/file-tree.ts`). A new listing clears them.
+- `marks`: the marked `fileId` values of the commit file list (`markIds()` of `changes/file-tree.ts`), and the range start. A new listing of the same commit against the same parent keeps them by exact path bytes. A path that the new listing does not hold drops. When the range start drops, the next Shift range marks only its target row. Only another commit, another parent, or a failed read clears the marks.
 - `lines`: the selected line ordinals of one hunk in the History diff. A new patch clears them. A success clears them.

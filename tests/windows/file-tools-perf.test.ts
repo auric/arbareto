@@ -16,14 +16,14 @@ import { closeSync, cpSync, mkdirSync, openSync, readdirSync, readFileSync, rmSy
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { processCreationTime, terminateRecorded } from "../git/win32";
+import { processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
 import { FILE_TOOL_TEXT, saving } from "../../src/frontend/history/file-tools-text";
 import { blobFilterProofArgs } from "../../src/git-service/commands";
 import { appRequest } from "./autofetch-app";
 import { connectPage, freePort, heapAfterGc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { waitEnded, type Member } from "./merge-tool-fixture";
 import { cpuRecord, gitRun } from "./path-tree-perf";
 import { fullWindow, growth, median, mib, perfMemory, RETAIN_MS } from "./perf-memory";
@@ -368,10 +368,9 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
   }, 3 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -446,7 +445,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
   // The diff tool `arb` is the stub in the owned global configuration. A global value is no repository program, so no trust prompt runs for it.
   async function session(label: string, w: World): Promise<Session> {
     if (!isAbsolute(w.repo) || relative(FIXTURE_ROOT, w.repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${js(w.repo)}`);
-    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    const left = processEntries().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
     const top = g(w.repo, ["rev-parse", "--show-toplevel"]).trim();
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
@@ -457,7 +456,7 @@ describe.skipIf(process.platform !== "win32")("T069 packaged file tool budgets",
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

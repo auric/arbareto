@@ -42,6 +42,7 @@ describe("Add form (FR-007, FR-011, FR-012)", () => {
     await click(tool("Add remote"));
     expect(text(page())).toContain("Arbareto does not fetch the new remote. Select Fetch to get its branches.");
     expect(buttons("Cancel", page()).length).toBe(1);
+    expect([...page().querySelectorAll('[data-slot="remote-form"] button')].map((b) => text(b))).toEqual(["Cancel", "Add"]);
     const pending = await submitAddFromOpen(double, "backup", "https://git.example.invalid/b.git");
     expect(pending!.args[1]).toEqual({ action: "remote-change", change: { kind: "add", name: "backup", url: "https://git.example.invalid/b.git" } });
     await answer(pending, reviewed(plan("add", "backup")));
@@ -131,6 +132,21 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
     expect((payloadOf(double).change as { kind: string }).kind).toBe("set-push-url");
   });
 
+  test.each([
+    ["stale-remote", "The remote changed outside Arbareto. Review the new values."],
+    ["remote-exists", "A remote with this name exists."],
+  ])("a run that ends with %s shows the same text in the page and the status bar", async (reason, expected) => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Change URL…"));
+    await type(field("URL"), "https://git.example.invalid/n.git");
+    await click(button("Change URL", page()));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-change", plan: plan("set-url", "origin"), workbenchToken: fixtureId(0x78) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW", result: { action: "remote-change", view: THREE(), reason } });
+    expect(text(page())).toContain(expected);
+    expect(mounted.operations.at(-1)!.outcome).toBe(expected);
+  });
+
   test("a stale refusal shows the stale text and reads the list again", async () => {
     const double = createRemotesDouble(THREE());
     await mountPage(RemotesPage, double);
@@ -209,7 +225,181 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
   });
 });
 
+const form = () => page().querySelector<HTMLElement>('[data-slot="remote-form"]');
+const token = (n: number) => ({ workbenchToken: fixtureId(n), start: true });
+const withToken = (n: number, p: Record<string, unknown>) => succeeded({ action: "remote-change", plan: p, workbenchToken: fixtureId(n) });
+
+// Control mutation: `notesOf` returns no helper line. These cases must fail.
+describe("a remote helper URL shows its program before the change runs (FR-008, plan.md D4)", () => {
+  const HELPER = "Git runs the program git-remote-sample for this remote.";
+  const URL_TEXT = "sample::https://git.example.invalid/r";
+  const helperPlan = (kind: string, remoteName: string) => plan(kind, remoteName, { url: { text: "", hasUserInfo: false, helper: "sample" } });
+  const KINDS = [
+    { kind: "add", open: "Add remote", label: "URL", submit: "Add", subject: "backup" },
+    { kind: "set-url", open: "Change URL…", label: "URL", submit: "Change URL", subject: "origin" },
+    { kind: "set-push-url", open: "Set push URL…", label: "Push URL", submit: "Set push URL", subject: "origin" },
+  ];
+  type Kind = (typeof KINDS)[number];
+  /** Opens the form, sends the first press, and answers its review with a helper. */
+  async function stopped(k: Kind) {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool(k.open));
+    if (k.kind === "add") await type(field("Name"), k.subject);
+    await type(field(k.label), URL_TEXT);
+    await act(async () => field(k.label).focus());
+    await click(button(k.submit, form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x81, helperPlan(k.kind, k.subject)));
+    return { double, mounted };
+  }
+
+  test.each(KINDS)("$kind stops at the review, announces the program, keeps the focus, and runs the reviewed token at the second press", async (k) => {
+    const { double } = await stopped(k);
+    expect(double.of("runWorkbench")).toEqual([]);
+    const alert = form()!.querySelector('[role="alert"]')!;
+    expect(text(alert)).toBe(HELPER);
+    expect(button(k.submit, form()!).getAttribute("aria-describedby")).toBe(alert.id);
+    expect(field(k.label).getAttribute("aria-describedby")).toBe(alert.id);
+    expect(field(k.label).getAttribute("aria-invalid")).toBeNull();
+    expect(document.activeElement === field(k.label)).toBe(true);
+    await click(button(k.submit, form()!));
+    expect(double.of("reviewWorkbench").length).toBe(1);
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x81));
+  });
+
+  test("a held Enter key and the second click of a double-click are no second press", async () => {
+    const { double } = await stopped(KINDS[1]!);
+    const held = (target: HTMLElement, repeat: boolean) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, repeat });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const submit = button("Change URL", form()!);
+    expect([held(field("URL"), true), held(submit, true), held(field("URL"), false), held(submit, false)]).toEqual([true, true, false, false]);
+    await act(async () => void submit.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 })));
+    await settle();
+    expect(double.of("runWorkbench")).toEqual([]);
+    await act(async () => void submit.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })));
+    await settle();
+    expect(double.of("runWorkbench").length).toBe(1);
+  });
+
+  test("an edit of the URL or the name, and a close, start a new review", async () => {
+    const { double } = await stopped(KINDS[0]!);
+    for (const [label, value] of [["URL", `${URL_TEXT}2`], ["Name", "backup2"]] as const) {
+      const before = double.of("reviewWorkbench").length;
+      await type(field(label), value);
+      expect(text(form()!)).not.toContain(HELPER);
+      await click(button("Add", form()!));
+      expect(double.of("reviewWorkbench").length).toBe(before + 1);
+      await answer(double.pending("reviewWorkbench"), withToken(0x82, helperPlan("add", "backup")));
+      expect(text(form()!)).toContain(HELPER);
+    }
+    await click(button("Cancel", form()!));
+    await click(tool("Add remote"));
+    expect(text(form()!)).not.toContain(HELPER);
+    await type(field("Name"), "backup");
+    await type(field("URL"), URL_TEXT);
+    await click(button("Add", form()!));
+    expect(double.of("reviewWorkbench").length).toBe(4);
+    expect(double.of("runWorkbench")).toEqual([]);
+  });
+
+  test("an edit during the review drops its token, and a close during the review keeps the form closed", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    const first = await submitAdd(double, "backup", URL_TEXT);
+    await type(field("URL"), "other::x");
+    await answer(first, withToken(0x81, helperPlan("add", "backup")));
+    expect(field("URL").value).toBe("other::x");
+    expect(text(form()!)).not.toContain(HELPER);
+    await click(button("Add", form()!));
+    await click(button("Cancel", form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x82, helperPlan("add", "backup")));
+    expect(form()).toBeNull();
+    expect(double.of("runWorkbench")).toEqual([]);
+  });
+
+  // Control mutation: drop the `newestForm` check after the review in `send`.
+  test.each(["Cancel", "edit", "close of the page"])("a review without notes: %s during the review runs nothing", async (step) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    const first = await submitAdd(double, "backup", "https://git.example.invalid/b.git");
+    if (step === "Cancel") await click(button("Cancel", form()!));
+    else if (step === "edit") await type(field("URL"), "https://git.example.invalid/c.git");
+    else await fake.unmountPages();
+    await answer(first, withToken(0x81, plan("add", "backup")));
+    expect(double.of("runWorkbench")).toEqual([]);
+    if (step === "Cancel") expect(form()).toBeNull();
+    if (step === "edit") expect(field("URL").value).toBe("https://git.example.invalid/c.git");
+  });
+
+  // Control mutation: drop the `open` check of `reviewWithTrust`.
+  test.each(["Cancel", "close of the page", "no close"])("a trust refusal of the review after %s", async (step) => {
+    const asked: string[] = [];
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double, { askTrust: async (action) => (asked.push(action), false) });
+    const first = await submitAdd(double, "backup", "https://git.example.invalid/b.git");
+    if (step === "Cancel") await click(button("Cancel", form()!));
+    else if (step === "close of the page") await fake.unmountPages();
+    await answer(first, { requestId: crypto.randomUUID(), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(asked).toEqual(step === "no close" ? ["branch"] : []);
+  });
+
+  // Control mutation: `notesOf` gives `[]` for a plan without `url`.
+  test.each(KINDS)("$kind: a review without the URL facts is a refusal, not a URL without a helper", async (k) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool(k.open));
+    if (k.kind === "add") await type(field("Name"), k.subject);
+    await type(field(k.label), "https://git.example.invalid/b.git");
+    await click(button(k.submit, form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x81, plan(k.kind, k.subject, { url: undefined })));
+    expect(double.of("runWorkbench")).toEqual([]);
+    expect(text(form()!)).toContain("The action did not complete: the result has an unknown form.");
+  });
+
+  test.each(["APPROVAL_EXPIRED", "UNKNOWN_TARGET"])("a second press that ends with %s starts a new review and stops again", async (code) => {
+    const { double, mounted } = await stopped(KINDS[1]!);
+    await click(button("Change URL", form()!));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "rejected", code });
+    expect(mounted.operations.at(-1)!.outcome).toBe("The review expired. Arbareto changed nothing. Select Change URL again.");
+    expect(double.of("reviewWorkbench").length).toBe(2);
+    expect(field("URL").value).toBe(URL_TEXT);
+    await answer(double.pending("reviewWorkbench"), withToken(0x82, helperPlan("set-url", "origin")));
+    expect(text(form()!.querySelector('[role="alert"]')!)).toBe(HELPER);
+    expect(double.of("runWorkbench").length).toBe(1);
+    await click(button("Change URL", form()!));
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x82));
+  });
+
+  test("a URL without a helper runs with one press", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await answer(await submitAdd(double, "backup", "https://git.example.invalid/b.git"), withToken(0x81, plan("add", "backup", { url: { text: "https://git.example.invalid/b.git", hasUserInfo: false, helper: null } })));
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x81));
+  });
+});
+
+const STILL = (scope: string) => `The ${scope} Git configuration still names this remote as the default push remote. Arbareto does not change it.`;
+const SCOPES = [[["global"]], [["system"]], [["worktree"]], [["worktree", "global", "global"]]] as [string[]][];
+
 describe("Rename (FR-014, FR-017)", () => {
+  // Spec FR-016. Control mutation: `notesOf` returns no line for `rename`.
+  test.each(SCOPES)("a default push remote in %j shows before the Rename runs, and the second press runs it", async (scopes) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "company");
+    await click(button("Rename", form()!));
+    await answer(double.pending("reviewWorkbench"), withToken(0x83, plan("rename", "origin", { name: "company", otherPushDefault: scopes })));
+    expect(double.of("runWorkbench")).toEqual([]);
+    const lines = [...form()!.querySelectorAll('[role="alert"] p')].map((p) => text(p));
+    expect(lines.toSorted()).toEqual([...new Set(scopes)].map(STILL).toSorted());
+    await click(button("Rename", form()!));
+    expect(payloadOf(double, "runWorkbench")).toEqual(token(0x83));
+  });
+
   test("the form shows New name, Rename, Cancel, and the note; a cancelled Rename gives the approved status text", async () => {
     const double = createRemotesDouble(THREE());
     const mounted = await mountPage(RemotesPage, double);
@@ -221,6 +411,68 @@ describe("Rename (FR-014, FR-017)", () => {
     await answer(double.pending("reviewWorkbench"), reviewed(plan("rename", "origin", { name: "company" })));
     await answer(double.pending("runWorkbench"), { requestId: "r", state: "canceled", result: { action: "remote-change", view: THREE() } });
     expect(mounted.operations.at(-1)!.outcome).toBe("Rename canceled. Use Refresh to see the remote names.");
+  });
+
+  for (const [reason, expected] of [
+    ["remote-name-case", "This file system can treat both names as the same name. Rename the remote to a temporary name first, then to Origin."],
+    ["remote-refs-exist", "Existing remote-tracking branches can conflict with this name. Select another name."],
+  ] as const) {
+    test(`the refusal ${reason} shows its text, not the code form`, async () => {
+      const double = createRemotesDouble(THREE());
+      await mountPage(RemotesPage, double);
+      await click(tool("Rename…"));
+      await type(field("New name"), "Origin");
+      await click(button("Rename", page()));
+      await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason }));
+      const form = text(page().querySelector('[data-slot="remote-form"]')!);
+      expect(form).toContain(expected);
+      expect(form).not.toContain(reason);
+    });
+  }
+
+  // T046. Control mutation: skip the renamed remote in `overlapOf`.
+  test("Rename of origin to origin/app: the refusal remote-name-overlap names origin, not the code form", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "origin/app");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    const form = text(page().querySelector('[data-slot="remote-form"]')!);
+    expect(form).toContain("This name overlaps the remote origin. Git cannot keep their remote-tracking branches apart.");
+    expect(form).not.toContain("remote-name-overlap");
+  });
+
+  // T046. Control mutation: only the exact names in `overlapOf`.
+  test("Rename of origin to UPSTREAM/x: the refusal remote-name-overlap names upstream, not the code form", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "UPSTREAM/x");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    expect(text(page().querySelector('[data-slot="remote-form"]')!)).toContain("This name overlaps the remote upstream. Git cannot keep their remote-tracking branches apart.");
+  });
+
+  // Control mutation: keep the renamed remote in the second search of `overlapOf`.
+  test("Rename of fork/a to FORK beside fork/b: the refusal remote-name-overlap names fork/b", async () => {
+    const double = createRemotesDouble(view([remote("fork/a"), remote("fork/b")]));
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    await type(field("New name"), "FORK");
+    await click(button("Rename", page()));
+    await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }));
+    expect(text(page().querySelector('[data-slot="remote-form"]')!)).toContain("This name overlaps the remote fork/b. Git cannot keep their remote-tracking branches apart.");
+  });
+
+  test("a remote name that a shell reads gives the refusal without a command", async () => {
+    const double = createRemotesDouble(view([{ ...MIRROR, name: "x&calc&" }]));
+    await mountPage(RemotesPage, double);
+    await click(tool("Rename…"));
+    expect(text(page())).toContain("Rename is not available. The remote has fetch settings that Git does not rename.");
+    expect(text(page())).not.toContain("Use the command");
+    expect(text(page())).not.toContain("git remote rename");
+    expect(buttons("Copy", page()).length).toBe(0);
   });
 
   test("a remote with custom fetch settings shows the refusal and the copyable command, and sends no request", async () => {
@@ -257,6 +509,23 @@ describe("Remove confirmation (FR-015, FR-016)", () => {
       expect(all).toContain(line);
     expect(text(document.activeElement!)).toBe("Cancel");
     expect(buttons("Remove remote", d).length).toBe(1);
+  });
+
+  test("a Remove review that ends after another repository opened asks nothing there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Remove…"));
+    await mounted.rerender({ target: { repositoryId: fixtureId(77), repositoryGeneration: 1 } });
+    await answer(double.pending("reviewWorkbench"), reviewed(plan("remove", "origin")));
+    expect(dialog()).toBeNull();
+  });
+
+  test.each(SCOPES)("the modal names each scope of %j that still names the remote", async (scopes) => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(tool("Remove…"));
+    await answer(double.pending("reviewWorkbench"), reviewed(plan("remove", "origin", { otherPushDefault: scopes })));
+    for (const scope of ["global", "system", "worktree"]) expect(text(dialog()!).split(STILL(scope)).length - 1).toBe(scopes.includes(scope) ? 1 : 0);
   });
 
   test("Enter on the dialog does not confirm, and Cancel closes it without a run", async () => {
@@ -305,6 +574,28 @@ describe("Prune (FR-018 to FR-022)", () => {
     expect(text(page())).toContain("The check stopped. No branch is deleted.");
   });
 
+  const OTHER = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+  test("a prune review that ends after another repository opened starts no check there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(tool("Prune…"));
+    const review = double.pending("reviewSync");
+    await mounted.rerender({ target: OTHER });
+    await answer(review, succeeded({ action: "prune-check", plan: { remotes: ["origin"] }, syncReviewToken: fixtureId(0x55) }));
+    expect(double.of("sync").length).toBe(0);
+    expect(text(page())).not.toContain("Checking origin…");
+  });
+
+  test("a prune check that ends after another repository opened asks nothing there", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    const call = await check(double);
+    await mounted.rerender({ target: OTHER });
+    await answer(call, succeeded({ action: "prune-check", prune: { state: "ready", planId: fixtureId(0x56), candidates: [{ shortName: "origin/old" }] } }));
+    expect(dialog() === null).toBe(true);
+    expect(text(page())).not.toContain("origin/old");
+  });
+
   const RESULTS: [string, unknown, string[]][] = [
     ["empty", succeeded({ action: "prune-check", prune: { state: "empty" } }), ["No remote-tracking branches to prune for origin."]],
     ["outside", succeeded({ action: "prune-check", prune: { state: "refused", reason: "prune-outside-remote-tracking", count: 2 } }), ["Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal."]],
@@ -320,6 +611,18 @@ describe("Prune (FR-018 to FR-022)", () => {
       expect(dialog()).toBeNull();
     });
   }
+
+  test("a too many check of a remote name that a shell reads gives no command", async () => {
+    const name = "x&calc&";
+    const double = createRemotesDouble(view([{ ...ORIGIN, name }]));
+    await mountPage(RemotesPage, double);
+    await click(tool("Prune…"));
+    await answer(double.pending("reviewSync"), succeeded({ action: "prune-check", plan: { remotes: [name] }, syncReviewToken: fixtureId(0x55) }));
+    await answer(double.pending("sync")!, succeeded({ action: "prune-check", prune: { state: "refused", reason: "prune-too-many", count: 5001 } }));
+    expect(text(page())).toContain("More than 5,000 branches to prune.");
+    expect(text(page())).not.toContain("Use the command");
+    expect(text(page())).not.toContain("git remote prune");
+  });
 
   async function ready(double: RemotesDouble) {
     await answer(await check(double), succeeded({ action: "prune-check", prune: { state: "ready", planId: fixtureId(0x66), count: 3, candidates: [{ shortName: "origin/old-search" }, { shortName: "origin/fix-typo" }, { shortName: "origin/release/0.9" }] } }));
@@ -349,6 +652,16 @@ describe("Prune (FR-018 to FR-022)", () => {
     expect(text(page())).toContain("Pruned 3 remote-tracking branches of origin.");
   });
 
+  test("a stale apply result without prune-stale shows the general text in the page and leaves the status bar to its default", async () => {
+    const double = createRemotesDouble(THREE());
+    const mounted = await mountPage(RemotesPage, double);
+    await click(button("Prune branches", await ready(double)));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "origin", count: 3 }, workbenchToken: fixtureId(0x78) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW" });
+    expect(text(page())).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(mounted.operations.at(-1)!.outcome).toBeUndefined();
+  });
+
   test("a stale apply result shows the stale text", async () => {
     const double = createRemotesDouble(THREE());
     await mountPage(RemotesPage, double);
@@ -359,6 +672,18 @@ describe("Prune (FR-018 to FR-022)", () => {
   });
 
   // Spec FR-013. Control mutation: drop the OPERATION_IN_PROGRESS branch of the prune review notice. The review half turns red.
+  // T045. Control mutation: drop the `failed-with-effects` branch in `confirmPrune`.
+  test("a prune that Git did not finish shows how many of the reviewed branches are gone, with the Git output", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    await click(button("Prune branches", await ready(double)));
+    await answer(double.pending("reviewWorkbench"), succeeded({ action: "remote-prune", plan: { remote: "origin", count: 3 }, workbenchToken: fixtureId(0x79) }));
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "remote-prune", deleted: 1, view: THREE(), outputTail: "fatal: sample" } });
+    expect(text(page())).toContain("Git did not finish. 1 of 3 branches are gone.");
+    expect(text(page())).toContain("fatal: sample");
+    expect(text(page())).not.toContain("Git could not change the remote.");
+  });
+
   test("a prune review or run refused with OPERATION_IN_PROGRESS shows the in-progress text, not the code", async () => {
     const IN_PROGRESS = "Wait for the merge, rebase, cherry-pick, or revert to end.";
     const double = createRemotesDouble(THREE());

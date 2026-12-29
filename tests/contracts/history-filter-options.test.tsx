@@ -11,7 +11,7 @@ import { HISTORY_DATE_MAX_SECONDS } from "../../src/contracts/limits";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { oid, stubLayout, type FakeOptions } from "./history-fake";
-import { hoverTooltip } from "./sync-fake";
+import { hoverTooltip, keyboardFocus, tooltipText } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/FilterOptions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
@@ -54,6 +54,45 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     expect(popup()).toBeNull();
   });
 
+  test("UX10: Apply sends the text of the box; a removed chip starts no search with typed text and keeps that text", async () => {
+    const { fake, view, host } = await mountNav(BASE);
+    await type(filterBox(host), "Com");
+    await click(button(host, "Filter options")!);
+    await type(input("Author"), "Ann");
+    await click(button(popup()!, "Apply")!);
+    expect(fake.of("searchHistory").at(-1)).toMatchObject({ text: "Com", author: "Ann" });
+    await type(filterBox(host), "Commit");
+    const sent = fake.of("searchHistory").length;
+    await click(chip(host, "author-chip")!.querySelector("button")!);
+    expect(chip(host, "author-chip")).toBeNull();
+    expect([filterBox(host).value, view.getState().search]).toEqual(["Commit", null]);
+    expect(fake.of("searchHistory")).toHaveLength(sent);
+  });
+
+  test("a removed chip keeps the other chips and the applied text", async () => {
+    const { fake, view, host } = await mountNav(BASE);
+    await act(async () => void (await view.search("Com", "filter", { author: "Ann", committer: "Bo" })));
+    await settle();
+    await click(chip(host, "author-chip")!.querySelector("button")!);
+    expect(fake.of("searchHistory").at(-1)).toMatchObject({ text: "Com", committer: "Bo" });
+    expect(fake.of("searchHistory").at(-1)).not.toHaveProperty("author");
+    await type(filterBox(host), "Comm");
+    const sent = fake.of("searchHistory").length;
+    await click(chip(host, "committer-chip")!.querySelector("button")!);
+    expect([filterBox(host).value, view.getState().search, fake.of("searchHistory").length]).toEqual(["Comm", null, sent]);
+  });
+
+  test("UX20f: the tooltip of a text field opens beside the popover, not over the label above the field", async () => {
+    const { host } = await mountNav(BASE);
+    await click(button(host, "Filter options")!);
+    for (const label of ["Author", "Committer"]) {
+      await keyboardFocus(input(label));
+      expect(tooltipText()).toBe("Matches the name and the email address.");
+      // happy-dom has no layout, so this reads the side that the tooltip asks for.
+      expect(document.querySelector('[data-slot="tooltip-content"]')?.getAttribute("data-side")).toBe("left");
+    }
+  });
+
   test("Enter in a field applies, and Clear empties the fields", async () => {
     const { fake, host } = await mountNav(BASE);
     await click(button(host, "Filter options")!);
@@ -93,21 +132,10 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
     await click(button(popup()!, "Apply")!);
     expect(popup()).not.toBeNull();
     expect(text(document.getElementById(input("Committed on or before").getAttribute("aria-describedby")!))).toBe("Git on this computer does not give exact date filters. Arbareto cannot filter by date.");
-  });
-
-  test.each([
-    ["Author", "a"],
-    ["Committed on or before", "2026-01-01"],
-  ])("WSL_UNSUPPORTED after a %s search states the WSL text in the popover and in the list notes", async (field, value) => {
-    const { host } = await mountNav({ ...BASE, searchResponse: () => ({ requestId: "r", state: "failed", code: "WSL_UNSUPPORTED" }) });
-    await click(button(host, "Filter options")!);
-    await type(input(field), value);
-    await click(button(popup()!, "Apply")!);
-    expect(popup()).not.toBeNull();
-    expect(text(document.getElementById(input("Committed on or before").getAttribute("aria-describedby")!))).toBe("Filter options are not available for WSL repositories yet.");
-    for (const label of ["Author", "Committer", "Committed on or after"]) expect(text(document.getElementById(input(label).getAttribute("aria-describedby") ?? "")!)).toBe("Filter options are not available for WSL repositories yet.");
-    expect(text(host)).toContain("Filter options are not available for WSL repositories yet.");
-    expect(text(host)).not.toContain("Search is not available here.");
+    // T054: the list status region announces the refusal, so the popover note needs no live region. The open popover hides no part of the page.
+    const status = [...host.querySelectorAll('[role="status"]')].find((s) => text(s) === "Git on this computer does not give exact date filters. Arbareto cannot filter by date.")!;
+    expect(status).toBeDefined();
+    expect(status.closest('[aria-hidden="true"], [inert], [hidden]')).toBeNull();
   });
 
   test("the end of 9999-12-31 clamps to the contract bound in a zone west of UTC", () => {

@@ -42,7 +42,7 @@ function commit(r: Repo, file: string, content: string, message: string, extra: 
   run(r, ["commit", "-q", "--no-verify", "-m", message, ...extra]);
 }
 
-function push(r: Repo, args: string[]): { exitCode: number; stderr: string } {
+function push(r: Repo, args: string[]): { exitCode: number | null; stderr: string } {
   const child = Bun.spawnSync([fixtureGitPath(r.git), "push", "--porcelain", "origin", ...args], {
     cwd: r.dir,
     env: fixtureEnv(FIXED_TIMESTAMPS),

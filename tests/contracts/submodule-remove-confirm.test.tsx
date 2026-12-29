@@ -48,6 +48,7 @@ const plan = (fields: Partial<RemovePlan> = {}): RemovePlan => ({
   ignored: { count: 0, paths: [] },
   programs: [],
   steps: [1, 2, 3],
+  section: true,
   ...fields,
 });
 async function confirm(p: RemovePlan) {
@@ -70,6 +71,11 @@ describe("the Remove confirmation (plan.md D4, board M4)", () => {
       "Remove the submodule from the index and from .gitmodules. Git stages both changes.",
       "Remove the submodule settings from the repository settings.",
     ]);
+  });
+
+  test("T050: a row without a settings section has no settings line", async () => {
+    await confirm(plan({ section: false }));
+    expect(text(dialog())).not.toContain("Remove the submodule settings from the repository settings.");
   });
 
   test("a row that is not checked out has no folder step", async () => {
@@ -206,6 +212,17 @@ describe("refusal lines and results (plan.md 'UI states', board M5)", () => {
   test("a done removal names the path", () => {
     const line = removeOutcome("lib/ui", ran([{ step: 1, state: "done" }, { step: 2, state: "done" }, { step: 3, state: "done" }]) as never);
     expect(line.text).toBe("Removed submodule lib/ui. Commit the change to finish.");
+  });
+
+  test("without a command, the line names no commands; kept settings of the user get their own text", async () => {
+    const line = (steps: unknown[]) => removeOutcome("lib/ui", ran(steps, { stale: true }) as never);
+    const kept = line([{ step: 1, state: "done" }, { step: 2, state: "done" }, { step: 3, state: "not-done" }]);
+    await group([kept]);
+    const at = document.querySelector('[data-slot="manage-line"]')!;
+    expect(text(at.querySelector("p")!)).toBe("Git settings for this submodule appeared after your confirmation. Arbareto kept them.");
+    expect([...at.querySelectorAll("li > span")].map((s) => text(s))).toEqual(["Deinitialize: Done", "Remove from the index and .gitmodules: Done", "Remove the settings: Not done"]);
+    expect(buttons("Copy command", at)).toHaveLength(0);
+    expect(line([{ step: 1, state: "done" }, { step: 2, state: "done" }, { step: 3, state: "done" }]).text).toBe("Arbareto did not finish the removal.");
   });
 
   test("an incomplete removal lists each step state and a copy button for each open step, Unknown included", async () => {

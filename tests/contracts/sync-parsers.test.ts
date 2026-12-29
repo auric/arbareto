@@ -8,6 +8,9 @@ import {
   FETCH_FLAGS,
   type FetchFlag,
   holdsExec,
+  parseSequencerOptions,
+  todoPicks,
+  withoutCaseTwins,
   parseAheadBehind,
   parsePushPorcelain,
   parsePushRecord,
@@ -17,6 +20,7 @@ import {
   SYNC_FETCH_LISTED_REFS,
 } from "../../src/git-service/sync-parsers";
 import * as sync from "../../src/git-service/sync-parsers";
+import { PATH_RULES } from "../../src/contracts/native-path";
 import { RECORDED } from "./sync-recorded";
 
 printOrigin("../../src/git-service/sync-parsers.ts", import.meta.dir);
@@ -183,6 +187,8 @@ describe("push porcelain", () => {
 
   test("an unterminated output gives MALFORMED_GIT_OUTPUT", () => {
     expect(parsePushPorcelain(bytes(`To x\n=\t${SPEC}\t[up to date]`), SPEC, 0)).toBeNull();
+    // 001 contract §7: a server writes the reason of a remote rejection.
+    expect(parsePushPorcelain(bytes(`To x\n!\t${SPEC}\t[remote rejected] (see https://u:SAMPLE%40h.example/x)\nDone\n`), SPEC, 1)?.reasonText).toBe("see https://<redacted>%40h.example/x");
   });
 });
 
@@ -415,9 +421,67 @@ describe("lease count (plan.md D5)", () => {
 
 // Plan.md D7 and sequencer.c `parse_insn_line`, `is_command`, `todo_command_info`: the todo lines that Git runs with the shell.
 describe("exec lines of a rebase todo", () => {
+  // sequencer.c `todo_command_info`: the commands that apply one commit, long and short.
+  test("todoPicks gives the commit of each line that applies one commit", () => {
+    const [a, b] = ["a".repeat(40), "b".repeat(40)];
+    const todo = `pick ${a} # s1\r\n  p abc1234 s2\nfixup -C ${b} x\nf -c ${a}\nr ${b}\nsquash\t${a} y\nedit ${b} z\ne ${a}\n# pick ${b}\ndrop ${b}\nexec pick ${b}\nlabel ${b}\nmerge -C ${b} side\nbreak\npick`;
+    expect(todoPicks(new TextEncoder().encode(todo))).toEqual({ picks: [a, "abc1234", b, a, b, a, b, a], other: true });
+  });
+
+  test("todoPicks names a line that can write other files, and no line that writes none", () => {
+    const other = (todo: string) => todoPicks(new TextEncoder().encode(todo)).other;
+    for (const line of [`merge -C ${"a".repeat(40)} side`, "m side", "reset onto", "t [new root]", "pick", "pick main", "later 1", "; note"]) expect({ line, other: other(`noop\n${line}\n`) }).toEqual({ line, other: true });
+    expect(other(`# note\r\n\r\n\n  # x\ndrop abcd s\nd abcd\nlabel x\nl x\nbreak\r\nb\nnoop\nupdate-ref refs/heads/x\nu refs/heads/x\npick abcd s\n`)).toBe(false);
+  });
+
+  // sequencer.c `save_opts` and `populate_opts_cb`.
+  test("parseSequencerOptions gives the mainline and names a strategy", () => {
+    const parse = (text: string) => parseSequencerOptions(new TextEncoder().encode(text));
+    expect(parse("")).toEqual({ mainline: null, other: false });
+    expect(parse("options.signoff\ntrue\0options.mainline\n1\0options.mainline\n2\0")).toEqual({ mainline: 2, other: false });
+    expect(parse("options.strategy\nort\0")).toEqual({ mainline: null, other: true });
+    expect(parse("options.strategy-option\ntheirs\0options.mainline\n1\0")).toEqual({ mainline: 1, other: true });
+    for (const text of ["options.mainline\n1", "options.mainline\0", "options.mainline\n0\0", "options.mainline\n1k\0"]) expect({ text, parsed: parse(text) }).toEqual({ text, parsed: null });
+  });
+
   const exec = (text: string) => holdsExec(new TextEncoder().encode(text));
   const yes = ["exec make test\n", "x make\n", "  x touch planted\n", "\tx\ttrue\n", "exec\n", "x", "exec\r\n", "pick 1234 a\nexec true\npick 5678 b\n", "x\0tail\n"];
   const no = ["# exec true\n", "pick 1234 exec\n", "execute true\n", "xx true\n", "  # x true\n", "edit 1234 x\n", "", "\n\n", "break\n", "e 1234 a\n"];
   for (const text of yes) test(`${JSON.stringify(text)} holds an exec line`, () => expect(exec(text)).toBe(true));
   for (const text of no) test(`${JSON.stringify(text)} holds no exec line`, () => expect(exec(text)).toBe(false));
+});
+
+// `String.prototype.replace` reads these texts in a replacement string. A ref name can hold each of them (git-check-ref-format(1)).
+// Control mutation: `trackingOf` passes the name as a string.
+describe("trackingOf keeps the bytes of the name", () => {
+  test.each(["a$&b", "a$$b", "a$`b", "a$'b"])("%s", (name) => {
+    const config = [{ key: "remote.origin.fetch", value: "+refs/heads/*:refs/remotes/origin/*/x" }];
+    expect(sync.trackingOf(config, "origin", `refs/heads/${name}`)).toBe(`refs/remotes/origin/${name}/x`);
+  });
+});
+
+// git-ls-files(1) `-t`. The same name alone is an unmerged entry, which has no stage-0 entry.
+// The value, then the answer for Git on Windows and for the Git of a WSL repository, which runs on Linux.
+test.each([
+  ["C:/x", true, false],
+  ["C:\\x", true, false],
+  [":(optional)C:/x", true, false],
+  ["C:x", false, false],
+  ["//server/share/x", true, true],
+  ["/x", false, true],
+  [":(optional)/x", false, true],
+  ["~/x", true, true],
+  ["%(prefix)/x", true, true],
+  ["x", false, false],
+  [":(optional)x", false, false],
+  ["", false, false],
+])("the pathname %j is the same file from each folder: Windows %p, Linux %p", (value, windows, posix) => {
+  expect([sync.isFixedPathname(value, PATH_RULES.windows), sync.isFixedPathname(value, PATH_RULES.posix)]).toEqual([windows, posix]);
+});
+
+test("withoutCaseTwins drops a path only when a tracked file differs in ASCII case and no untracked file has the name", () => {
+  expect(withoutCaseTwins(["KEEP.txt", "new.txt", "f.txt", "Two"], bytes("H keep.txt\0? New.txt\0M f.txt\0M f.txt\0H two\0? Two\0"))).toEqual(["new.txt", "f.txt", "Two"]);
+  expect(withoutCaseTwins(["\u00c9"], Buffer.from("H \u00e9\0", "latin1"))).toEqual(["\u00c9"]);
+  expect(withoutCaseTwins(["a"], bytes(""))).toEqual(["a"]);
+  for (const text of ["H a", "X a\0", "H\0"]) expect(withoutCaseTwins(["a"], bytes(text))).toBe("malformed");
 });

@@ -1667,6 +1667,10 @@
           "minimum": 0,
           "maximum": 9007199254740991
         },
+        "background": {
+          "type": "boolean",
+          "const": true
+        },
         "payload": {
           "type": "object",
           "properties": {
@@ -2129,6 +2133,10 @@
                     "rebase",
                     "merge"
                   ]
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -2150,11 +2158,14 @@
                     "rebase",
                     "merge"
                   ]
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
-                "action",
-                "mode"
+                "action"
               ],
               "additionalProperties": false,
               "title": "ReviewIntegrate"
@@ -2190,6 +2201,10 @@
                   ],
                   "additionalProperties": false,
                   "title": "PushDestinationChoice"
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -2204,6 +2219,10 @@
                 "action": {
                   "type": "string",
                   "const": "force-push"
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -2218,6 +2237,10 @@
                 "action": {
                   "type": "string",
                   "const": "abort"
+                },
+                "quit": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -2847,6 +2870,44 @@
         },
         "operation": {
           "type": "string",
+          "const": "chooseCloneParent"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "title": "ChooseCloneParentPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "ChooseCloneParentRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
           "const": "readBranches"
         },
         "repositoryId": {
@@ -3199,6 +3260,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -3228,6 +3293,10 @@
                 },
                 "autosquash": {
                   "type": "boolean"
+                },
+                "expectBranch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -4439,6 +4508,10 @@
                     "good",
                     "skip"
                   ]
+                },
+                "expectHead": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
                 }
               },
               "required": [
@@ -4472,6 +4545,38 @@
                 },
                 "stay": {
                   "type": "boolean"
+                },
+                "expect": {
+                  "type": "object",
+                  "properties": {
+                    "head": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bad": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "head",
+                    "bad"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -7282,6 +7387,257 @@
         },
         "operation": {
           "type": "string",
+          "const": "openTerminal"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "title": "OpenTerminalPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "OpenTerminalRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "openRepositoryFolder"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "title": "OpenRepositoryFolderPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "OpenRepositoryFolderRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "readToolSettings"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "title": "ReadToolSettingsPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "ReadToolSettingsRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "setTerminal"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "terminal": {
+              "type": "string",
+              "enum": [
+                "windowsTerminal",
+                "pwsh",
+                "windowsPowerShell",
+                "gitBash"
+              ]
+            }
+          },
+          "required": [
+            "terminal"
+          ],
+          "additionalProperties": false,
+          "title": "SetTerminalPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "SetTerminalRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "setFonts"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "uiSize": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 20
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "codeSize": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 20
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "codeFont": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "uiSize",
+            "codeSize",
+            "codeFont"
+          ],
+          "additionalProperties": false,
+          "title": "SetFontsPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "SetFontsRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
           "const": "readCommitIdentity"
         },
         "repositoryId": {
@@ -7614,6 +7970,10 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "background": {
+          "type": "boolean",
+          "const": true
         },
         "payload": {
           "type": "object",
@@ -8274,6 +8634,112 @@
       ],
       "additionalProperties": false,
       "title": "ReadCompareChangesRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "reviewPullRequest"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "branch": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "branch"
+          ],
+          "additionalProperties": false,
+          "title": "ReviewPullRequestPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "ReviewPullRequestRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "openPullRequest"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "branch": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "branch"
+          ],
+          "additionalProperties": false,
+          "title": "OpenPullRequestPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "OpenPullRequestRequest"
     }
   ],
   "title": "RendererEnvelope"

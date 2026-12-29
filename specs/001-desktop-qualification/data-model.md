@@ -33,7 +33,7 @@ Native settings keep one approved WSL Git for each distro GUID, beside the Windo
 
 Native settings retain the last explicitly opened repository and window bounds. A succeeded `chooseRepository` or `openRecentRepository` sets the last repository (`lastRepository`). Native storage also holds recovery markers (contract §6) and trust approval records (contract §7 "Trust approval store"). A marker holds no message, patch, configuration, environment value, or credential. A trust record holds no configuration value, command text, or credential. Revalidate that repository before restoring its workspace. Unknown or invalid native settings use documented defaults. This slice has no settings migration.
 
-Application-owned webview storage retains theme, density, and six pane sizes in DIPs (plan.md "Stored pane bounds") as bounded scalar preferences. Invalid values use documented defaults. No panel preference exists, because a repository always opens with no selected row (spec FR-034). The same storage keeps one stored draft per worktree (§2 "Stored draft"). Keep drafts and per-panel selection/scroll hints in renderer memory. They survive a service restart, because the page does not reload (contract §2). Hunk approvals, file approvals, and commit review tokens belong to the service session, and a service restart invalidates them. Trust approvals persist in native storage (§3). UI preferences never grant Git permissions.
+Application-owned webview storage retains theme, density, and five pane sizes in DIPs (plan.md "Stored pane bounds") as bounded scalar preferences. Invalid values use documented defaults. No panel preference exists, because a repository always opens with no selected row (spec FR-034). The same storage keeps one stored draft per worktree (§2 "Stored draft"). Keep drafts and per-panel selection/scroll hints in renderer memory. They survive a service restart, because the page does not reload (contract §2). Hunk approvals, file approvals, and commit review tokens belong to the service session, and a service restart invalidates them. Trust approvals persist in native storage (§3). UI preferences never grant Git permissions.
 
 Native-owned bootstrap contexts permit bounded probing before permanent IDs exist. Git registration follows a successful executable probe. Repository registration follows successful Git discovery. See the protocol's registration bootstrap.
 
@@ -62,7 +62,7 @@ Native-owned bootstrap contexts permit bounded probing before permanent IDs exis
 | `linuxPaths` | For `wsl` only: the Linux worktree root, Git directory, and common directory that Linux Git reported. The UNC forms above stay the identity paths. |
 | `distroState` | For `wsl` only: `running` or `starting`, from the running list at registration (transitions below). Renderer state: `starting` lasts from the `wsl-starting` progress event of a registration or restore request to its response (contract §11 "Distro start"). No snapshot carries it, because a snapshot exists only after a successful Git probe. |
 | `pollState` | For `wsl` only: `waiting`, `polling`, or `paused` (transitions below). Renderer state: the renderer runs the poll schedule and knows the window focus (contract §11 "Change polling"). The service cannot tell a poll from another full read, so no snapshot carries it. |
-| `submoduleNotice` | Gitlinks that are not initialized or not at their recorded commit (contract §12 "Discovery notice"). `count` is their number, without a bound. `paths` holds the first 256 in index order (1,024 since feature 004, 2026-11-04). `filter` is `applied` or `skipped`. `skipped` means that no `submodule.<name>.active` value excluded a gitlink. Superproject data only. Empty without gitlinks. |
+| `submoduleNotice` | Gitlinks that are not initialized or not at their recorded commit (contract §12 "Discovery notice"). `count` is their number, without a bound. `paths` holds the first 256 in index order (1,024 since feature 004, 2026-11-04). `filter` is `applied` or `skipped`. `skipped` means that no `submodule.<name>.active` value excluded a gitlink. Superproject data only. Empty without gitlinks. User decision 2026-12-22: a gitlink whose checked-out commit is a descendant of the recorded commit does not count (004 T188). |
 
 Different linked worktrees have different worktree identities and indexes. They can share one common identity.
 
@@ -279,7 +279,7 @@ Compare actual commit scope through read-only Git inspection against that retain
 
 | Current state | Event | Next state and required behavior |
 | --- | --- | --- |
-| none | A read arrives while 8 reads wait for a slot | `rejected` with `BUSY` before admission. No `operationId` is issued (contract §5 "Pending reads"). |
+| none | A read arrives while 64 reads wait for a slot | `rejected` with `BUSY` before admission. No `operationId` is issued (contract §5 "Pending reads"). |
 | `accepted` | Valid read | `running` when the service admits it. The read waits for its slot in `running`. The read deadline starts when it takes its slot (contract §5). |
 | `running` (read waiting for a slot) | Cancellation request | The `cancel` reply view is `cancel-requested`. Then the read leaves the queue and ends `canceled`, with no re-read. |
 | `accepted` | Mutation exclusion unavailable | `rejected`; do not queue an old approval. |

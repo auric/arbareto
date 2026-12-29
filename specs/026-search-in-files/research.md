@@ -57,6 +57,8 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
   - On Git 2.56.0.windows.2, `-F -e 'a\Eb'` did not match the line `beta a\Eb`, with and without `-i`. `-F -e 'a\E'` matched it as if the text were `a`. So the defect gives false matches as well as missed ones. The 002 FR-028 refusal applies to fixed mode. **experiment**
   - In regex mode, `\E` is Perl syntax that the user writes. `-P -e 'a\x5cEb'` matched the line. No refusal applies. **experiment**
   - `-F -i` folded `єїґі` against "ЄЇҐІ", `виправлення` against "Виправлення", and `STRAẞE` against "straße". `STRASSE` did not match. Same results under `LC_ALL=C` and `LC_ALL=C.UTF-8`. **experiment**
+  - T014, 2026-12-24, `Ubuntu-26.04` with Git 2.55.0, `LC_ALL=C.UTF-8` (`tests/wsl/file-search-wsl.test.ts`): the `\E` defect and the three folding results are the same. `STRASSE` did not match. `-P` is available, with and without `-i`. A bad `-P` pattern gave exit 128. The grep probe passed both parts. **experiment**
+  - The distro Git without a UTF-8 locale does not fold Cyrillic letters: `rev-list -i --author=євген` gave 0 commits, and 4 with `LC_ALL=C.UTF-8`. So a WSL search needs the wrapper mode `search`. **experiment**
   - Non-ASCII case folding needs a UTF-8 locale (`grep.c:325` `is_utf8_locale`). The search keeps `LC_ALL=C.UTF-8` for Git builds that have locale files, as 002 R4. **documented (code)**
   - `-E` is byte-oriented on this Git: `Випр.вл` and `вИпр.вл` with `-E` did not match "Виправлення", also with `-i`. `-P` and `-P -i` matched both. **experiment**
   - `git version --build-options` does not report PCRE2 (002 R4). No Git signal tells whether `-P` works. A Git without PCRE2 exits 128 with an English message. So the probe result is the only signal. This is a contract gap. **documented** (the gap)
@@ -103,8 +105,11 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 ## R7 Keys
 
 - Ctrl+Shift+F is free in `src/frontend/keyboard/shortcuts.ts` (only Ctrl+F `focusFilter` and Ctrl+Shift+B use F and B there). **experiment** (repository search)
-- WebView2 delivery of Ctrl+Shift+F to the page is **unverified**. Task T035 records it through CDP, as 013 T066 did for its keys.
+- WebView2 delivers Ctrl+Shift+F to the page. Task T035 recorded it through CDP on 2026-12-25.
 - The key acts only on a non-editable focus. Constitution 4.1.0 VI sets its IME evidence: a CDP record (tasks T035, T037). The text field is editable, so Enter there keeps the full IME rule (task T036).
+- 2026-12-25, T035, app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251: Ctrl+Shift+F arrives from each D7a scope. B, D, F3, and Shift+F3 arrive in the results list. No composition starts, and `isComposing` and `repeat` are false.
+  - Engine source: 012 research.md R7. Chromium `ui/base/ime/win/tsf_bridge.cc` disables the TSF context for `TEXT_INPUT_TYPE_NONE`.
+  - OBSERVATION T037: IME record meets VI
 
 ## R8 Contract gaps
 
@@ -113,9 +118,41 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 - Read problems during a search show only as stderr text (R4). The view shows the text and marks the result as possibly incomplete.
 - Git does not promise the per-file output order (R2). The view keeps the received order.
 - The file facts give no digest above 1 MiB. A working file from 1 MiB to 4 MiB gets the size check only (R6).
+- Note (2026-12-20): the 018 command log keeps the search argv in memory, so the line below does not hold for it (R9, tasks.md T047).
 - FR-028 check: the shell drains the service stderr and keeps no byte (`src-tauri/src/service.rs`). The service writes no log. Git stderr goes only to the result as `stderrText`, and Git can echo the search text there after a bad `-P` expression. **source**
 
 ## Approvals
 
 - 2026-12-11: the user approved budgets B1 to B7 of plan.md "Budgets" as proposed (tasks.md T005).
 - 2026-12-11: the user approved the R4 exit-status rule, the R3 regex flavor, and no working-tree Blame (R6) as stated.
+
+## R9 Post-release review 2026-12-20
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`. Part 1: the 026 code. Part 2: each late app-code commit of 2026-12-16 to freeze #4 31bb570b (e8188d47, 0a1b9cfa, 0834f05e, b63a9ae5, 165dbe6d, 0b7778dd, e0bb7500). Static review, no runs. Skills: `ponytail-review`, `web-design-guidelines`. Explicit scrutiny of tasks.md T041: argv, parser, outcome table, trust gate, and no message-text decision.
+- Not read: the regenerated schemas and the 001 session log path for `stderrText`. So tasks.md T041 stays open.
+- Verdict: ship (already shipped). 026 counts: must-fix 0, should-fix 1, nit 0, suspicions 1 (not verified). No heuristic found.
+- The should-fix is tasks.md T047: the 018 command log records the search text after `-e`, which breaks FR-028. The suspicion (`FileLines` without a role) is T048.
+- Verify-fixed, early review 2026-12-10 (`026.md`): should-fix 1 (`readWorkingFile` compares the facts with the read bytes) is fixed. Nit 2 (`grepProbeArgs` slice) and nit 4 (allowlist and WSL refusal) are fixed. Nit 3 (fixed-mode `\E` with Match case) is resolved as a decision in FR-010. The early suspicion "stderrText in a diagnostic log" was not checked again for the 001 session log.
+- Report in local scratch review-0118/026-late.md.
+
+## R10 Follow-up review 2026-12-20
+
+- Scope: one question of the follow-up review: can the search text or a Git error text reach the session log or a file? Static review, no runs.
+- Answer: no app path other than the 018 command log (T047). The 001 session log (`src/git-service/log.ts`) accepts only allowlisted fields and writes no file. `stderrText` goes only into the reply to the renderer. The shell drains and drops the service stderr. The service writes no console output and no log file. Renderer storage holds no search text.
+- So the R9 gap "the 001 session log path for `stderrText`" is closed. tasks.md T041 stays open for the regenerated schemas.
+- Git tracing (user decision 2026-12-20): the `search` environment policy keeps the user's `GIT_TRACE` and trace2 settings. With `GIT_TRACE=<file>` or `trace2.eventTarget` set, Git writes the grep argv with the search text to that file. The user accepts this. Arbareto keeps the user's trace settings (spec.md FR-028 note). No task.
+- T047 fix text (user decision 2026-12-20): the command log shows the search text as "(search text)". A search line reads `git grep … -e (search text)` (plan.md D7).
+- T023 control runs (2026-12-22, on 43911f83, local scratch controls-results-2.md). Each control is red:
+  - No `-I`, no `--no-color`, or no `--no-recurse-submodules`: `grep-args.test.ts`, "each scope and mode gives...".
+  - Name split at `:`: `grep-parser.test.ts`, "paths with ':', LF, a leading '-'".
+  - No `\E` refusal: `search-view.test.tsx`, "a backslash followed by E in fixed mode".
+  - No trust gate: `grep-args.test.ts`, "untrusted core.fsmonitor".
+  - No `changed` compare: `working-file.test.ts`, "same, changed, beyond, a shortened line".
+- 026 counts: must-fix 0, should-fix 0, nit 0, suspicions 1 (Git tracing, accepted by the user).
+- Report in local scratch review-0118/followup-D.md.
+- 2026-12-25, formal review of the 026 code on 9019e8c3 (T041), the schemas included. Verdict: pass, nothing blocks the release. ad8b65a8 fixes four faults:
+  - One crash of the regex probe claimed that Git cannot search with regular expressions.
+  - A match did not show during a comparison.
+  - A second click on the same match after D did nothing.
+  - D went to the start of the hunk, not to the line.
+- 2026-12-25, T043, WSL run on c50c1e81, `Ubuntu-26.04`, Git 2.55.0. `file-search-wsl` (T040) gave 5 pass. `history-wsl` (002) gave 7 pass and 2 skip. `inspection-wsl` (005) gave 47 pass and 1 skip. `history-path-wsl` gave 3 pass and `file-tree-wsl` gave 4 pass (014). The skips and the state of the host are in 016 research.md R7.

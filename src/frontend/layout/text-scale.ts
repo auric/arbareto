@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import type { BridgeResponse } from "../bridge";
-import { metrics, type Density } from "./profiles";
+import { textGrowth } from "./fonts";
+import type { Density } from "./profiles";
 
 // plan.md "Windows text size": `UISettings.TextScaleFactor` lies from 1.00 to 2.25 (contract §3 `currentSession`).
 const MIN = 1;
@@ -10,10 +11,9 @@ const MAX = 2.25;
 
 const factorOf = (value: unknown) => (typeof value === "number" && value >= MIN && value <= MAX ? value : MIN);
 
-/** A text-holding height: the density value plus (factor - 1) x the density line height. */
+/** A text-holding height: the density value plus the growth of the text line. */
 export function textHeight(density: Density, value: number, factor: number): number {
-  // The help line at factor 1 is one line height.
-  return value + (factor - 1) * metrics(density, 1).helpLine;
+  return value + textGrowth(density, factor);
 }
 
 export type TextScale = ReturnType<typeof createTextScale>;

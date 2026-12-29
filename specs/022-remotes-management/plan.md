@@ -35,10 +35,10 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 | I. Preserve User Data | Pass | Remove and Prune confirm their scope (FR-015, FR-020). Prune binds to old object IDs (FR-021). Re-read after every outcome (FR-010). No claim of rollback (FR-017). Configuration changes only on a named user selection (spec "Changes to earlier feature requirements"). |
 | II. TypeScript/Bun | Pass | Service and frontend only. No shell change. Note (2026-12-11): commit 34162862 changed the shell. The shell forwards a renderer operation only when its allowlist and capability name it. So `src-tauri/src/ipc.rs` (`OPERATIONS`, `list_remotes`), `src-tauri/capabilities/main.json`, `src-tauri/build.rs`, and `src-tauri/src/lib.rs` add `listRemotes`. `src-tauri/src/close.rs` names the three new actions, and `src-tauri/src/schema.rs` lists the new schemas. No Git logic moved into Rust (tasks.md T006). |
 | III. Validated Boundaries | Pass | Typed operations (contracts Δ3). Argument arrays with `--`. Snapshot token stale check (FR-009). Bounds D6. |
-| IV. Real Git State | Pass | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). |
+| IV. Real Git State | Not verified (v0.1.8) | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). Note (2026-12-20): open: the T010 busy case, the T014 interruption tests, the T015 Cancel and stall cases, and the T017 symbolic HEAD case. Target: 0.1.9 (orchestrator default 2026-12-20). Status 2026-12-24: T010, T014, T015, and T017 are done (2026-12-22). Open for this row: T031 and T032. Update 2026-12-25: T031 is done. |
 | V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check, and workbench trust for Rename, Remove, and the Prune apply step (R6). Names and URLs render as plain text. |
-| VI. Platform Evidence | Pass | Packaged tasks T025 to T030. WSL tasks T031, T032. |
-| VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). Decision 2026-12-11 (main session): "Budgets" B1 to B11 cover input latency, UI stalls, cold and warm timings, CPU, and process-tree memory, fixed before T025 runs. The page has two Tab stops (FR-026, D10). Note (2026-12-13): B11 records the sidebar `listRemotes` read (D14). |
+| VI. Platform Evidence | Not verified (v0.1.8) | Packaged tasks T025 to T030. WSL tasks T031, T032. Note (2026-12-20): open tasks T025 to T029, T031, T032. Update 2026-12-25: T031 is done. T026 forced colors and contrast and T030 IME moved to 0.1.9 (user decision 2026-12-16). The code has no WSL refusal, so 0.1.8 runs the Remotes actions on WSL repositories untested. README.md "Known issues" records it (user decision 2026-12-20). Target: 0.1.9 (user decision 2026-12-20). |
+| VII. Accessible, Measured | Not verified (v0.1.8) | Note (2026-12-20): no SC-008 measurement ran (T025, T029 open). T026 forced colors and contrast and T030 IME moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9 (user decision 2026-12-20). Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). Decision 2026-12-11 (main session): "Budgets" B1 to B11 cover input latency, UI stalls, cold and warm timings, CPU, and process-tree memory, fixed before T025 runs. The page has two Tab stops (FR-026, D10). Note (2026-12-13): B11 records the sidebar `listRemotes` read (D14). |
 | VIII. Locked Dependencies | Pass | No dependency change. |
 | IX. One Process | Pass | Spec Kit artifacts only. |
 
@@ -49,7 +49,7 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 - **D1 Read model**: One `config list -z` read plus `git remote` plus one `for-each-ref`. Reuse the `trust.ts` entry parser and the `commands.ts` read. No `git remote -v` (research.md R1).
 - **D2 Placement**: Settings view page "Remotes" below the repository Git settings pages. Actions apply at once; they are not pending Settings changes. The sidebar opens the same page. Mockup board decides the final layout (T002). Note (2026-12-11): D10 sets the layout.
 - **D3 Stale check**: The snapshot token of data-model §3. The service compares it immediately before each command. Prune uses the stronger `update-ref` lease, so the Prune check carries no token.
-- **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again. Note (2026-12-11): the user approved Q2 (keep), see "Product questions for the user".
+- **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again. Note (2026-12-11): the user approved Q2 (keep), see "Product questions for the user". Added 2026-12-24 (orchestrator default): the form stops, shows the program, and runs after a second press. The value of `remote.<name>.vcs` also counts as a helper (T050).
 - **D5 Credentials**: Refuse passwords in URLs (spec FR-011). Product question Q1. Note (2026-12-11): the user approved Q1 (refuse).
 - **D6 Bounds**: `MAX_REMOTES` 256, `PRUNE_CANDIDATES` 5,000, URL 8,192 bytes, output per 001 bounds. New constants in `src/contracts/limits.ts`.
 - **D7 Prune**: Porcelain dry run, then one `update-ref --stdin -z` transaction (research.md R4). `--no-prune-tags`. Refuse outside `refs/remotes/`.
@@ -168,6 +168,17 @@ Wording open (2026-12-11): the mockup marks these texts but draws no wording. Th
 - The Prune check failure. The board asks whether the 003 network failure texts apply. → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
 - The cancelled Prune check result ("nothing deleted"). → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
 
+Approved 2026-12-26 (user decision): these texts (T045, T046, T048).
+
+- Rename refusal `remote-name-case`: "This file system can treat both names as the same name. Rename the remote to a temporary name first, then to <name>."
+- Rename refusal `remote-refs-exist`: "Existing remote-tracking branches can conflict with this name. Select another name."
+- Prune that Git did not finish, above the bounded Git output: "Git did not finish. <n> of <m> branches are gone."
+
+Approved 2026-12-26 (user decision): these texts are in the code (T049).
+
+- Scope `system`: "The system Git configuration still names this remote as the default push remote. Arbareto does not change it."
+- Scope `worktree`: "The worktree Git configuration still names this remote as the default push remote. Arbareto does not change it."
+
 ## UI states
 
 - Page: loading (no rows, "Reading remotes…"), ready, empty, over bound, read error (bounded output and Retry), busy (actions unavailable with the busy reason; list stays).
@@ -200,6 +211,12 @@ Open (2026-12-11): SC-008 names no M or L base fixture, so B8 has no selected ce
 Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB. The Remotes page reads only the Git configuration, the `git remote` list, and the `refs/remotes/` refs. This closes the open B8 item and unblocks T025.
 
 A missed budget stays a failure unless an explicit product trade-off approves a changed target (constitution VII).
+
+Release 0.1.8 (2026-12-20): 0.1.8 shipped 022 with no packaged measurement of B1 to B11 (T025, T029 open). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
+- 2026-12-26, T025 and T029, quiet PC, app copy `381ff44a26b4…` of 7f713d73, medians of 10. B1 is missed: 226.1 ms against 200 ms. B2 is missed against 300 ms: Add 1,289.6 ms, Change URL 1,220.5 ms, default push remote 1,221.3 ms.
+- 2026-12-26, Same run. B3 is met for the page: 338.6 ms against 400 ms. B3 is missed for the three B2 actions: above 600 ms. B8 is missed: idle p95 593.7 MiB against 500 MiB. B4, recorded only: Rename 6,635.6 ms, Prune check 581.5 ms.
+- 2026-12-26, Same run. B5, B6, B7, and B9 are met. Input p95 at most 16 ms, longest task 50 ms, peak 766.5 MiB, idle CPU 0.20%.
+- 2026-12-26, Limit of the fixture: History refuses to load above 10,000 references. So the first run waited for History rows that cannot show. The test now waits for the limit text (e5b9a09d).
 
 ## Mockup needed
 
@@ -243,7 +260,7 @@ specs/022-remotes-management/
 
 ```text
 src/contracts/          envelope.ts (listRemotes, workbench and sync actions), limits.ts (D6), errors.ts (codes)
-src/git-service/        remotes.ts (new: list, change), remotes-prune.ts (new), remotes-commands.ts (new: argument arrays)
+src/git-service/        remotes.ts (new: list, change), remotes-prune.ts (new)
 src/frontend/settings/  RemotesPage.tsx (new), SettingsView.tsx (page entry), remote-texts.ts (new: read-only reasons, item reasons)
 src/frontend/state/     workbench.ts (D14 read, D16 start)
 src/frontend/app/       Workbench.tsx (D14 triggers, sidebar props)

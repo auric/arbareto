@@ -136,6 +136,17 @@ async function select(api: Api, label: string) {
 }
 
 describe("useStashActions (review findings 2 to 5 and 8)", () => {
+  for (const closed of [false, true])
+    test(`Apply: a trust refusal ${closed ? "after Cancel asks nothing" : "asks once"}`, async () => {
+      const asked: string[] = [];
+      const a = actions({ askTrust: async (action) => (asked.push(action), false) });
+      await render(<a.Harness repositoryId="A" />);
+      await select(a.state.api!, "Apply");
+      if (closed) await click(buttonNamed("Cancel"));
+      await answer(a.reviews[0], { requestId: "r", state: "rejected", code: "TRUST_REQUIRED" });
+      expect(asked).toEqual(closed ? [] : ["stash"]);
+    });
+
   test("finding 2: the Drop dialog and the outcome read the reviewed plan, not the cached list", async () => {
     const a = actions();
     await render(<a.Harness repositoryId="A" />);
@@ -218,6 +229,15 @@ describe("Ctrl+Enter on the confirm button (gap 7, plan.md M8)", () => {
   });
 });
 
+test("a dirty-tree refusal of Apply names the staged changes, and shows no confirm button (plan.md D6 step 9)", async () => {
+  const a = actions();
+  await render(<a.Harness repositoryId="A" />);
+  await select(a.state.api!, "Apply");
+  await answer(a.reviews.at(-1)!, { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "dirty-tree" } });
+  expect(text(document.querySelector('[role="alert"]') ?? document.createElement("p"))).toBe("A folder has a new name, and you have staged changes. So Arbareto cannot check which files Git replaces. Commit or unstage your staged changes first. Nothing changed.");
+  expect(buttonText("Apply (")).toEqual([]);
+});
+
 describe("Apply and Pop: the staged-changes refusal (T096, plan.md D6 step 8)", () => {
   const REFUSED = "Git cannot restore the staged state of stash@{0} while other changes are staged. Nothing changed.";
   const REMEDY = 'Commit or unstage your staged changes first. Or clear "Restore staged changes".';
@@ -244,6 +264,31 @@ describe("Apply and Pop: the staged-changes refusal (T096, plan.md D6 step 8)", 
   });
 });
 
+describe("Apply and Pop: replaced ignored files (FR-038)", () => {
+  test("the popover states the count of the plan, and nothing without one", async () => {
+    const a = actions();
+    await render(<a.Harness repositoryId="A" />);
+    for (const [item, count, line] of [["Apply", 1, "Git replaces 1 ignored file with the file of the entry."], ["Pop", 1200, "Git replaces 1,200 ignored files with the files of the entry."]] as const) {
+      await select(a.state.api!, item);
+      expect(text()).not.toContain("ignored file");
+      await answer(a.reviews.at(-1)!, reviewed({ selector: "stash@{0}", message: "m", localChanges: false, ignoredReplaced: count }));
+      expect(text()).toContain(line);
+      await click(buttonNamed("Cancel"));
+    }
+    expect(a.runs.length).toBe(0);
+  });
+});
+
+test("a folder that Git cannot check shows its sentence in the Apply popover", async () => {
+  const a = actions();
+  await render(<a.Harness repositoryId="A" />);
+  await select(a.state.api!, "Apply");
+  await answer(a.reviews.at(-1)!, reviewed({ selector: "stash@{0}", message: "m", localChanges: false, laterUnchecked: true }));
+  expect(text()).toContain("Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules.");
+  expect(text()).not.toContain("ignored file");
+  expect(a.runs.length).toBe(0);
+});
+
 // ---- StashPanel ----
 
 function panel() {
@@ -255,6 +300,7 @@ function panel() {
       <StashPanel
         bridge={d.bridge as never}
         target={{ repositoryId: "A", repositoryGeneration: generation }}
+        liveTarget={() => ({ repositoryId: "A", repositoryGeneration: generation })}
         blockedReason={null}
         operationRunning={false}
         onOperation={(op) => {
@@ -279,7 +325,7 @@ const SUBMODULES = "Submodule changes stay in place.";
 const T1 = "The check changed. Check the panel and press Stash again.";
 const STALE = "The repository or the stash list changed after the review. Nothing changed.";
 const EXPIRED_STASH = "The review expired. Arbareto changed nothing. Select Stash changes again.";
-const TRUST = "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.";
+const TRUST = "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.";
 const stale = (action: string): Reply => ({ requestId: "run", state: "failed", code: "STALE_REVIEW", result: { action, reason: "stash-changed" } });
 const expired: Reply = { requestId: "run", state: "rejected", code: "APPROVAL_EXPIRED" };
 const unknownToken: Reply = { requestId: "run", state: "rejected", code: "UNKNOWN_TARGET" };
@@ -291,6 +337,31 @@ const optionBoxes = () => [...document.querySelectorAll<HTMLInputElement>('[data
 const region = () => document.querySelector<HTMLElement>('[data-slot="stash-panel"] [role="status"]')!;
 const pushed = (payload: Record<string, unknown> | undefined) => (payload === undefined ? null : { token: payload.workbenchToken, message: payload.message, name: payload.name });
 
+describe("a path that the in-the-way check refuses names the stash action, and no switch and no Discard", () => {
+  const no = (reason: string): Reply => ({ requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason } });
+  const unreadable = (name: string) => `Arbareto cannot read a path that the stash writes, so ${name} is unavailable.`;
+
+  test("the panel", async () => {
+    for (const [reason, line] of [["unreadable", unreadable("Stash changes")], ["limit", "The stash has too many paths for the check of untracked files, so Stash changes is unavailable."], ["path", "A path that the stash writes starts with a colon, so Stash changes is unavailable."]] as const) {
+      const p = panel();
+      await render(<p.Harness />);
+      await answer(p.reviews[0], no(reason));
+      expect([text().includes(line), text().includes("the switch writes")]).toEqual([true, false]);
+    }
+  });
+
+  test("Apply, Pop, and Create branch", async () => {
+    for (const [item, name] of [["Apply", "Apply stash"], ["Pop", "Pop stash"], ["Create branch from stashâ€¦", "Create branch from stash"]] as const) {
+      const a = actions();
+      await render(<a.Harness repositoryId="A" />);
+      await select(a.state.api!, item);
+      await answer(a.reviews.at(-1), no("unreadable"));
+      expect([item, text().includes(unreadable(name)), text().includes("the switch writes")]).toEqual([item, true, false]);
+      await click(buttonNamed("Cancel"));
+    }
+  });
+});
+
 describe("StashPanel (review findings 6 and 7)", () => {
   test("finding 6: the in-the-way list has the height limit of the popover list and names its body", async () => {
     const p = panel();
@@ -299,6 +370,13 @@ describe("StashPanel (review findings 6 and 7)", () => {
     const list = document.querySelector('[data-slot="stash-panel"] ul')!;
     const label = document.getElementById(list.getAttribute("aria-labelledby") ?? "");
     expect([list.className.includes("max-h-[160px]"), list.className.includes("overflow-y-auto"), text(label ?? document.createElement("p")), list.children.length]).toEqual([true, true, "These untracked files are in the place of tracked files:", 2]);
+  });
+
+  test("a stash that would lose a hidden edit names the file", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "index-flag", files: [{ path: btoa("local.txt"), reason: "index-flag" }], more: 0 } });
+    expect(text()).toContain("The stash would not keep your changes in local.txt, because Git marks this file assume-unchanged. Clear that mark first.");
   });
 
   test("finding 7: an option change clears a refused-run message", async () => {
@@ -625,6 +703,19 @@ describe("Create branch popover (T118, plan.md D7 and D10 0.1.8 flow, contract Î
     await a.held[0]!.resolve(stale("stash-branch"));
     await answer(a.reviews[1], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "local-changes" } });
     expect([a.runs.length, branchPopover() !== null, text().includes("Create branch from stash needs a working tree without local changes.")]).toEqual([1, true, true]);
+  });
+
+  // Control: skip the count comparison in the fallback.
+  test("a fallback review with a new count of replaced ignored files shows it and runs nothing", async () => {
+    const a = await openBranch();
+    await answer(a.reviews[0], tokenOf("shown", BRANCH_PLAN));
+    await type(nameField(), "one");
+    await click(buttonNamed("Create branch ("));
+    await a.held[0]!.resolve(expired);
+    await answer(a.reviews[1], tokenOf("fresh", { ...BRANCH_PLAN, ignoredReplaced: 1 }));
+    expect([a.runs.length, text().includes("Git replaces 1 ignored file with the file of the entry.")]).toEqual([1, true]);
+    await click(buttonNamed("Create branch ("));
+    expect([a.runs.length, pushed(a.runs[1])]).toEqual([2, { token: "fresh", message: undefined, name: "one" }]);
   });
 
   test("a second APPROVAL_EXPIRED in one confirm shows the existing text and keeps the popover", async () => {

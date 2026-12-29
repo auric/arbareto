@@ -11,7 +11,7 @@
 
 ## R2 Branch switch
 
-- Decision: `checkout`, not `switch`. Local: `checkout --no-guess --no-recurse-submodules <branch> --`. New tracking branch: `checkout --no-guess --no-recurse-submodules -b <name> --track=direct <refs/remotes/...> --`. Commit only: `checkout --no-recurse-submodules --detach <oid> --`.
+- Decision: `checkout`, not `switch`. Local: `checkout --no-guess --no-recurse-submodules <branch> --`. New tracking branch: `checkout --no-guess --no-recurse-submodules -b <name> --track=direct <refs/remotes/...> --`. Commit only: `checkout --no-recurse-submodules --detach <oid>^{commit} --`. Amended (2026-12-22): the `^{commit}` suffix makes Git read the value as an object ID. Git can take a bare ID as the name of a branch or a tag.
 - Rationale: `--` after the branch makes Git read no path (doc). `--no-guess` turns off the DWIM that creates a tracking branch for a missing local name (doc). `checkout` honors `submodule.recurse` unless `--no-recurse-submodules` is given (doc, git-checkout(1) `--recurse-submodules`), and the 001 rule keeps Git out of submodules. `--track=direct` names the tracking mode, so `branch.autoSetupMerge=inherit` cannot change it (doc).
 - A branch that `-b` creates exists only after the switch succeeds: `switch_branches` returns when `merge_working_tree` fails, before `update_refs_for_switch` (source). The DeepWiki answer stated the call order but drew the opposite conclusion, so F2 checks it (experiment).
 - Default local name: for each remote, each `remote.<name>.fetch` refspec whose destination pattern matches the remote-tracking ref maps it back to its source. Exactly one mapping to a `refs/heads/` source gives the name. Zero or several give an empty field (spec FR-013). Git's own DWIM uses the same remote fetch refspecs (source, remote.c `query_refspecs`; unverified function name).
@@ -40,7 +40,7 @@
 
 ## R5 Branch create, rename, delete
 
-- Decision: create with `checkout -b <name> <oid> --` or `branch --end-of-options <name> <oid>`; rename with `branch -m --end-of-options <old> <new>`; delete with `update-ref --no-deref -d refs/heads/<name> <oid>` plus `config --local --remove-section branch.<name>`.
+- Decision: create with `checkout -b <name> <oid>^{commit} --` or `branch --end-of-options <name> <oid>^{commit}`; rename with `branch -m --end-of-options <old> <new>`; delete with `update-ref --no-deref -d refs/heads/<name> <oid>` plus `config --local --remove-section branch.<name>`. Amended (2026-12-22): the `^{commit}` suffix makes Git read the value as an object ID. Git can take a bare ID as the name of a branch or a tag.
 - Rationale: `delete_branches` resolves the branch, then calls `refs_delete_refs` with no expected old value (source). So `branch -D` cannot bind the shown commit, and FR-019 needs that binding. `update-ref -d <ref> <oldvalue>` verifies the old value (doc). `delete_branches` then removes the `branch.<name>` section with `repo_config_rename_section(..., NULL)` in the repository configuration (source). `--no-deref` copies its `REF_NO_DEREF` (source).
 - Worktree check: `delete_branches` refuses a branch that `branch_checked_out` reports (source). `update-ref` has no such check, so the review reads the worktree list first (spec FR-017). The window between that read and the delete equals Git's own window.
 - Reflog: the files backend removes the reflog of a deleted ref; for reftable the answer was indirect (source, unverified for reftable). F9 compares `reflog exists refs/heads/<name>` with Git's own `branch -D`.
@@ -785,6 +785,19 @@ Open: the merge tool start stall (plan O-19, R21 N3). 874152e adds its diagnosti
 - The cause of the 2026-11-22 fail stays open. T180 stays unticked.
 - T135 (SC-017) passed in f017 in 59.2 s. The case changed after v0.1.4 (commit 62502c15).
 - The f017 driver also set the screenshots folder for this step. So this time does not compare with f011 to f015.
+- 2026-12-27, T135 on app copy `ab4676cef3d8…` of 1afac335, Windows Sandbox. The live file gave 16 pass, 1 skip (N5, own shell user), 1 fail. T135 failed with "Mark resolved of b.txt did not happen within 30000 ms". Three more runs of T135 were green.
+- 2026-12-27, T179, app copy `930f68e9c7a9…` of d6f5d709, Windows Sandbox. T135 is green in 10 of 10 runs alone and in 3 runs of the live file. At tests 4d86f53f, the live file gave 18 pass, 1 skip (N5, own shell user).
+- 2026-12-27, T179, focus case: Space on a file, then a click into the commit message. 6 of 6 runs are green. The click came 40 to 54 ms after Space, and the answer after 698 to 1,151 ms. Control on the app of 1afac335: 6 of 6 runs are red, and only the focus is wrong.
+- 2026-12-27, T179, random orders of keys in the DOM tests: no unexplained loss, and no act on a wrong file. Four presses did nothing, because the row came back while the action ran (busy rule). Two presses did nothing, because Unstage is refused during a merge.
+- 2026-12-27, T179, contrast of the reason line. `ReasonLine` uses Muted text, and the comparison pane has the Canvas background. `inspection-packaged` measured this pair in the same pane on app copy `930f68e9c7a9…` ("term Commit"). Light 5.74:1, dark 6.88:1, forced colors 21:1. The need is 4.5:1. No case measures the reason line itself.
+- 2026-12-27, Known limit, the same in 0.1.8. A Space on a file whose comparison still loads waits. When the focus leaves the lists, the Space is canceled without a text. Nothing is staged, and no other file changes. The next version changes this rule.
+- 2026-12-27, Time of that wait is the comparison read. Its median is 202 ms with 20 files and 218 ms with 30,000 files. With a 1 MB diff, it is 515 ms. After a stage, the sum is about 0.4 s in a small repository and 1.5 s in a large one.
+- 2026-12-27, Other files on app copy `930f68e9c7a9…`, Windows Sandbox, 0 fail. Pass and skip counts follow. Interactive rebase 10 and 0, sync typing 4 and 1, commit menu 16 and 2. Commit options 1 and 0, options access 3 and 0. App start 20 and 0, inspection 21 and 2, revert 7 and 5, typed text 1 and 1.
+- 2026-12-27, Continue after a resolved conflict of a cherry-pick gives the same result as Git (1 pass, tests 4d86f53f). Contracts on d6f5d709: 11,586 pass, 45 skip, 0 fail. Typecheck and schemas are current.
+- 2026-12-27, Source e86505b3. Contracts: 11,603 pass, 45 skip, 0 fail. Typecheck and schemas are current.
+- 2026-12-27, App copy `f122377fed3c…` of e86505b3, Windows Sandbox. T135 is green in 5 of 5 runs. Green too: the Space focus case, permanent delete, Cancel in Save as, and the late review (005 T452).
+- 2026-12-27, Other files on app copy `f122377fed3c…`, 0 fail. Pass counts follow. Inspection 22, revert 7, commit menu 17, remote delete 7, tags and branches 8. Bisect 1, bisect access 4, file tools 12.
+- 2026-12-27, One open red on app copy `f122377fed3c…`: the delete step of the branch case in `workbench-packaged.test.ts`. T195 holds the facts.
 
 ## R31 Submodules tree and branch marks (user decisions of 2026-11-03)
 
@@ -1290,7 +1303,7 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
   - At 1280×800, the profile was constrained, and the Tree was absent again.
   - After a click on "Show references", UIA showed the Tree.
   - No state showed the Keys panel. At 1280×1300, its slot had a height of 0.
-- T145 and T164 stay open. Their 225% parts wait for 001 T422 and T178.
+- T145 and T164 stay open. Update 2026-12-29: 001 T422 and T178 are done, and T164 case (10) at 225% is green (R31 "Sandbox runs at 225% text (2026-12-27)"). T145 waits for its shots, and T164 waits for both parts on one build.
 - User decision 2026-11-20: v0.1.3 ships without these parts. Log: local scratch v013-225/tree.log.
 
 **T178 code and 100% controls (2026-11-23)**
@@ -1307,6 +1320,39 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - No `arbareto.exe` process stayed after any run.
 - Not run: the 225% file run and the 225% control without the step. They need Windows Text size 225%, which only the user sets. They run after 001 T422.
 - Still unverified: whether the Keys panel shows at 1280×1300 and 225% with fixture (a). The R31 probe showed a 0-height slot on its own repository.
+
+**0.1.8 release gate (T164), 2026-12-17 and 2026-12-18**
+
+- Source: local scratch `v018-gate`, folders `g3-6660f454` (freeze #3) and `g3` (freeze #4).
+- Freeze #3 6660f454, app SHA-256 229d62ca…, G3 2026-12-17: `submodule-tree-packaged.test.ts` gave 13 pass, 2 fail, 1 skip. Expected: 15 pass, 1 skip.
+- Cases (2) and (4) failed at 1280×800, comfortable, 240 DIPs. The panel showed the noRoom form: P_open 561.6 against the limit 544.2.
+- Cause: the longer 025 row-menu hint (025 plan.md `treeMenuHint`). The user approved the shorter text on 2026-12-18. Commit e0bb7500 changed the `HINT_MENU` row of plan.md D20.
+- Freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d…, G3 2026-12-18: 15 pass, 0 fail, 1 skip. The skip is case (10) at 225%. Every app `ORIGIN` line named this copy.
+- The noRoom fault is fixed. T164 stays open. Update 2026-12-29: 001 T422 and T178 are done, and T164 case (10) at 225% is green (R31 "Sandbox runs at 225% text (2026-12-27)"). T164 waits for both parts on one build. Target: the next version.
+
+**Host Text size runs (2026-12-21)**
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=225 css=2.25` at Text size 225%. So the app applies the Windows Text size on the host.
+- `submodule-tree-packaged.test.ts` at 225%, Q30 and T164 (10) only: 2 pass, 1 skip, 0 fail. The file printed `SKIP T144 screenshots: ARBARETO_TREE_SHOTS_DIR is not set` and `SKIP T164: missing capability text-scale-100`. The other cases of the file did not run at 225%. No T145 shot was taken.
+- Q30: `RECORD T144: q30 profile constrained, then wide`.
+- T164 (10): `RECORD T144: t164-10-225 profile constrained, then wide` and `RECORD T164 (10) 225%: text-scale registry=225 css=2.25`. The sidebar was 180 DIPs. The Keys panel showed with fixture (a), in the noRoom form in both densities. Comfortable: P_open 2110.6, button 90, `scrollWidth` 179, `clientWidth` 179, no element outside. Compact: P_open 1867.6, button 81, `scrollWidth` 179, `clientWidth` 179, no element outside.
+- T178 control at 225%, in a scratch copy without the widen step. Its source `ORIGIN` lines name that copy. `RECORD T144: q30 profile constrained, then constrained`. Q30 failed with "the board rows did not happen within 600000 ms: 0": 0 pass, 1 fail.
+- On this app copy, the 100% dry run of the file stopped at its 1200 s cap without a summary. So cases (1) to (9) have no green run on this app copy.
+- Logs in local scratch `s225` and `dry100`.
+
+**Sandbox runs at 225% text (2026-12-27)**
+
+- Source: T178. The user accepts a Windows Sandbox run for 225% text (user decision 2026-12-27). Logs: local scratch.
+- App copy `f122377fed3c…` of e86505b3. The Windows Text size factor was 2.25, and the app printed `text-scale registry=225 css=2.25`. Other work ran on the PC at the same time.
+- `submodule-tree-packaged.test.ts` in two parts: 8 pass, 0 fail, 8 skip. The 8 skipped T164 cases need 100% text.
+- SC-018, limit 30 ms for each row: -8.9 ms with 20 rows and -1.3 ms with 256 rows. With 1,024 rows, the value is 3.7 ms.
+- SC-020, medians of 10, branch twin and detached twin. 20 rows: 4.6 s and 4.8 s, limit 6.5 s. 256 rows: 40.3 s and 40.7 s, limit 55 s. 1,024 rows: 108.1 s and 104.3 s, limit 190 s.
+- SC-019: p95 25.2 ms with 256 rows and 26.4 ms with 1,024 rows, limit 100 ms. The longest input took 30.9 ms, limit 500 ms.
+- Control without the layout step: `q30 profile constrained, then constrained`. Q30 failed with "the board rows did not happen within 600000 ms: 0".
 
 ## R32 Review finding M1: Blame focus after a skipped click (2026-11-13)
 
@@ -1431,3 +1477,17 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - T173 (ticked): Control: `src/frontend/app/Workbench.tsx:1476` `profile === "constrained" && dockSplitter...` became `false && dockSplitter...`. Red: `workbench-mount.test.tsx` gave 95 pass, 1 fail; the T173 case failed at :2036 and :2044 (helper :1051). Green: 96 pass, 0 fail. `ORIGIN`: 1 line per run, in the checkout under test. Dependency note (tasks.md:43): T167 stays open for its packaged step, and T170 for its packaged `shot()` compare at 960x640. Both packaged parts stay unverified.
 - Not run: T124. It needs the packaged app (`tests/windows/keys-cdp.test.ts`). The 2026-12-02 waiver of `inspection-perf` and `spelling-perf` covers only 005 T134 (user decision, 2026-12-03). T124 stays open.
 - The tick commit changes only `specs/`.
+
+## Post-0.1.8 records (2026-12-20)
+
+- SC-007 (100,000 untracked files: open, scroll, expand Untracked, stage one file) is unverified in v0.1.0 to v0.1.8. No release has a full measurement. `tests/windows/workbench-perf.test.ts` (T083) does not exist. 001 T165, T180, T240, T242, and T244 block T083.
+- The only partial input is the Untracked-open step of 005 `tests/windows/inspection-perf.test.ts` Q32. It did not run in the 0.1.8 gate G4 (005 research.md R17 "0.1.8 release gate (T105, SC-009)").
+- T083: Target 0.1.9 (user decision 2026-12-20). plan.md Constitution Check VI states SC-007 as not verified.
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Post-release review (orchestrator default 2026-12-20, rule 6). Scope: v0.1.7..v0.1.8, `src` and `src-tauri`, the late commits that changed 004 files: e8188d47 (`SubmodulesGroup.tsx`), 0a1b9cfa (`action-menu.tsx`), and e0bb7500 (`TreeKeyHints.tsx`). Verdict: SHIP. Counts of the whole report: must-fix 0, should-fix 1, nit 0, suspicions 2. No finding and no suspicion is in a 004 file.
+- Verify-fixed of the early 2026-12-10 review: none for 004. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
+- T185 stays open. The reviewer did not read the whole 004 scope of v0.1.7..v0.1.8.
+- Follow-up review 2026-12-20 (orchestrator default 2026-12-20, rule 6). Reports in local scratch review-0118/followup-A.md and review-0118/followup-B.md. Static review, no runs. Read for 004: `docked-panel.tsx` in full and the `SubmodulesGroup.tsx` diff (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)), and the `HistoryView.tsx` diff (follow-up review 2026-12-20 (local scratch review-0118/followup-A.md)).
+- Verdict: ship (already shipped). 004 counts: must-fix 0, should-fix 0, nit 1 (nit 4 of the follow-up review 2026-12-20 (local scratch review-0118/followup-B.md): the Cancel focus return of `DockedPanel`, T186), suspicions 0. The other findings in these files belong to 019 and 025.
+- Not read: the rest of the `Workbench.tsx` diff (follow-up review 2026-12-20 (local scratch review-0118/followup-A.md)). No report claims the whole 004 scope. T185 stays open.
+- 2026-12-27, Rest of the review (T185). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. Older finding for the next version: Settings removes the panel of a running clone.

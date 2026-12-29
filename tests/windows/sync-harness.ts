@@ -4,19 +4,18 @@
 // Shared helpers of the feature 003 packaged sync tests (T077 sync-perf.test.ts, T078 sync-packaged.test.ts).
 
 import { afterAll, afterEach, expect } from "bun:test";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, isAbsolute, join, sep } from "node:path";
-import tauri from "../../src-tauri/tauri.conf.json";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fixtureGitPath, GIT } from "../git/git-binary";
 import { credentialHelper, gitRun, HTTP_PASSWORD, HTTP_USER, type GitHost } from "../git/remote-fixtures";
 import type { Cdp } from "./cdp";
 import {
   findInstalledApp,
-  InstalledAppRefusal,
+  HOOK_LIMIT_MS,
+  locateInstalledApp,
   PROBE_TIMEOUT_MS,
   powershellJson,
   processRecords,
-  readAppFolder,
   WAIT_MS,
   waitExit,
   type AppEnv,
@@ -45,25 +44,6 @@ export function summarize(values: readonly number[]): Summary {
 
 const fold = (path: string) => path.toLowerCase();
 const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-
-// `findInstalledApp` without the hash, so a cold run does not read the executable before its start. The checks are the same.
-export function locateInstalledApp(localAppData = process.env.LOCALAPPDATA): { app: InstalledApp } | { skip: string } {
-  if (process.platform !== "win32") return { skip: "the installed package exists only on Windows" };
-  const entry = readAppFolder();
-  if (entry === null) return { skip: `no uninstall entry HKCU\\...\\Uninstall\\${tauri.productName}` };
-  const { installLocation: location, mainBinaryName: name } = entry;
-  if (typeof location !== "string" || location.length < 3 || !location.startsWith('"') || !location.endsWith('"')) {
-    throw new InstalledAppRefusal("ENTRY_INVALID", `InstallLocation is not a quoted path: ${js(location)}`);
-  }
-  if (typeof name !== "string" || name === "" || basename(name) !== name) throw new InstalledAppRefusal("ENTRY_INVALID", `MainBinaryName is not a file name: ${js(name)}`);
-  const exe = join(location.slice(1, -1), name);
-  if (!isAbsolute(exe)) throw new InstalledAppRefusal("ENTRY_INVALID", `InstallLocation is not absolute: ${location}`);
-  if (!existsSync(exe) || !statSync(exe).isFile()) return { skip: `the uninstall entry names a missing file: ${exe}` };
-  if (!localAppData) throw new InstalledAppRefusal("OUTSIDE_LOCALAPPDATA", "LOCALAPPDATA is not set");
-  const real = realpathSync.native(exe);
-  if (!fold(real).startsWith(fold(realpathSync.native(localAppData) + sep))) throw new InstalledAppRefusal("OUTSIDE_LOCALAPPDATA", `${real} is outside ${localAppData}`);
-  return { app: { exe: real, mainBinaryName: name, sha256: "not hashed before the cold run" } };
-}
 
 // Prints the `ORIGIN` line that `findInstalledApp` prints, after the cold run.
 export function printOriginAfter(app: InstalledApp): void {
@@ -104,7 +84,7 @@ if ($null -eq $k) { 'null' } else { ConvertTo-Json -InputObject $k.GetValue('Boo
 
 // ---- Owned apps ----
 
-// Bun 1.4.5 runs `afterAll` hooks in declaration order. Call this before `useFixtureRoot`, so the apps end before the fixture root removal.
+// Bun 1.5.0 runs `afterAll` hooks in declaration order. Call this before `useFixtureRoot`, so the apps end before the fixture root removal.
 export function useOwnedApps(): { owned: Set<OwnedProcess>; sockets: Set<Cdp> } {
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
@@ -117,11 +97,11 @@ export function useOwnedApps(): { owned: Set<OwnedProcess>; sockets: Set<Cdp> } 
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   return { owned, sockets };
 }
 

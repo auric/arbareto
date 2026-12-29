@@ -5,7 +5,7 @@
 
 import { HISTORY_PARENTS_PER_COMMIT, MERGED_BATCH_ROWS, PICK_COMMITS, REFLOG_SCAN_ENTRIES, SYNC_LEASE_COMMITS } from "../contracts/limits";
 import type { CommitOptions } from "../contracts/commit-options";
-import { isObjectId, isOneLevelRefName, isRefName, isTagRef, optionArgs, type ObjectFormat } from "./commands";
+import { isObjectId, isOneLevelRefName, isRefName, isTagRef, optionArgs, TODO_CONFIG, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -50,6 +50,9 @@ function oid(value: string, objectFormat: ObjectFormat): string {
   if (!isObjectId(value, objectFormat)) throw new TypeError("object ID refused");
   return value;
 }
+
+// `git checkout`, `git branch`, and `git worktree add -b` match a bare object ID against the ref names first. No ref name holds `^` (git-check-ref-format(1)).
+const exactCommit = (value: string, objectFormat: ObjectFormat): string => `${oid(value, objectFormat)}^{commit}`;
 
 // A full object ID or a full ref name. Neither is a revision expression.
 const rev = (value: string, objectFormat: ObjectFormat): string => (isObjectId(value, objectFormat) ? value : ref(value));
@@ -113,6 +116,23 @@ export function worktreeIndexArgs(path: string): string[] {
   return read("-C", item(path), "ls-files", "-z", "--stage");
 }
 
+// git-worktree(1) "REFS": the refs that each worktree holds on its own. The removal of a worktree deletes them.
+export function ownRefsArgs(): string[] {
+  return read("for-each-ref", "--format=%(objectname)", "refs/bisect/", "refs/rewritten/", "refs/worktree/");
+}
+
+// git-rev-parse(1) `--verify -q`: a missing name gives a silent nonzero exit. A stopped merge keeps its autostash there.
+export function mergeAutostashArgs(): string[] {
+  return read("rev-parse", "--verify", "-q", "MERGE_AUTOSTASH");
+}
+
+// git-rev-list(1): the commits of the object IDs on stdin that no shared ref and no fact of the opened worktree holds.
+// `--single-worktree` keeps HEAD of each other worktree out of `--all`. The caller excludes the worktrees that stay with `^<oid>`.
+// `--ignore-missing`: an object that Git already pruned cannot be lost.
+export function onlyTheseCountArgs(): string[] {
+  return read("rev-list", "--count", "--ignore-missing", "--single-worktree", "--stdin", "--not", "--all");
+}
+
 // git-rev-parse(1): the top level, the administration folder, and the common folder of another worktree, one line each. It loads no index.
 export function worktreeLayoutArgs(path: string): string[] {
   return read("-C", item(path), "rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir");
@@ -126,6 +146,11 @@ export function refPeelArgs(name: string): string[] {
 // Plan.md D3: exit 0 without output means that no ref holds the commit.
 export function containsArgs(commit: string, objectFormat: ObjectFormat): string[] {
   return read("for-each-ref", `--contains=${oid(commit, objectFormat)}`, "--count=1", "--format=%(refname)");
+}
+
+// `git bisect reset` deletes the refs below `refs/bisect/`, so they keep no commit.
+export function containsOutsideBisectArgs(commit: string, objectFormat: ObjectFormat): string[] {
+  return read("for-each-ref", `--contains=${oid(commit, objectFormat)}`, "--exclude=refs/bisect/", "--count=1", "--format=%(refname)");
 }
 
 export function stashValueArgs(): string[] {
@@ -163,9 +188,9 @@ export function stagesArgs(list: readonly string[]): string[] {
   return read("ls-files", "-z", "--stage", "--", ...paths(list));
 }
 
-// git-ls-files(1) `--others --ignored --exclude-standard`: each ignored untracked file below the folders. The caller splits long lists under the contract §6 command-line limit.
-export function ignoredFilesArgs(list: readonly string[]): string[] {
-  return read("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ...paths(list));
+// gitglossary(7) pathspec: `icase` with `literal`, so `read` with its global literal option does not fit.
+export function anyCaseArgs(list: readonly string[], ...options: string[]): string[] {
+  return [L, "--no-optional-locks", "ls-files", "-z", ...options, "--", ...paths(list).map((path) => `:(icase,literal)${path}`)];
 }
 
 // Research.md R21 F1: Git exits 128 for this read with `--literal-pathspecs`. The paths go on stdin.
@@ -192,9 +217,19 @@ export function headReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "-n", String(REFLOG_SCAN_ENTRIES), "HEAD", "--");
 }
 
+// A range needs a closing `--` in each command: without it, Git looks for a file with the name of the range, and on Windows a long root makes that path too long.
 // git-rev-list(1) `--left-right --count`: "left TAB right", so the HEAD side is ahead.
 export function mergeCountsArgs(source: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`);
+  return read("rev-list", "--left-right", "--count", `HEAD...${oid(source, objectFormat)}`, "--");
+}
+
+// git-diff-tree(1) `--stdin`: each line holds a commit, or a commit and the parent to compare with. The ID of the commit comes before its records, and a commit without a change gives nothing.
+export function pickedPathsArgs(): string[] {
+  return read("diff-tree", "--stdin", "--root", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty");
+}
+
+export function ancestorArgs(commit: string, of: string, objectFormat: ObjectFormat): string[] {
+  return read("merge-base", "--is-ancestor", oid(commit, objectFormat), oid(of, objectFormat));
 }
 
 // git-merge-base(1) `--is-ancestor`: exit 0 true, exit 1 false.
@@ -215,24 +250,24 @@ export function mergeMessageInput(sourceRef: string, tip: string, objectFormat: 
 
 // Plan.md D6: the walk of sequencer.c `sequencer_make_script`. `rebase.rebaseMerges` keeps the merge commits.
 export function movedCountArgs(onto: string, rebaseMerges: boolean, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", "--right-only", "--cherry-pick", ...(rebaseMerges ? [] : ["--no-merges"]), `${oid(onto, objectFormat)}...HEAD`);
+  return read("rev-list", "--count", "--right-only", "--cherry-pick", ...(rebaseMerges ? [] : ["--no-merges"]), `${oid(onto, objectFormat)}...HEAD`, "--");
 }
 
 export function rewrittenCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`);
+  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--");
 }
 
 export function heldCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", "--remotes");
+  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", "--remotes", "--");
 }
 
 export function forceNoteCountArgs(onto: string, tracking: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", ref(tracking));
+  return read("rev-list", "--count", `${oid(onto, objectFormat)}..HEAD`, "--not", ref(tracking), "--");
 }
 
 // Plan.md D6: the commits that sequencer.c `sequencer_make_script` walks, with each mark and parent. `rebase.rebaseMerges` keeps the merge commits.
 export function rebaseWalkArgs(onto: string, rebaseMerges: boolean, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--right-only", "--cherry-mark", ...(rebaseMerges ? [] : ["--no-merges"]), "--parents", `${oid(onto, objectFormat)}...HEAD`);
+  return read("rev-list", "--right-only", "--cherry-mark", ...(rebaseMerges ? [] : ["--no-merges"]), "--parents", `${oid(onto, objectFormat)}...HEAD`, "--");
 }
 
 // Plan.md D4: the entries of the local configuration file alone. git-config(1) `--no-includes` leaves out the files that it includes.
@@ -268,13 +303,13 @@ export function resetCandidatesArgs(target: string, objectFormat: ObjectFormat):
 }
 
 // Research.md R2 P19: `-v` gives a lowercase tag to an entry with the assume-unchanged bit (git-ls-files(1), git-update-index(1)).
-export function assumedArgs(): string[] {
-  return read("ls-files", "-z", "-v");
+// Each index entry with its tag of `ls-files -v`, its mode, and its path.
+export function trackedArgs(): string[] {
+  return read("ls-files", "-z", "-v", "--stage");
 }
 
-// Plan.md D4 read 4: the commits that arrive. `rewrittenCountArgs` gives the commits that leave.
-export function gainCountArgs(target: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--count", `HEAD..${oid(target, objectFormat)}`);
+export function assumedArgs(): string[] {
+  return read("ls-files", "-z", "-v");
 }
 
 // Plan.md D4 read 4: the commits that leave and that no other branch, tag, or remote-tracking ref holds. The `--exclude` pattern is literal, as in `unmergedCountArgs`.
@@ -298,9 +333,27 @@ export function commitIsAncestorArgs(commit: string, objectFormat: ObjectFormat)
   return read("merge-base", "--is-ancestor", oid(commit, objectFormat), "HEAD");
 }
 
+// git-merge-base(1) `--independent`: the listed commits that no other listed commit reaches.
+export function independentArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 2 || commits.length > PICK_COMMITS + 1) throw new TypeError("commits refused");
+  return read("merge-base", "--independent", ...commits.map((c) => oid(c, objectFormat)));
+}
+
 // Plan.md D5 read 4: grafts, replace refs, and the shallow boundary apply, as in the sequencer.
 export function parentsArgs(commit: string, objectFormat: ObjectFormat): string[] {
   return read("rev-list", "--parents", "-n", "1", oid(commit, objectFormat), "--");
+}
+
+// git-rev-list(1) `--topo-order`: no parent comes before one of its children. One line for each commit that the list reaches and HEAD does not.
+export function pickGraphArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("rev-list", "--topo-order", "--parents", ...commits.map((c) => oid(c, objectFormat)), "--not", "HEAD", "--");
+}
+
+// `parentsArgs` of several commits: one line for each, in the order of the arguments (git-rev-list(1) `--no-walk=unsorted`).
+export function severalParentsArgs(commits: readonly string[], objectFormat: ObjectFormat): string[] {
+  if (commits.length < 1 || commits.length > PICK_COMMITS) throw new TypeError("commits refused");
+  return read("rev-list", "--no-walk=unsorted", "--parents", ...commits.map((c) => oid(c, objectFormat)), "--");
 }
 
 // ---- Feature 017 reads (contract Δ1) ----
@@ -319,18 +372,21 @@ export const tagOnlyListArgs = (commit: string, ref: string, objectFormat: Objec
 
 // ---- Steps ----
 
+// git-checkout(1) `--no-overwrite-ignore`: Git refuses an ignored file in the way. It still deletes a submodule in the way.
+const keepIgnored = (guard: boolean) => (guard ? ["--no-overwrite-ignore"] : []);
+
 // Contract Δ3: this argv has no end-of-options marker, so a name that starts with `-` would be an option.
-export function switchArgs(branch: string): string[] {
+export function switchArgs(branch: string, guard = false): string[] {
   if (!isOneLevelRefName(branch)) throw new TypeError("branch name refused");
-  return [L, "checkout", "--no-guess", "--no-recurse-submodules", named(branch), "--"];
+  return [L, "checkout", "--no-guess", "--no-recurse-submodules", ...keepIgnored(guard), named(branch), "--"];
 }
 
-export function trackArgs(name: string, remoteRef: string): string[] {
-  return [L, "checkout", "--no-guess", "--no-recurse-submodules", "-b", named(name), "--track=direct", under("refs/remotes/", remoteRef), "--"];
+export function trackArgs(name: string, remoteRef: string, guard = false): string[] {
+  return [L, "checkout", "--no-guess", "--no-recurse-submodules", ...keepIgnored(guard), "-b", named(name), "--track=direct", under("refs/remotes/", remoteRef), "--"];
 }
 
-export function detachArgs(commit: string, objectFormat: ObjectFormat): string[] {
-  return [L, "checkout", "--no-recurse-submodules", "--detach", oid(commit, objectFormat), "--"];
+export function detachArgs(commit: string, objectFormat: ObjectFormat, guard = false): string[] {
+  return [L, "checkout", "--no-recurse-submodules", ...keepIgnored(guard), "--detach", exactCommit(commit, objectFormat), "--"];
 }
 
 // `target` names the switch target for the stash message.
@@ -417,12 +473,12 @@ export function stashApplyStatusArgs(): string[] {
 }
 
 // Feature 015 research.md R18 G3: `noReplace` checks out the tree that `stash apply --no-replace-objects` reads.
-export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat, noReplace = false): string[] {
-  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", "-b", named(name), oid(start, objectFormat), "--"];
+export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat, noReplace = false, guard = false): string[] {
+  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", ...keepIgnored(guard), "-b", named(name), exactCommit(start, objectFormat), "--"];
 }
 
 export function createArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {
-  return [L, "branch", "--end-of-options", named(name), oid(start, objectFormat)];
+  return [L, "branch", "--end-of-options", named(name), exactCommit(start, objectFormat)];
 }
 
 // Research.md R21 F29: `branch -m` reads the old name `@` as a branch name.
@@ -465,8 +521,9 @@ export function removeBranchSectionArgs(branch: string): string[] {
 export type MergeChoice = { result: "merge"; noFastForward: boolean; noCommit: boolean; message: string } | { result: "squash" };
 
 // Plan.md D5 and research.md R21 F12, F30: a merge commit always passes `--no-log -m`. Git ignores `-m` with `--squash`.
-export function mergeArgs(sourceRef: string, choice: MergeChoice): string[] {
-  const end = ["--end-of-options", localOrRemote(sourceRef)];
+// `guard`: Git honors `--no-overwrite-ignore` only when the merge can fast-forward.
+export function mergeArgs(sourceRef: string, choice: MergeChoice, guard = false): string[] {
+  const end = [...keepIgnored(guard), "--end-of-options", localOrRemote(sourceRef)];
   if (choice?.result === "squash") return [L, "merge", "--no-autostash", "--no-edit", "--squash", ...end];
   if (choice?.result !== "merge") throw new TypeError("merge result refused");
   const flags = [...(choice.noFastForward ? ["--no-ff"] : []), ...(choice.noCommit ? ["--no-commit"] : [])];
@@ -475,7 +532,7 @@ export function mergeArgs(sourceRef: string, choice: MergeChoice): string[] {
 
 // Plan.md D6: the explicit forms, so Git does what the check boxes show (research.md R21 F15).
 export function rebaseOntoArgs(ontoRef: string, autostash: boolean, autosquash: boolean): string[] {
-  return [L, "rebase", autostash ? "--autostash" : "--no-autostash", autosquash ? "--autosquash" : "--no-autosquash", "--end-of-options", localOrRemote(ontoRef)];
+  return [L, ...TODO_CONFIG, "rebase", autostash ? "--autostash" : "--no-autostash", autosquash ? "--autosquash" : "--no-autosquash", "--end-of-options", localOrRemote(ontoRef)];
 }
 
 export function chooseSideArgs(side: "ours" | "theirs", path: string): string[] {
@@ -489,7 +546,7 @@ export function mergetoolArgs(tool: string, path: string): string[] {
 }
 
 export function worktreeAddNewArgs(name: string, path: string, start: string, objectFormat: ObjectFormat): string[] {
-  return [L, "worktree", "add", "-b", named(name), "--", item(path), oid(start, objectFormat)];
+  return [L, "worktree", "add", "-b", named(name), "--", item(path), exactCommit(start, objectFormat)];
 }
 
 // git-worktree(1) `--track`: the new branch gets the remote-tracking start as its upstream, as git-branch(1) `--track` sets it (research.md R13).
@@ -556,7 +613,7 @@ export function cherryPickArgs(commits: readonly string[], mainline: number | nu
 
 // Feature 017 research.md R6: the first-parent commits that a pick of several commits adds.
 export function firstParentCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--first-parent", "--count", `${oid(onto, objectFormat)}..HEAD`);
+  return read("rev-list", "--first-parent", "--count", `${oid(onto, objectFormat)}..HEAD`, "--");
 }
 
 // git-revert(1): `--edit` is the default from a terminal, so `--no-edit` keeps Git's own message.
@@ -567,20 +624,30 @@ export function revertCommitArgs(commit: string, mainline: number | null, object
 // ---- Feature 023 plan.md D2: the range reads. Each names the bound HEAD ID, never `HEAD`. ----
 
 export function rangeCountArgs(base: string, head: string, objectFormat: ObjectFormat, merges: boolean): string[] {
-  return read("rev-list", "--count", ...(merges ? ["--min-parents=2"] : []), `${oid(base, objectFormat)}..${oid(head, objectFormat)}`);
+  return read("rev-list", "--count", ...(merges ? ["--min-parents=2"] : []), `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--");
 }
 
 // `%s` is Git's `format_subject`. With `-z`, NUL ends each field and each record. `%B` holds no NUL.
+// Research.md R6: sequencer.c compares the titles of autosquash in UTF-8. Without `--encoding`, Git writes the text in `i18n.logOutputEncoding` or `i18n.commitEncoding`.
 export function rangeLogArgs(base: string, head: string, objectFormat: ObjectFormat): string[] {
-  return read("log", "-z", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--");
+  return read("log", "-z", "--no-show-signature", "--reverse", "--topo-order", "--encoding=UTF-8", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--");
 }
 
 // The range commits that no remote-tracking ref holds, one ID and LF each.
 export function unpublishedArgs(base: string, head: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--not", "--remotes");
+  return read("rev-list", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--not", "--remotes", "--");
 }
 
-// Research.md R6: the commits that Git's autosquash resolves for the `fixup!` names. Stdin holds one query and NUL per name.
+// The label facts of sequencer.c `get_message`: the short ID, and the message, whose first line that is not blank is the subject.
+export function pickLabelArgs(commit: string, objectFormat: ObjectFormat): string[] {
+  return read("log", "-1", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--format=%h%x00%B", oid(commit, objectFormat), "--");
+}
+
+export function commitEncodingArgs(): string[] {
+  return read("config", "get", "i18n.commitEncoding");
+}
+
+// Research.md R6: the commits that Git's autosquash resolves for the `fixup!` names, and the objects at the names of a tree. Stdin holds one query and NUL per name.
 export function autosquashNamesArgs(): string[] {
   return read("cat-file", "--batch-check", "-Z");
 }

@@ -38,17 +38,17 @@ Add a Commit options menu button and an Earlier messages button to the commit wo
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28".
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. Repeated 2026-12-25: 4.2.0 adds one bullet to principle V, and 4.2.1 changes only its wording. The bullet keeps the hooks of a local push target outside the trust gate. The duties for the open repository do not change. The check finds no violation. The open "Not verified" rows stay.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
-| I. Preserve user data | Picker and template never replace a non-empty draft or amend text without a confirmation with Cancel focused (data-model §5). No Git config write. Fixup and squash add a commit and rewrite nothing. Commit and push never pushes a rewritten amend (FR-031). "Operations MUST NOT bypass Git hooks": no argument array holds `--no-verify` or `-n`, and a contract test proves it (T013). | Pass |
+| I. Preserve user data | Picker and template never replace a non-empty draft or amend text without a confirmation with Cancel focused (data-model §5). No Git config write. Fixup and squash add a commit and rewrite nothing. Commit and push never pushes a rewritten amend (FR-031). "Operations MUST NOT bypass Git hooks": no argument array holds `--no-verify` or `-n`, and a contract test proves it (T013). | Pass on the trunk for 0.1.9 (amended 2026-12-24): Commit and push sends `push: true` (T036). In 0.1.8 the FR-031 refusal never ran. |
 | II. TypeScript/Bun | All logic in the service and the renderer. Rust gains four allow-list entries. | Pass |
 | III. Validated boundaries | `CommitOptions` and `validAuthor` are shared zod schemas. The service validates again. Every read is bounded. The review binds the options and the fixup target; the run checks the target again. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own `commit --signoff`, `--author`, `--fixup`, `--squash`, and `rebase --autosquash` on a copy, in a disposable repository. | Pass |
 | V. Untrusted repositories | The template file named by local or worktree config is read only on the explicit Start from template action, because the trust fingerprint does not cover the key (FR-028); its path and scope show first, and its bytes are capped. Log runs with `--no-show-signature` and `--no-lazy-fetch`. Text shows as plain text. Commits keep the 001 trust class. | Pass |
-| VI. Platform evidence | The author field and the squash message are editable targets: they keep the full packaged IME evidence (T040). Menu and picker keys act on non-editable focus with the 4.1.0 VI CDP record (T040). | Pass, evidence in T040 |
-| VII. Accessible and measured | One Tab stop per list, menu keyboard, announced refusals. B1 to B3 measured in T041. | Pass (U-6 approved by the user 2026-12-11) |
+| VI. Platform evidence | The author field and the squash message are editable targets: they keep the full packaged IME evidence (T040). Menu and picker keys act on non-editable focus with the 4.1.0 VI CDP record (T040). | Not verified (v0.1.8): T040 open parts, T011, T039. Update 2026-12-25: T011 is done. |
+| VII. Accessible and measured | One Tab stop per list, menu keyboard, announced refusals. B1 to B3 measured in T041. | Not verified (v0.1.8): T041 (B1 to B3 not measured); U-6 approved by the user 2026-12-11 |
 | VIII. Locked dependencies | No dependency change. | Pass |
 | IX. One planning process | All artifacts in `specs/020-commit-options`. The notes in earlier specs are one task (T003). | Pass |
 
@@ -118,7 +118,7 @@ After exit 0 and the 001 reconcile read, one read `git log -1 --format=%an%x00%a
 
 ### D5 Identity read (FR-036)
 
-research.md R11. `readCommitIdentity` reuses the 004 config list read and parse, and applies Git's documented key order. User decision 2026-12-11 (late batch): for a Windows repository it also reads `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL` from the service environment, in Git's order. A WSL repository reads none. The renderer calls it at workspace open and after a settings save. It feeds the sign-off line, the author prefill, and the picker.
+research.md R11. `readCommitIdentity` reuses the 004 config list read and parse, and applies Git's documented key order. User decision 2026-12-11 (late batch): for a Windows repository it also reads `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL` from the service environment, in Git's order. A WSL repository reads none. The renderer calls it at workspace open and after a settings save. It feeds the sign-off line, the author prefill, and the picker. User decision 2026-12-22: the renderer also calls it after a failed commit (T051).
 
 ### D6 Earlier messages read (FR-017 to FR-021)
 
@@ -126,7 +126,7 @@ research.md R5. Order: head state from the workspace snapshot (unborn: stop), th
 
 ### D7 Template read (FR-022 to FR-029)
 
-research.md R6, R7. `git config get --show-scope --show-origin --type=path -z commit.template`. Exit 1: `unset`. Scope `local` or `worktree` without `load`: `repositoryScoped`, and the file is not opened. Else resolve a relative value against the worktree root, take the 005 file fact (Windows) or the WSL fact with bytes, and apply type, size, UTF-8, and NUL checks. The renderer converts CRLF to LF, stores `loadedText`, and applies the data-model §5 insert rule.
+research.md R6, R7. `git config get --show-scope --show-origin --type=path -z commit.template`. Exit 1: `unset`. Scope `local` or `worktree` without `load`: `repositoryScoped`, and the file is not opened. Amended 2026-12-24: a relative value of any scope gives the same result (FR-028). Else resolve a relative value against the worktree root, take the 005 file fact (Windows) or the WSL fact with bytes, and apply type, size, UTF-8, and NUL checks. The renderer converts CRLF to LF, stores `loadedText`, and applies the data-model §5 insert rule.
 
 ### D8 Layout
 
@@ -142,7 +142,7 @@ Layout answers, user decision 2026-12-11 (late batch, mockup review):
 
 History commit menu (010): Create fixup commit and Create squash commit go in the group with Cherry-pick and Revert. While `readFixupTarget` runs, both items show as unavailable with the loading reason.
 
-Focus: the menus and the picker return focus to the message editor after a selection or Escape. A History item moves focus to the message editor (squash) or to Commit (fixup). The author field opens inline in the option line; Enter applies, Escape restores the earlier value and returns focus to the Commit options button.
+Focus: the menus and the picker return focus to the message editor after a selection or Escape. A History item moves focus to the message editor (squash) or to Commit (fixup). The author field opens inline in the option line; Enter applies, Escape restores the earlier value and returns focus to the Commit options button. Commit also uses a valid value that the user typed without Enter (T048, user decision 2026-12-21).
 
 ### D9 Sign-off persistence (FR-003)
 
@@ -210,6 +210,7 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-template-unset | No commit template is set. |
 | T-template-fixup | A fixup commit uses no message. (approved 2026-12-11) |
 | T-template-repo | This repository sets the template {path} ({scope} settings). Select Start from template to load it. |
+| T-template-relative | The template {path} depends on this repository ({scope} settings). Select Start from template to load it. (new 2026-12-24, approved by the user on 2026-12-26) |
 | T-template-missing | Arbareto cannot load the template {path}. The file does not exist. |
 | T-template-notfile | Arbareto cannot load the template {path}. It is not a file. |
 | T-template-large | Arbareto cannot load the template {path}. It is larger than 64 KiB. |
@@ -223,6 +224,29 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-amend-push-unknown | Arbareto cannot check whether the upstream has this commit. Select Commit, then push. |
 | T-changed-signoff | The new commit has no Signed-off-by trailer for {name} <{email}>. The result differs from the request. (approved by the user 2026-12-11) |
 | T-changed-author | The new commit has the author {actual}, not {expected}. The result differs from the request. (approved by the user 2026-12-11) |
+| T-fixup-amend | The commit message for Amend last commit has your changes. Commit it or clear Amend last commit first. (approved 2026-12-26) |
+| T-fixup-failed | Arbareto cannot check whether the current branch contains this commit. Open the menu again. (approved 2026-12-26) |
+| T-fixup-moved | The current branch changed, so Arbareto removed the {fixup or squash} target. (approved 2026-12-26) |
+| T-fixup-ended | Arbareto removed the {fixup or squash} target, because the commit can exist. Check History before you commit again. (approved 2026-12-26) |
+| T-amend-confirm | Amend last commit needs your confirmation. Select Commit again. (approved 2026-12-26) |
+| T-refused | {action} did not start. {reason} (refused review or `rejected` commit; the reasons are the next rows) (approved 2026-12-26) |
+| T-refused-busy | Git is busy or too slow. Try again. (`BUSY`, `DEADLINE`) (approved 2026-12-26) |
+| T-refused-operation | Finish or abort the current operation first. (`OPERATION_IN_PROGRESS`) (approved 2026-12-26) |
+| T-refused-trust | Review trust first. (`TRUST_REQUIRED`, `TRUST_CHANGED`) (approved 2026-12-26) |
+| T-refused-git | Check Git in Settings. (`GIT_UNAVAILABLE`, `GIT_UNSUPPORTED`) (approved 2026-12-26) |
+| T-refused-repository | Arbareto cannot read the repository. (`REPOSITORY_UNAVAILABLE`; since 2026-12-25 also in the repository error view, below the code) (approved 2026-12-26) |
+| T-refused-limit | The staged list is too large. (`OUTPUT_LIMIT`) (approved 2026-12-26) |
+| T-refused-failed | Git could not check the commit. (`GIT_FAILED`, `MALFORMED_GIT_OUTPUT`, `PROCESS_OWNERSHIP_FAILED`) (approved 2026-12-26) |
+| T-refused-encoding | Arbareto supports only commit messages in UTF-8. (`COMMIT_ENCODING_UNSUPPORTED`) (approved 2026-12-26) |
+
+## Quickstart run
+
+T042, quickstart.md on the packaged app copy.
+- 2026-12-26, T042, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox build 26100.10251, Git 2.56.0.windows.2. A test drove each step with CDP input, not a person.
+- 2026-12-26, Steps 1 to 8 and 11: 3 pass. Step 9: 1 pass (the template case of `commit-options-packaged.test.ts`). Step 10: 1 pass (the fixup case of `commit-menu-packaged.test.ts`). The case file of steps 1 to 8 and 11 is in local scratch.
+- 2026-12-26, Limit of step 10: the case compares the result with the expected commits and trees. It does not run `git rebase --autosquash` on a copy.
+- 2026-12-26, Limit of step 4: the packaged run did not check the spell check marks. The FR-034 case of `commit-earlier-messages.test.tsx` checks them. The font case of T040 checks the code font.
+- 2026-12-26, Two earlier runs of steps 1 to 7 were red. The test opened the options before the focus came back from the picker. The corrected test waits for that focus.
 
 ## Mockup boards (batched user review)
 

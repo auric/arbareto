@@ -7,6 +7,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { pierre, PatchDouble } from "./revert-fake";
 import { stubLayout } from "./history-fake";
+import { warmWorkbench } from "./sync-fake";
 import type { Mounted, MountOptions } from "./history-revert-fake";
 
 // tasks.md T032 (feature 012, WP5). Spec FR-002, FR-005, FR-022, FR-022a, FR-028, FR-030, FR-032, FR-037, FR-044, FR-045, FR-046, FR-061, FR-062, FR-065. Plan D10, D11, D12.
@@ -19,6 +20,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: PatchDouble }));
 registerDom();
 const H = await import("./history-revert-fake");
+await warmWorkbench(await import("../../src/frontend/app/Workbench"));
 const { mountHistory, row, key, clickWith, menu, menuItems, historyDiff, snapshot } = H;
 
 const clipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
@@ -86,7 +88,8 @@ describe("the row menu (spec FR-022, FR-046)", () => {
     await closeMenu();
     await key(row("a.txt"), "ContextMenu");
     expect(labels()).toEqual([...TOOLS_013, ...DESTRUCTIVE_ONE]);
-  });
+    // The case mounts the Workbench and opens three menus: 2 s of work, and 10.8 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 
   test("Copy relative path(s) copies the row path; a rename row copies its new path", async () => {
     await mounted({ files: [{ path: "src/a.txt" }, { path: "docs/new.md", status: "renamed", oldPath: "docs/old.md" }] });

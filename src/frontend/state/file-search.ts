@@ -16,15 +16,15 @@ export type SearchScope = { kind: "commit"; viewId: string; oid: string } | { ki
 export type SearchOptions = { matchCase: boolean; regex: boolean; includeUntracked: boolean };
 /** `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
 type Failure = { code: string | null };
-/** Contract Δ3: the probe answer. `unsupported`: the service refused with SEARCH_UNSUPPORTED reason `matching` or with WSL_UNSUPPORTED (`wsl`). */
-export type ProbeState = { state: "running" } | { state: "done"; fixed: "pass" | "fail"; regex: "pass" | "fail" } | { state: "unsupported"; reason: "matching" | "wsl" } | ({ state: "failed" } & Failure);
+/** Contract Δ3: the probe answer. `regex` `unknown`: the regex run did not complete. `unsupported`: the service refused with SEARCH_UNSUPPORTED reason `matching`. */
+export type ProbeState = { state: "running" } | { state: "done"; fixed: "pass" | "fail"; regex: "pass" | "fail" | "unknown" } | { state: "unsupported" } | ({ state: "failed" } & Failure);
 export type SearchRun =
   | { state: "idle" }
   | { state: "running" }
   | { state: "done"; result: SearchResult }
   | { state: "canceled" }
   | { state: "refused"; reason: UnsupportedFilterTextReason; found: string | null }
-  | { state: "unsupported"; reason: "matching" | "regex" | "wsl" }
+  | { state: "unsupported"; reason: "matching" | "regex" }
   | ({ state: "failed"; stderrText: string | null } & Failure);
 export type MatchRef = { group: number; match: number };
 export type WorkingRead = MatchRef &
@@ -103,9 +103,8 @@ export function createFileSearch(
     );
     if (response === null || mine !== epoch) return;
     const r = response.result as { fixed?: unknown; regex?: unknown; reason?: unknown } | undefined;
-    if (response.state === "succeeded" && (r?.fixed === "pass" || r?.fixed === "fail") && (r.regex === "pass" || r.regex === "fail")) set({ probe: { state: "done", fixed: r.fixed, regex: r.regex } });
-    else if (response.code === "SEARCH_UNSUPPORTED" && r?.reason === "matching") set({ probe: { state: "unsupported", reason: "matching" } });
-    else if (response.code === "WSL_UNSUPPORTED") set({ probe: { state: "unsupported", reason: "wsl" } });
+    if (response.state === "succeeded" && (r?.fixed === "pass" || r?.fixed === "fail") && (r.regex === "pass" || r.regex === "fail" || r.regex === "unknown")) set({ probe: { state: "done", fixed: r.fixed, regex: r.regex } });
+    else if (response.code === "SEARCH_UNSUPPORTED" && r?.reason === "matching") set({ probe: { state: "unsupported" } });
     else set({ probe: { state: "failed", code: failureCode(response) } });
   }
 
@@ -138,7 +137,6 @@ export function createFileSearch(
     if (response.state === "canceled") return set({ run: { state: "canceled" } });
     if (response.code === "UNSUPPORTED_FILTER_TEXT" && typeof r?.reason === "string") return set({ run: { state: "refused", reason: r.reason as UnsupportedFilterTextReason, found: null } });
     if (response.code === "SEARCH_UNSUPPORTED" && (r?.reason === "matching" || r?.reason === "regex")) return set({ run: { state: "unsupported", reason: r.reason } });
-    if (response.code === "WSL_UNSUPPORTED") return set({ run: { state: "unsupported", reason: "wsl" } });
     set({ run: { state: "failed", code: failureCode(response), stderrText: typeof r?.stderrText === "string" ? r.stderrText : null } });
   }
 
@@ -152,7 +150,9 @@ export function createFileSearch(
     const group = result.groups[ref.group];
     const match = group?.matches[ref.match];
     if (group === undefined || match === undefined) return;
-    if (state.selected?.group === ref.group && state.selected.match === ref.match && state.working?.state !== "failed") return;
+    // The file can change after its read, so an open working-tree match reads it again.
+    const open = state.selected?.group === ref.group && state.selected.match === ref.match;
+    if (open && (state.working?.state === "loading" || state.working?.state === "path")) return;
     if (result.scope.kind !== "workingTree") {
       set({ selected: ref });
       return onCommitMatch(result.scope.oid, ref);
@@ -162,7 +162,8 @@ export function createFileSearch(
       workingRead.drop();
       return set({ selected: ref, working: { ...ref, state: "path" } });
     }
-    const loading: WorkingRead = { ...ref, state: "loading" };
+    // A new read of an open match keeps its content on the screen. The new object marks this read as the current one.
+    const loading: WorkingRead = open && state.working?.state === "loaded" ? { ...state.working } : { ...ref, state: "loading" };
     set({ selected: ref, working: loading });
     const payload = { pathBytes: group.pathBytes, line: match.line, expectedLineBytes: match.lineBytes, shortened: match.shortened };
     const response = await once(
@@ -185,7 +186,8 @@ export function createFileSearch(
     /** Plan.md D7a: Ctrl+Shift+F and the menu items open the view for `scope`. The last result stays until a new search replaces it (plan.md D5). */
     open(scope: SearchScope) {
       set({ open: true, opened: state.opened + 1, scope });
-      if (state.probe === null || state.probe.state === "failed") void probe();
+      const { probe: answer } = state;
+      if (answer === null || answer.state === "failed" || (answer.state === "done" && answer.regex === "unknown")) void probe();
     },
     close: () => set({ open: false }),
     setText: (text: string) => set({ text }),

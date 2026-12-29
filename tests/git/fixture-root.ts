@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import gitEnvironment from "../../src/contracts/git-environment.json";
 import { printOrigin } from "../origin";
-import { fixtureGitPath, GIT } from "./git-binary";
+import { fixtureGitPath, GIT, GIT_PROBE_MS } from "./git-binary";
 
 printOrigin("../../src/contracts/git-environment.json", import.meta.dir);
 
@@ -28,7 +28,7 @@ export const windowsAbsoluteName = (folder: string): string => String.raw`${fold
 
 // Read-only. Git prints the global files that the real environment selects (`git var GIT_CONFIG_GLOBAL`).
 export function realGlobalConfigDigests(git: string): string[] {
-  const proc = Bun.spawnSync([fixtureGitPath(git), "var", "GIT_CONFIG_GLOBAL"], { cwd: tmpdir(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawnSync([fixtureGitPath(git), "var", "GIT_CONFIG_GLOBAL"], { cwd: tmpdir(), stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: GIT_PROBE_MS });
   const paths = proc.stdout.toString().trim().split(/\r?\n/).filter((p) => p !== "");
   if (proc.exitCode !== 0 || paths.length === 0) throw new Error(`git var GIT_CONFIG_GLOBAL exited ${proc.exitCode}`);
   const digest = (p: string) => (existsSync(p) ? new Bun.CryptoHasher("sha256").update(readFileSync(p)).digest("hex") : "missing");
@@ -38,6 +38,8 @@ export function realGlobalConfigDigests(git: string): string[] {
 // The root can hold two T164 M copies, the 1,024-submodule twins, and the folder sets. Their removal took 121 s in f015.
 // The driver step cap still bounds the run, so this limit only stops a false hook timeout.
 const REMOVE_TIMEOUT_MS = 600_000;
+// Under full load, the one `git var` process of the setup can need more than the 5 s hook default of Bun.
+const SETUP_TIMEOUT_MS = 120_000;
 
 // The non-recursive `mkdirSync` fails when another process holds the name.
 export function createFixtureRoot(): void {
@@ -57,7 +59,7 @@ export function useFixtureRoot(): void {
     if (GIT !== null) before = realGlobalConfigDigests(GIT);
     for (const line of before) console.log(`GLOBAL_CONFIG_SHA256 before ${line}`);
     createFixtureRoot();
-  });
+  }, SETUP_TIMEOUT_MS);
   afterAll(() => {
     removeFixtureRoot();
     if (GIT === null) return;
@@ -133,6 +135,9 @@ export function serviceEnv(extra: Env = {}, base: Env = process.env): Record<str
   return ownedEnv(base, extra);
 }
 
+// Stops a fixture step that never ends. The largest `git fast-import` of the speed fixtures must fit.
+const FIXTURE_STEP_MS = 1_800_000;
+
 // Runs one fixture construction Git command with the fixed timestamps.
 export function fixtureGit(git: string, cwd: string, args: string[], input?: string): string {
   return ownedGit(git, FIXTURE_ROOT, cwd, args, { input: input === undefined ? undefined : Buffer.from(input) }).toString();
@@ -142,6 +147,7 @@ export interface OwnedGitOptions {
   input?: Uint8Array;
   env?: Env;
   allowExit?: number[];
+  timeoutMs?: number;
 }
 
 // `fixtureGit` with byte input and output, extra environment entries, and a working directory under `root`.
@@ -152,8 +158,9 @@ export function ownedGit(git: string, root: string, cwd: string, args: string[],
     stdin: options.input === undefined ? "ignore" : options.input,
     stdout: "pipe",
     stderr: "pipe",
+    timeout: options.timeoutMs ?? FIXTURE_STEP_MS,
   });
-  if (!(options.allowExit ?? [0]).includes(proc.exitCode)) throw new Error(`git ${args.join(" ")} exited ${proc.exitCode}: ${proc.stderr.toString()}`);
+  if (proc.exitCode === null || !(options.allowExit ?? [0]).includes(proc.exitCode)) throw new Error(`git ${args.join(" ")} exited ${proc.exitCode}: ${proc.stderr.toString()}`);
   return proc.stdout;
 }
 

@@ -12,10 +12,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, type Cdp, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, stillPicture, type Cdp, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -84,7 +85,20 @@ const historyList = `document.querySelector('[data-history-list]')`;
 const selectedRow = `(document.querySelector('[data-history-list] [role=option][aria-selected=true]')?.dataset.rowId ?? null)`;
 const headRow = `(document.querySelector('[data-history-list] [role=option] .badge')?.closest('[role=option]')?.dataset.rowId ?? null)`;
 // The commit rows of the History list. The Working directory and Index rows have no object ID.
-const commitRows = `[...document.querySelectorAll('[data-history-list] [role=option]')].map((e) => e.dataset.rowId).filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''))`;
+// The list draws only the rows near the shown part, so one pass scrolls from the top to the end. The position keeps a double row visible.
+const commitRows = `(async () => {
+  const list = ${historyList};
+  const rows = new Map();
+  const start = list.scrollTop;
+  for (let top = 0; ; top += list.clientHeight / 2) {
+    list.scrollTop = top;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    for (const e of list.querySelectorAll('[role=option]')) rows.set(Number(e.getAttribute('aria-posinset')), e.dataset.rowId);
+    if (top + list.clientHeight >= list.scrollHeight) break;
+  }
+  list.scrollTop = start;
+  return [...rows].sort(([a], [b]) => a - b).map(([, id]) => id).filter((id) => /^[0-9a-f]{40}$/.test(id ?? ''));
+})()`;
 const CHIP = `document.querySelector('[data-slot=path-chip] [role=note]')`;
 const chipLabel = `(${CHIP})?.getAttribute('aria-label') ?? null`;
 // CommitChanges.tsx `rowName`: "<name>, <status word>".
@@ -107,7 +121,6 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
   await c.evaluate(`(${expression}).focus(); true`);
   await until<boolean>(c, `${what} has focus`, `document.activeElement === (${expression})`, (v) => v);
 }
-const sameSet = (a: readonly string[], b: readonly string[]) => js([...a].sort()) === js([...b].sort());
 
 // ---- Contrast through CDP (SC-008, the 012 T045 method) ----
 
@@ -118,14 +131,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
   await settle(c);
 }
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -155,19 +168,17 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -182,7 +193,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
 
   const g = (repo: string, args: string[], env: Record<string, string> = {}) => ownedGit(GIT!, FIXTURE_ROOT, repo, args, { env }).toString("utf8");
   const rev = (repo: string, name: string) => g(repo, ["rev-parse", "--verify", "--end-of-options", `${name}^{commit}`]).trim();
-  const revList = (repo: string, paths: string[] = []) => g(repo, ["rev-list", "HEAD", ...(paths.length === 0 ? [] : ["--", ...paths])]).split("\n").filter((l) => l !== "");
+  const revList = (repo: string, paths: string[] = []) => g(repo, ["rev-list", "--date-order", "HEAD", ...(paths.length === 0 ? [] : ["--", ...paths])]).split("\n").filter((l) => l !== "");
 
   type World = { repo: string; p0: string; c1: string; c2: string; c3: string; c4: string; c5: string };
   let builds = 0;
@@ -231,7 +242,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await uia(app.pid, "Use this Git", undefined, invoke);
@@ -283,12 +294,11 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
     await focusOn(s.c, fileRow(path, status), `the file row ${path}`);
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
   }
-  // The History list shows exactly the commits of `git rev-list HEAD -- <paths>`.
+  // The History list shows exactly the commits of `git rev-list --date-order HEAD -- <paths>`, in that order.
   async function rowsEqual(s: Session, what: string, paths: string[]): Promise<void> {
     const expected = revList(s.w.repo, paths);
-    const rows = await until<string[]>(s.c, `the rows of ${what}`, commitRows, (v) => sameSet(v, expected), ACTION_WAIT_MS);
+    const rows = await until<string[]>(s.c, `the rows of ${what}`, commitRows, (v) => js(v) === js(expected), ACTION_WAIT_MS);
     console.log(`ROWS ${TASK}: ${what}: ${rows.length} rows, rev-list ${expected.length}`);
-    expect({ what, rows: [...rows].sort() }).toEqual({ what, rows: [...expected].sort() });
   }
 
   // ---- H, F, the chip, and Ctrl+Shift+H (spec FR-006, FR-017, FR-033; T037) ----
@@ -534,12 +544,12 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
     test.skipIf(scaleReason !== null)(`SC-008 at text size ${target}%: the chip, its clear button, and the T, F, and H items lie inside the window`, async () => {
       const w = build(`scale-${target}`);
       const s = await session(`scale-${target}`, w);
-      const inside = `const inside = (e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; };`;
       try {
+        await assertTextScale(s.c, `${TASK} history path SC-008 ${target}%`, target);
         await toFile(s, w.c5, "a.txt");
         await press(s.c, "f");
         await until<string | null>(s.c, "the chip", chipLabel, (v) => v === "File: a.txt");
-        const chip = await s.c.evaluate<unknown>(`(() => { ${inside} const p = document.querySelector('[data-slot=path-chip]'); return { chip: inside(p), button: inside(p.querySelector('button')) }; })()`);
+        const chip = await s.c.evaluate<unknown>(`(() => { ${INSIDE_WINDOW} const p = document.querySelector('[data-slot=path-chip]'); return { chip: inside(p.getBoundingClientRect()), button: inside(p.querySelector('button').getBoundingClientRect()) }; })()`);
         expect(chip).toEqual({ chip: true, button: true });
         await press(s.c, "F10", MOD.Shift);
         await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
@@ -548,7 +558,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
           for (let i = 0; i < 30 && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== label; i++) await press(s.c, "ArrowDown");
           await until<string | null>(s.c, `the focus on ${label}`, FOCUSED_ITEM, (v) => v === label);
           await settle(s.c);
-          if (!(await s.c.evaluate<boolean>(`(() => { ${inside} return inside(document.activeElement.closest('[role=menuitem]')); })()`))) outside.push(label);
+          if (!(await s.c.evaluate<boolean>(`(() => { ${INSIDE_WINDOW} return inside(document.activeElement.closest('[role=menuitem]').getBoundingClientRect()); })()`))) outside.push(label);
         }
         expect({ target, outside }).toEqual({ target, outside: [] });
         await press(s.c, "Escape");

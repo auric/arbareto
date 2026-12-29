@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-12-10, Git Extensions parity): a Remotes manager. List the remotes with their fetch and push URLs. Add a remote, rename it, and remove it. Change the URL and the push URL. Set the default push remote (`remote.pushDefault`). Prune stale remote-tracking branches of one remote, with a preview. Show URLs without credentials. Treat add and URL changes as trust-sensitive. Extend features 003, 004, and 011.
 
@@ -131,7 +131,7 @@ A developer in a fork workflow fetches from `upstream` and pushes to `origin`. T
 
 1. **Given** no default push remote. **When** I select "Use as default push remote" on `origin`. **Then** Git writes `remote.pushDefault=origin` into the repository configuration.
 2. **Given** a default push remote. **When** I select "Stop using as default push remote". **Then** Git removes the key from the repository configuration.
-3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason.
+3. **Given** `remote.pushDefault` with several values in the repository configuration. **When** I open Remotes. **Then** the action is unavailable and lists the values with the reason. Amended 2026-12-26 (user decision, tasks.md T048): the page shows the reason only. It does not list the values (FR-023).
 
 ---
 
@@ -164,7 +164,7 @@ A developer sees many remote-tracking branches whose remote branches were delete
 - The check of Prune fails, stalls, or is cancelled. 003 FR-003 and FR-004 apply. Nothing is deleted. Note (user decision 2026-12-11, late batch): the Prune dialog shows its own failure and cancel texts, not the 003 texts (plan.md "Texts approved with the wording pack"). The 003 stall and cancel behavior still applies.
 - A WSL repository. Every action runs through the distro's Git. The PuTTY key file is not shown, as 003 FR-032 states.
 - The remote is the upstream of the current branch. Remove names the current branch in the confirmation.
-- A remote helper or transport program can run during the Prune check. The 004 trust rules apply before the check starts.
+- A remote helper or transport program can run during the Prune check. The 004 trust rules apply before the check starts. Amended (2026-12-25, 658e9c35): Prune, Rename, and Remove in Settings > Remotes open the trust question, as in the sidebar.
 
 ## Requirements *(mandatory)*
 
@@ -172,7 +172,7 @@ A developer sees many remote-tracking branches whose remote branches were delete
 
 Include the Remotes page with the list, Add remote, Change URL, Set and Clear push URL, Rename, Remove, the default push remote, and Prune of one remote. Include "Manage remotes…" and the remote row actions in the References sidebar. Include the display of the 003 PuTTY key file on each row.
 
-Exclude Fetch and Fetch all remotes (003). Exclude auto-fetch (018). Exclude set and unset upstream of a branch (017). Exclude tag push and tag prune (017). Exclude remote branch delete (011). Exclude edits of fetch refspecs, `remote.<name>.tagOpt`, `remote.<name>.mirror`, `remote.<name>.prune`, `remote.<name>.proxy`, `remote.<name>.vcs`, `remote.<name>.uploadpack`, and `remote.<name>.receivepack`. Exclude `git remote set-head`, `set-branches`, `update`, and `show`. Exclude multi-URL editing (`set-url --add` and `--delete`). Exclude credential storage and the Git command log (018).
+Exclude Fetch and Fetch all remotes (003). Exclude auto-fetch (027). Exclude set and unset upstream of a branch (017). Exclude tag push and tag prune (017). Exclude remote branch delete (011). Exclude edits of fetch refspecs, `remote.<name>.tagOpt`, `remote.<name>.mirror`, `remote.<name>.prune`, `remote.<name>.proxy`, `remote.<name>.vcs`, `remote.<name>.uploadpack`, and `remote.<name>.receivepack`. Exclude `git remote set-head`, `set-branches`, `update`, and `show`. Exclude multi-URL editing (`set-url --add` and `--delete`). Exclude credential storage and the Git command log (018).
 
 ### Changes to earlier feature requirements
 
@@ -202,7 +202,11 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 - **FR-009**: Each change request MUST carry the snapshot token of the remote from the list read. Immediately before the start, the service MUST read the configuration again and MUST refuse with `stale-remote` when the token differs. Rename and Remove tokens MUST also cover the remote-tracking references of the remote. Prune carries no token: the `update-ref` lease of each candidate refuses a moved or deleted reference (plan.md D3).
 - **FR-010**: The outcome MUST come from the exit codes that the Git documentation defines. For `git remote`: 0 success, 2 `remote-missing`, 3 `remote-exists`. For `git config unset`: 5 `stale-remote`, because the key is absent. Any other exit code MUST give `git-failed` with Git's bounded, redacted output. After every outcome, including cancellation, the service MUST read the configuration and the remote-tracking references again and report the observed state.
 - **FR-011**: Add and Change URL MUST refuse a URL whose user information holds a `:` with `credentials-in-url`. They MUST refuse an empty URL and a URL with a NUL or a line break with `invalid-url`.
-- **FR-012**: Add and Rename MUST check the new name with `git check-ref-format refs/remotes/<name>/test`, the check that Git's own remote name validation uses. A non-zero exit MUST refuse with `invalid-remote-name`. A name that the list already holds MUST refuse with `remote-exists`. A name N MUST refuse with `remote-name-overlap` when an existing name M gives N = M + "/" + text or M = N + "/" + text. Git's own Add refuses such a name with exit 128 and human text only, and Git's own Rename does not check it (research.md R2).
+- **FR-012**: Add and Rename MUST check the new name with `git check-ref-format refs/remotes/<name>/test`, the check that Git's own remote name validation uses. A non-zero exit MUST refuse with `invalid-remote-name`. A name that the list already holds MUST refuse with `remote-exists`. A name N MUST refuse with `remote-name-overlap` when an existing name M gives N = M + "/" + text or M = N + "/" + text. Git's own Add refuses such a name with exit 128 and human text only, and Git's own Rename does not check it (research.md R2). For Rename, M includes the remote itself. Rename MUST also refuse in two cases, because Git then stops after the configuration change or adopts references without a message (research.md R2):
+  - `remote-name-case`: `core.ignoreCase` is true, the reference format is `files`, and both names can be one path. The review reads both facts. ASCII letters fold. A pair that differs in a non-ASCII character is undecided and MUST refuse. The refusal names the way out: Rename to a temporary name first.
+  - `remote-refs-exist`: a reference exists at, below, or above `refs/remotes/<new name>`. The case rule above applies to this comparison too.
+  - One rule for Add and Rename: both MUST also refuse with `remote-name-overlap` when the case rule above gives the new name and another remote one path, or one name a path below the other. Add does not check leftover references.
+  - Known limit: two different names of equal length that differ only in non-ASCII characters are undecided. Add and Rename refuse such a pair, also when the file system keeps the names apart.
 - **FR-013**: Every change MUST count as a mutation for 001 FR-015, FR-016, FR-023, and FR-024. A merge, rebase, cherry-pick, or revert in progress MUST refuse it with `OPERATION_IN_PROGRESS`. Note (user decision 2026-12-11): the close prompt names `remote-change` "Change remote", `remote-prune` "Prune branches", and `prune-check` "Prune".
 
 #### Rename and Remove
@@ -217,7 +221,7 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 - **FR-018**: Prune… MUST start a check: `git fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- <name>`. It MUST follow the 003 network rules FR-002 to FR-006, FR-009, and FR-010. It MUST use the 003 PuTTY rules for a Windows repository. Note (user decision 2026-12-11): Prune… MUST be available on a read-only remote of FR-004 (plan.md D12).
 - **FR-019**: The check MUST take the candidate list only from the porcelain lines with the flag `-`. Any such reference outside `refs/remotes/` MUST refuse the whole action with `prune-outside-remote-tracking`. More candidates than the documented bound MUST refuse with `prune-too-many` and offer the terminal command.
 - **FR-020**: The confirmation MUST list each candidate by its short name, with the count. Cancel MUST have the first focus. When the list is empty, no confirmation MUST open, and the result MUST state that nothing needs pruning.
-- **FR-021**: After the confirmation, the service MUST delete the listed references in one `git update-ref --stdin -z` transaction. Each delete MUST carry `no-deref` and the old object ID from the check. When any reference changed, Git MUST delete none, and the result MUST give `prune-stale` and state "The remote-tracking branches changed since the check. Nothing was deleted. Select Prune… again.".
+- **FR-021**: After the confirmation, the service MUST delete the listed references in one `git update-ref --stdin -z` transaction. Each delete MUST carry `no-deref` and the old object ID from the check. When any reference changed before the run, Git MUST delete none, and the result MUST give `prune-stale` and state "The remote-tracking branches changed since the check. Nothing was deleted. Select Prune… again.". When Git fails after some deletions, the result MUST be `failed-with-effects` with a count from the re-read. The count says how many of the reviewed references are gone. It does not say who deleted them. Limit: another program can delete a reference between the last read and Git's lock, and the count includes it.
 - **FR-022**: After Prune, the references sidebar and the history view MUST refresh as after a 003 fetch (003 FR-013).
 
 #### Default push remote
@@ -226,12 +230,12 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 
 #### PuTTY key file
 
-- **FR-024**: In a Windows repository, each row MUST show the 003 FR-035 key file of that remote, or "No key file", and a link to its setting. After a successful Rename, the application MUST move the key file entries of the old name to the new name for each worktree of the repository. After a successful Remove, it MUST delete them. A failed action MUST keep them. This work needs the shell settings path and is open (tasks.md T013). Rename and Remove MUST NOT ship to users without it.
+- **FR-024**: In a Windows repository, each row MUST show the 003 FR-035 key file of that remote, or "No key file", and a link to its setting. After a successful Rename, the application MUST move the key file entries of the old name to the new name for each worktree of the repository. After a successful Remove, it MUST delete them. A failed action MUST keep them. Limit: an entry holds no URL, and Arbareto does not see a removal outside the application. The old entry then stays, and a later remote with that name uses it. The row of that remote shows the key file. Note (2026-12-20): 0.1.8 ships this rule: the shell handler of commit 1ffe8f78, contracts/operations.md Δ5, and the T013 cases in `tests/git/remotes.test.ts`.
 
 #### Sidebar and keyboard
 
 - **FR-025**: The References sidebar "Remotes" group and each remote row MUST offer "Manage remotes…". Each remote row MUST also offer Prune…, Rename…, and Remove…, with the same availability and reasons as the page. Note (user decision 2026-12-11): the sidebar MUST NOT split a remote name at "/". It splits only the branch names below a remote (plan.md D11). Note 2026-12-13: plan.md D15 and D16 define the remote nodes, the flat rows for refs that map to no node, and the item reasons.
-- **FR-026**: The page MUST be one list with roving focus and one Tab stop. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10). Decision 2026-12-11 (main session): the page MUST have two Tab stops: one for the remotes list and one for the page toolbar. This replaces "one Tab stop" above.
+- **FR-026**: The page MUST be one list with roving focus and two Tab stops: the list and the page toolbar. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10). Decision 2026-12-11 (main session): the page MUST have two Tab stops: one for the remotes list and one for the page toolbar. This replaced the earlier "one Tab stop" text (in place since 2026-12-20).
 
 ### Key Entities
 
@@ -250,7 +254,7 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 - **SC-005**: A Prune whose candidate moved after the check deletes no reference, in 100% of the runs.
 - **SC-006**: Add and Change URL make no network connection. A test with an unreachable URL and no network access passes.
 - **SC-007**: Every action and both confirmations work from the keyboard alone. The packaged UIA run verifies first focus on Cancel for Remove and Prune.
-- **SC-008**: Packaged reference host, warm: the Remotes page shows 20 remotes and 10,000 remote-tracking branches within 200 ms. Add, Change URL, and the default push remote finish within 300 ms. Cold runs have twice the warm budget. Rename and the Prune check are recorded only, because they depend on reference count and network. Budgets approved by the user 2026-12-11. Decision 2026-12-11 (main session, constitution VII): each SC-008 workload also measures input latency, UI stalls, CPU, and process-tree memory. Input latency and UI stalls MUST meet the 001 SC-005 targets. CPU and process-tree memory MUST meet the 001 CPU and memory rows. A cold run gets at most 2 times the warm budget. plan.md "Budgets" lists each value. Decision 2026-12-11 (main session): the idle-memory budget B8 uses fixture M, so its limit is 500 MiB. The Remotes page reads Git configuration only.
+- **SC-008**: Packaged reference host, warm: the Remotes page shows 20 remotes and 10,000 remote-tracking branches within 200 ms. Add, Change URL, and the default push remote finish within 300 ms. Cold runs have twice the warm budget. Rename and the Prune check are recorded only, because they depend on reference count and network. Budgets approved by the user 2026-12-11. Decision 2026-12-11 (main session, constitution VII): each SC-008 workload also measures input latency, UI stalls, CPU, and process-tree memory. Input latency and UI stalls MUST meet the 001 SC-005 targets. CPU and process-tree memory MUST meet the 001 CPU and memory rows. A cold run gets at most 2 times the warm budget. plan.md "Budgets" lists each value. Decision 2026-12-11 (main session): the idle-memory budget B8 uses fixture M, so its limit is 500 MiB. The Remotes page reads Git configuration only. Clarified 2026-12-24 (orchestrator decision): each counted run MUST meet its limit. "Cold" means the first run after a new app start, as in 024 plan.md "Budgets".
 
 ## Assumptions
 

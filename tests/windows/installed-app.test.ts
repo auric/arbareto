@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { FIXED_IDENTITY, fixtureDir, removeTree, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { terminateRecorded } from "../git/win32";
+import { processEntries, terminateRecorded } from "../git/win32";
 import {
   appEnv,
   descendants,
   findInstalledApp,
+  HOOK_LIMIT_MS,
   InstalledAppRefusal,
+  locateInstalledApp,
   printSystemConfig,
   processRecords,
   readAppFolder,
@@ -23,7 +25,6 @@ import {
   type InstalledApp,
   type ProcessRecord,
 } from "./installed-app";
-import { locateInstalledApp } from "./sync-harness";
 
 printOrigin("./installed-app.ts", import.meta.dir);
 
@@ -56,10 +57,10 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     expect(found).toEqual({ app: { exe: join(dir, "arbareto.exe"), mainBinaryName: "arbareto.exe", sha256: new Bun.CryptoHasher("sha256").update("fake").digest("hex") } });
   });
 
-  test("discovery skips with a reason when no entry or no file exists", () => {
+  test("discovery skips with a reason when no app is named, and refuses a named app that is absent", () => {
     const local = fixtureDir("local-absent");
-    expect(findInstalledApp(() => null, local)).toEqual({ skip: expect.stringContaining("no uninstall entry") });
-    expect(findInstalledApp(() => ({ installLocation: `"${join(local, "gone")}"`, mainBinaryName: "arbareto.exe" }), local)).toEqual({ skip: expect.stringContaining("missing file") });
+    expect(findInstalledApp(() => null, local)).toEqual({ skip: expect.stringContaining("no app under test") });
+    expect(refusal(() => findInstalledApp(() => ({ installLocation: `"${join(local, "gone")}"`, mainBinaryName: "arbareto.exe" }), local))).toBe("APP_ABSENT");
   });
 
   test("discovery refuses an unquoted path, a path in the file name, and a file outside LOCALAPPDATA", () => {
@@ -88,6 +89,18 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     expect(refusal(() => findInstalledApp(() => readAppFolder({ ARBARETO_APP_DIR: outside }), local))).toBe("OUTSIDE_LOCALAPPDATA");
   });
 
+  // The rule that keeps a host run away from the installed app. A stub replaces the registry read.
+  test("without ARBARETO_APP_DIR the installed app needs ARBARETO_INSTALLED_APP=1, and a requested app that is absent refuses", () => {
+    let reads = 0;
+    const installed = { installLocation: '"C:\\stub"', mainBinaryName: "arbareto.exe" };
+    const entry = (value: typeof installed | null) => () => (reads++, value);
+    for (const env of [{}, { ARBARETO_APP_DIR: "" }, { ARBARETO_INSTALLED_APP: "" }, { ARBARETO_INSTALLED_APP: "0" }]) expect(readAppFolder(env, entry(installed))).toBeNull();
+    expect(readAppFolder({ ARBARETO_APP_DIR: "C:\\copy", ARBARETO_INSTALLED_APP: "1" }, entry(installed))).toEqual({ installLocation: '"C:\\copy"', mainBinaryName: "arbareto.exe" });
+    expect(reads).toBe(0);
+    expect(readAppFolder({ ARBARETO_INSTALLED_APP: "1" }, entry(installed))).toEqual(installed);
+    expect(refusal(() => readAppFolder({ ARBARETO_INSTALLED_APP: "1" }, entry(null)))).toBe("APP_ABSENT");
+  });
+
   test("the real discovery gives an app or a skip reason", () => {
     const found = findInstalledApp();
     console.log("skip" in found ? `SKIP installed app: ${found.skip}` : `INSTALLED ${found.app.exe}`);
@@ -100,9 +113,9 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     const saved = process.env.ARBARETO_APP_DIR;
     process.env.ARBARETO_APP_DIR = dir;
     try {
-      const skip = { skip: `the uninstall entry names a missing file: ${join(dir, "arbareto.exe")}` };
-      expect(findInstalledApp()).toEqual(skip);
-      expect(locateInstalledApp()).toEqual(skip);
+      const message = `no app at ${join(dir, "arbareto.exe")}`;
+      expect(() => findInstalledApp()).toThrow(message);
+      expect(() => locateInstalledApp()).toThrow(message);
     } finally {
       if (saved === undefined) delete process.env.ARBARETO_APP_DIR;
       else process.env.ARBARETO_APP_DIR = saved;
@@ -174,6 +187,13 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     expect(own?.parent).toBe(process.ppid);
   });
 
+  test("the process entries equal the CIM record of this process, without PowerShell", () => {
+    const own = processRecords().find((r) => r.pid === process.pid)!;
+    const entry = processEntries().find((r) => r.pid === process.pid)!;
+    // CIM keeps microseconds only.
+    expect({ ...entry, created: ((BigInt(entry.created!) / 10n) * 10n).toString() }).toEqual({ pid: own.pid, parent: own.parent, name: own.name, created: own.created! });
+  });
+
   test(
     "an owned process records itself, survives while it runs, and ends with its tree",
     async () => {
@@ -195,6 +215,8 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     TEST_TIMEOUT_MS,
   );
 
+  // The child waits at most 60 s for its process tree (`READY_MS` in early-hook-fixture.ts).
+  const EARLY_HOOK_MS = 60_000 + HOOK_LIMIT_MS + 10_000;
   test(
     "a test timeout runs the hooks early, and the owned Job still ends before the fixture root removal",
     () => {
@@ -208,7 +230,7 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
-        timeout: TEST_TIMEOUT_MS - 5_000,
+        timeout: EARLY_HOOK_MS,
       });
       const output = `${child.stdout.toString()}${child.stderr.toString()}`;
       console.log(output.replace(/^/gm, "child> "));
@@ -229,7 +251,7 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
         if (childRoot !== undefined && existsSync(childRoot)) removeTree(childRoot);
       }
     },
-    TEST_TIMEOUT_MS,
+    EARLY_HOOK_MS + 5_000,
   );
 
   test(

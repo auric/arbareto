@@ -64,7 +64,7 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 
 ## R6 Refs read
 
-- `for-each-ref --format=%(refname)%00%(objectname) refs/bisect/` in the current worktree, through the existing ref listing and its bounds (`REF_LISTING_RECORDS`, `REF_LISTING_BYTES`).
+- `for-each-ref --format=%(refname)%00%(objectname)%00%(symref) refs/bisect/` in the current worktree, through the existing ref listing and its bounds (`REF_LISTING_RECORDS`, `REF_LISTING_BYTES`).
 - Names: `refs/bisect/bad`, `refs/bisect/good-<hex>`, `refs/bisect/skip-<hex>` (`bisect_write`). Arbareto takes the commit from `%(objectname)`, never from the name suffix. Any other name under `refs/bisect/` with default terms gives `unknown`.
 - `refs/bisect/` refs are refs in the ref store. The reftable format keeps them too. `for-each-ref` reads both formats.
 
@@ -72,11 +72,11 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 
 - Each step that moves HEAD runs `git checkout -q <oid> --` (`bisect.c` `bisect_checkout`) or `git checkout --ignore-other-worktrees <start> --` (`bisect_reset`). The checkout runs the `post-checkout` hook and the configured filters. So every step needs the `workbench` trust class (spec FR-003).
 - Git writes the mark ref before the checkout. P1: with a tracked change that the next commit touches, `git bisect bad` wrote `refs/bisect/bad`, the checkout failed, and HEAD stayed. The fresh read shows this half step (spec US4).
-- A plain `git checkout` refuses to overwrite an untracked file that is not ignored. git-checkout(1) implies this only through the `--force` text. Probe T010 confirms it on Git 2.56.0. It overwrites an ignored file, because `--overwrite-ignore` is the default. The 004 "Keep changes" switch accepts the same Git behavior. The 004 untracked check exists for `stash push` rollback, which bisect does not run. So bisect adds no untracked check. Unverified: probe T012 checks both cases on Git 2.55.0.
+- A plain `git checkout` refuses to overwrite an untracked file that is not ignored. git-checkout(1) implies this only through the `--force` text. Probe T010 confirms it on Git 2.56.0. It overwrites an ignored file, because `--overwrite-ignore` is the default. The 004 "Keep changes" switch accepts the same Git behavior. The 004 untracked check exists for `stash push` rollback, which bisect does not run. So bisect adds no untracked check. Probe T012 confirms both cases on Git 2.55.0 (2026-12-25).
 - Tracked changes: Git carries changes that do not conflict into the next commit. Arbareto refuses them (spec Clarifications Q2), with the 004 read `status --porcelain=v2 -z --untracked-files=no`.
 - `git bisect start` during a bisect resets the old session first. Arbareto offers start only with the fact `none`.
 - `git bisect reset` with an empty `BISECT_START` still cleans the state (v2.55.0 `bisect_reset` ends with `return bisect_clean_state()`). Git 2.56.0 probe: exit 0, no bisect ref or file stays, HEAD stays detached.
-- `git bisect reset` and `git bisect reset HEAD` with a lone `BISECT_LOG` (`BISECT_START` missing or empty): Git 2.56.0 probe gives exit 0, and no bisect file stays. So Stop clears the `unknown` fact of a lone `BISECT_LOG`. Git 2.55.0 is not probed (T012).
+- `git bisect reset` and `git bisect reset HEAD` with a lone `BISECT_LOG` (`BISECT_START` missing or empty): Git 2.56.0 probe gives exit 0, and no bisect file stays. So Stop clears the `unknown` fact of a lone `BISECT_LOG`. Git 2.55.0 gives the same result (T012, 2026-12-25).
 
 ## R8 History range rows
 
@@ -101,6 +101,32 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 
 ## Probe record (T010 to T012)
 
-- Git 2.56.0.windows.2 only. Git 2.55.0 exists only in a WSL distro on this PC, so T010 to T012 stay open for 2.55.0.
+- Git 2.56.0.windows.2 only. Git 2.55.0 exists only in a WSL distro on this PC, so T010 to T012 stayed open for 2.55.0 until the record of 2026-12-25.
 - Confirmed on 2.56.0: R2 paths in a linked worktree, R3 P1 and P2 (with the b2 correction), R4 file bytes (`BISECT_NAMES` LF; path filter `'--' 'f'` LF; `BISECT_FIRST_PARENT` LF; `BISECT_RESET_WHEN_FOUND` `original` LF; custom terms `new` LF `old` LF with `refs/bisect/new` and `refs/bisect/old-<oid>`), R5, R7 half steps (tracked change and untracked file in the way: the ref is written, HEAD stays), and the R7 reset cases.
 - `BISECT_ANCESTORS_OK` is an empty file. Git also writes `BISECT_EXPECTED_REV`. Arbareto does not read it.
+- 2026-12-25, Git 2.55.0 (`Ubuntu-26.04`), the same probe script in disposable repositories:
+  - T010 confirmed: the paths and refs per worktree (R2). R3 P1: range count 1 at c5, HEAD stays, and the sixth skip exits 2 with count 7. R3 P2: the four merge-base cases, with exit 3 for a bad merge base. R5: a bare start writes no `BISECT_TERMS`.
+  - T011 confirmed: the R4 file bytes of custom terms, a path filter, and `--first-parent`. `show-ref --exists BISECT_HEAD` exits 0 with `--no-checkout` and 2 without it.
+  - T011 difference: `git bisect start --reset-when-found` exits 1 and writes no `BISECT_RESET_WHEN_FOUND`. R4 expects this, because Git 2.56 adds the option.
+  - T012 confirmed: both half steps (the ref is written, HEAD stays, exit 1), an ignored file that Git overwrites, and all R7 reset cases, with a lone `BISECT_LOG` too. `branch -d` of the start branch exits 1, and the branch stays.
+  - T012 confirmed: a KILL during the `post-checkout` hook of a mark leaves the ref written and HEAD at the next commit, as on 2.56.0.
+
+## Post-release review 2026-12-20
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 024 parts (4dbd151c, b61ac965, 528f4d47, d61f137b, 20594ac8, merge db78aa23, b2803c4a, be6378bd, 0bc81bdf). Static review, no runs. Skills: `ponytail-review`, `web-design-guidelines`.
+- Not checked (report): the `HistoryList.tsx` mark rendering and the be6378bd fix, `state/history-view.ts`, the workbench mutation lock, and `reconcile`. Not in the report's file list: `state/requests.ts`, `bridge.ts`, and `close.rs`. The bar refresh path in `Workbench.tsx` was not traced. So tasks.md T093 stays open.
+- Verdict: ship (already shipped). 024 counts: must-fix 0, should-fix 0, nit 3, suspicions 1 (not verified). No heuristic found. The review withdrew its early `BISECT_LOG` finding: Git `cmd_bisect__reset` calls `bisect_clean_state()` also after "We are not bisecting.", as R7 and the Git 2.56.0 probe record.
+- Nits 1 to 3 are tasks.md T094. Suspicion S2 (the bar marks an old HEAD) is T095.
+- Verify-fixed, early review 2026-12-10 (must-fix 0, should-fix 3, nit 6): S1 (merge-base bound), S3 (symref bisect record), N6, N7, and N9 are fixed. S2 (lone `BISECT_LOG` remedy) is not needed. N4 (status tuple), N5 (extra `conflicted` read), and N8 (trust ask "switch") are not fixed (T094).
+- Status 2026-12-22 (T094): N4 is fixed. N5 is not a defect, and the read stays. The framework gate passes `unmerged = false`, so only this read gives `CONFLICTED`. N8 is open.
+- Report in local scratch review-0118/024-025.md.
+
+## Follow-up review 2026-12-20
+
+- Scope: the 024 parts of v0.1.7..v0.1.8 that the first review did not read. The follow-up review 2026-12-20 (local scratch review-0118/followup-B.md) read the be6378bd diffs of `HistoryList.tsx` and `history-view.ts`, `Workbench.tsx` lines 2225-2340 (bar path), `BisectBar.tsx`, parts of `requests.ts`, `bisect.ts` lines 243-260, and the bisect part of `refs-parser.ts`. The follow-up review 2026-12-20 (local scratch review-0118/followup-A.md) read the `CommitDetails.tsx` diff. Static review, no runs.
+- Not read: the workbench mutation lock and `reconcile`, `bridge.ts`, the `close.rs` names of d61f137b, and the rest of `requests.ts`. So tasks.md T093 stays open.
+- Verdict: ship stays (already shipped); T095 and T096 are 0.1.9 first items. 024 counts: must-fix 0, should-fix 1 (T095), nit 1 (N3, T096), suspicions 1 (T097).
+- Should-fix 1 confirms suspicion S2 (T095): a Good or Bad click can mark the HEAD of the last `readBisect`, not the checked-out commit. The `bisect-mark` review never compares the commit with HEAD. N3 (T096) classifies a label kind by prefix, which breaks the no-heuristics rule.
+- Checked with no defect: the be6378bd icon table is keyed by kind, an unknown kind shows its name, bisect chips get no menu, and forced colors keep the dashed skip border.
+- Reports in local scratch review-0118/followup-A.md and review-0118/followup-B.md.
+- 2026-12-25, formal review of the 024 code on 9019e8c3 (T093), the unread parts included. Verdict: pass, nothing blocks the release.

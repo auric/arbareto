@@ -18,10 +18,11 @@ import { printOrigin } from "../origin";
 import { REPO } from "../groups";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { processEntries } from "../git/win32";
+import { assertTextScale, connectPage, freePort, MOD, stillPicture, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import type { JobAccounting } from "../git/win32";
-import { appEnv, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { BOARD_TOP, BOARD_TREE, boardWorld, folderCount, folderWorld, ICONS, markParts, marksShown, otherRepo, replyMarks, sameMarks, twinWorlds, VIRTUAL_MIN, wideWorld } from "./submodule-tree-fixture";
 import { close, closeWindow, ControlType, expand, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 import { metrics, type Density } from "../../src/frontend/layout/profiles";
@@ -147,19 +148,19 @@ const rowAt = (path: string) => `${ITEMS}.find((e) => e.dataset.path === ${js(pa
 const nameMatches = (name: string | undefined, parts: string[]) => name !== undefined && (name === parts.join(", ") || name.startsWith(`${parts.join(", ")}, `));
 
 describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and branch marks", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -199,7 +200,7 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await until<string | null>(c, what, switcher, (v) => v === switcherLabel(repo), LIST_WAIT_MS);
-    // T178: the constrained profile collapses References and has no Keys slot. At 225% text, 1280x800 DIPs is constrained, and 1280x1300 is wide in both densities (profiles.ts `chooseProfile`, research.md R31).
+    // T178: the constrained profile collapses References and has no Keys slot. At 150% and 225% text, 1280x800 DIPs is constrained, and 1280x1300 is wide in both densities (profiles.ts `chooseProfile`, research.md R31).
     const profile = `document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`;
     const before = await until<string | null>(c, "the workbench profile", profile, (v) => v !== null);
     if (before === "constrained") {
@@ -220,7 +221,7 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
   async function session(label: string, repo: string): Promise<Session> {
     const { app, port } = launch(label);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await uia(app.pid, "Use this Git", undefined, invoke);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     await pickFolder(app.pid, repo);
@@ -839,14 +840,14 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
   }
   // The commit-menu-packaged.test.ts method: one capture, then the `tests/windows/contrast.ts` measure of each element box.
   async function contrastOf(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-    const capture = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-    const png = Buffer.from(capture.data, "base64");
+    const { data, places } = await stillPicture(c, `${T164} ${scheme}`, targets);
+    const png = Buffer.from(data, "base64");
     const file = join(fixtureDir("t164-evidence"), `${scheme}-${crypto.randomUUID()}.png`);
     writeFileSync(file, png);
     console.log(`CAPTURE_PNG ${T164}: ${file}`);
     const image = decodePng(new Uint8Array(png));
-    for (const [pair, expression] of targets) {
-      const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+    for (const [i, [pair]] of targets.entries()) {
+      const r = places[i] ?? null;
       if (r === null) throw new Error(`no element for ${pair}`);
       const x = Math.max(0, Math.round(r.x * r.dpr));
       const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -1151,6 +1152,7 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
       async () => {
         const s = await hintsSession(`10-${size}`);
         try {
+          if (size !== 100) await assertTextScale(s.c, `${T164} (10) ${size}%`, size);
           const [w, h] = size === 100 ? [1280, 800] : [1280, 1300];
           for (const density of ["compact", "comfortable"] as const) {
             await layout(s, w, h, density, 180);

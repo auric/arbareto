@@ -6,6 +6,8 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
+**Scope note 2026-12-15 (user decision)**: User Story 5 (search in a WSL repository) moves to 0.1.9. 0.1.8 refuses a WSL search and a WSL `probeOnly` request with `WSL_UNSUPPORTED` and the text "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Moved tasks: T014, T024 (`grepProbe` only), the WSL route of T022, T040, and the T040 part of T043 (tasks.md moved list). Update 2026-12-25: User Story 5 is built, and `file-search-wsl.test.ts` is green (merge 6412e838).
+
 **Mockup**: approved by the user 2026-12-11 (late batch): local scratch mockup, boards S1 to S8 (task T004). The texts of D7 and the answers in D7a and D8 are approved. The user approved the defaults of spec.md on 2026-12-11.
 
 ## Summary
@@ -20,7 +22,7 @@ Four facts drive the design (research R2 to R4):
 
 ## Technical Context
 
-**Language/Version**: TypeScript `^7.0.2`, Bun `1.4.5` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
+**Language/Version**: TypeScript `^7.0.2`, Bun, version as `package.json` pins (`packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
 
 **Primary Dependencies**: No new package and no new crate. Git commands: `grep` and, for the probe, `init --bare` and `fast-import`.
 
@@ -42,7 +44,7 @@ Four facts drive the design (research R2 to R4):
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28", before research and again after Phase 1.
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28", before research and again after Phase 1. Version 4.2.1 is in force since 2026-12-14. This check is not repeated yet.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -50,9 +52,9 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | II. TypeScript/Bun | The search, the parser, the probe, and the UI are TypeScript. Rust adds two thin command wrappers (D6). | Pass |
 | III. Validated boundaries | Two new read operations with zod schemas (contract Δ1, Δ2). The service validates the scope, the text, and the flags before any Git process. Each read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own `git grep -z -n --column -I` in real disposable repositories (D8). | Pass |
-| V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Pass |
-| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution 4.1.0 VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. | Open until T035 to T037 |
-| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. | Pass |
+| V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Not verified (v0.1.8). Note (2026-12-20): 0.1.8 breaks FR-028. The 018 command log keeps the grep argv with the search text, and Save as writes it to a file (T047). README.md "Known issues" records it (added 2026-12-20). Amended 2026-12-24: T047 fixed this on the trunk for 0.1.9. |
+| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. Note (2026-12-20): 0.1.8 refuses WSL repositories with `WSL_UNSUPPORTED` (user decision 2026-12-16), so the WP7 WSL tests (T040, T043) move to 0.1.9. The IME evidence of T035 and T036 is waived for 0.1.8 (user decision 2026-12-16). | Not verified (v0.1.8): open T035 to T037, T040, T043. Target: 0.1.9. Update 2026-12-25: T040 is done |
+| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. Note (2026-12-20): no B1 to B7 measurement ran, and fixture T100K is not built (T017, T038, T039 open). Update 2026-12-25: the fixture is built, and T039 is open. | Not verified (v0.1.8): open T038, T039. Target: 0.1.9 (user decision 2026-12-20) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/026-search-in-files`. The contract lists only deltas. Earlier specs get "Superseded in part by 026" notes (T002). | Pass |
 
@@ -88,7 +90,7 @@ src/frontend/history/SearchView.tsx  # search view (new)
 src/frontend/state/file-search.ts  # renderer state (new)
 src/frontend/keyboard/shortcuts.ts # Ctrl+Shift+F, B, D in the results scope
 src-tauri/src/                     # two command wrappers
-tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/windows/file-search-packaged.test.ts, tests/wsl/file-search.test.ts
+tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/windows/file-search-packaged.test.ts, tests/wsl/file-search-wsl.test.ts
 ```
 
 ## Design
@@ -125,7 +127,8 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 
 - `src/contracts/grep-probe.ts` holds the fast-import stream (one commit, one file) and the expected records, as `matching-probe.ts` does. The service runs the probe in a session folder, then removes it (002 R4 `fs.rm`).
 - Fixed fail: every search refuses with `SEARCH_UNSUPPORTED` reason `matching`. Regex fail: the regex toggle is unavailable. A regex request refuses with `SEARCH_UNSUPPORTED` reason `regex`.
-- WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `WSL_UNSUPPORTED` (decision 2026-12-16).
+- Added 2026-12-25: regex unknown (the regex run gave `GIT_FAILED`): the toggle stays available, and the next open of the view probes again. A regex request probes again. It refuses with `GIT_FAILED` when that run also fails, and the view shows D7 "Git failed".
+- WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `WSL_UNSUPPORTED` (decision 2026-12-16). Update 2026-12-25: the script exists, and no WSL search refuses for this reason.
 - The view asks for the probe result when it opens, through `searchFiles` with `probeOnly: true` (contract Δ3). The answer is data-model §5.
 
 ### D5 Targets (spec FR-020 to FR-025)
@@ -133,6 +136,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 - Commit match, select: the right region switches to the 014 "File tree" tab and sends `readTree {viewId, oid, reveal: path}`. After the content read, the content scrolls to `line` and marks the line with the `--selected-row` token (`src/frontend/index.css`). The mark is not a selection, so 004 FR-118 text selection stays free.
 - Commit match, B: open the 005 `BlameView` with the 014 tree source and `line`. Back returns to the search view, which keeps its result and selection.
 - Commit match, D: the right region switches to "Changed files". When the 005 changed-files list holds the path, the renderer selects it and scrolls the diff to the first hunk whose new-side range holds `line`. The list is already loaded for the selected commit. Without the path, D is unavailable with D7 "Not changed (commit)".
+  - Amended 2026-12-25 (spec FR-024 wins): the diff scrolls to `line` itself in the first hunk whose new-side range holds it. A line that is already in view does not move. Without such a hunk, the diff does not move. The 016 word diff has no line numbers, so it shows the hunk.
 - Working-tree match, select: `readWorkingFile` (contract Δ2). The right region shows a "Working file" pane with the 014 content renderer. `lineState` `changed` or `beyond` shows D7 "Line changed".
 - Working-tree match, D: when the 004 status rows hold the path, the window switches to the Commit view with that row selected. Else D7 "No working changes".
 - Working-tree match, B: unavailable, D7 "Blame working tree".
@@ -180,8 +184,9 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 | Git failed | Git cannot run this search. (GIT_FAILED) (approved 2026-12-11) |
 | Regex unavailable | This Git cannot search with regular expressions. (approved 2026-12-11) |
 | Matching unavailable | This Git cannot search text with the required case rules. Search is not available. (approved 2026-12-11) |
-| WSL unavailable (`WSL_UNSUPPORTED`) | Find in files is not available for WSL repositories yet. (approved by the user 2026-12-16) |
+| WSL unavailable (`WSL_UNSUPPORTED`) | Find in files is not available for WSL repositories yet. (approved by the user 2026-12-16) Update 2026-12-25: removed, because T024 is built. |
 | Text refusals | the 002 FR-026 and FR-028 texts (approved 2026-12-11) |
+| Command log search text (018 command log, tasks.md T047) | (search text); a search line reads `git grep … -e (search text)` (approved by the user 2026-12-20) |
 | Shortened line | Line shortened to 1,024 bytes. (approved 2026-12-11) |
 | Working-file pane heading | Working file (approved 2026-12-11) |
 | Line changed | This line changed after the search. Search again. (approved 2026-12-11) |
@@ -257,6 +262,14 @@ Proposed values. The user approves or changes them in T005, before any measureme
 | B6 | Memory of a limited result (10,000 matches) | the view adds at most 64 MiB to the Arbareto processes |
 | B7 | Responsiveness | the 001 SC-005 targets during every search (spec FR-027, 002 FR-052) |
 
+Release 0.1.8 (2026-12-20): 0.1.8 shipped 026 with no packaged measurement of B1 to B7, and fixture T100K is not built (T017, T039 open). Update 2026-12-25: the fixture is built (T017). The runs move to 0.1.9 (user decision 2026-12-20). They must close before the 0.1.9 release gate.
+- 2026-12-26, T039, quiet PC, app copy `381ff44a26b4…` of 7f713d73. B1 is met: p95 7.9 ms. B2 is met: cold 3,359.9 ms, warm 3,404.1 ms against 3,751.0 ms. B3 is met: cold 5,577.1 ms, warm 5,573.6 ms against 5,882.6 ms.
+- 2026-12-26, T039, same run. B4 is met: at most 64.8 ms. B6 is met: 2.4 MiB less in the renderer. B7 is met: input p95 at most 16 ms. B5 is missed: 717.6 ms cold against 321.8 ms, and 531.8 ms warm against 317.8 ms.
+- 2026-12-26, T042, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox build 26100.10251. The T035 files gave 2 and 2 pass, and the access file is also green in the real contrast theme. The T039 file ran on the quiet PC (records above).
+- 2026-12-26, T042, 005 `inspection-packaged`: 21 pass, 2 skip. Q11 is green on the host. FR-028 needs a volume without a Recycle Bin.
+- 2026-12-26, T042, 013 `file-tools-packaged`: 11 pass, 5 skip. The 150% and 225% cases are green in their own runs. Not run: the T067 file association, P11 OneDrive, and the case with real OS input.
+- 2026-12-26, T042, 014 `file-tree-packaged`: 8 pass, 2 skip. 014 `history-path-packaged`: 8 pass, 2 skip. The four skips are the 150% and 225% cases, green in their own runs.
+
 ## Open items and orchestrator defaults
 
 - The defaults of spec.md "Defaults chosen" are approved by the user 2026-12-11.
@@ -286,4 +299,4 @@ No agent context file changes.
 |---|---|---|
 | Grep probe | No Git signal reports PCRE2 or the case folding (research R3) | Trusting `-P` and `-i` gives wrong answers on another Git build |
 | Working-file read | Commit content reads cannot show a working file | Mapping to HEAD lines is wrong after an edit (research R6) |
-| Rows VI and VII open | They close in T035 to T037 and T005 | Constitution 4.1.0 VI and VII require the evidence before release Update 2026-12-11 (late batch): row VII passes after T005; only row VI stays open until T035 to T037. |
+| Rows VI and VII open | They close in T035 to T037 and T005 | Constitution VI and VII require the evidence before release Update 2026-12-11 (late batch): row VII passes after T005; only row VI stays open until T035 to T037. Note (2026-12-20): row VII is not verified (v0.1.8): T005 approved the budgets, but no measurement ran (T038, T039). Row VI also waits for T040 and T043. Target: 0.1.9. |

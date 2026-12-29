@@ -8,9 +8,10 @@ import { basename, isAbsolute, join, sep } from "node:path";
 import tauri from "../../src-tauri/tauri.conf.json";
 import { FIXED_IDENTITY, ownedPath, removedByT043 } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { createSuspended, ownTree, processCreationTime, type JobAccounting, type ProcessTree } from "../git/win32";
+import { createSuspended, ownTree, processCreationTime, processEntries, type JobAccounting, type ProcessEntry, type ProcessTree } from "../git/win32";
+import { ControlType, findWithin, invoke } from "./uia";
 
-export type RefusalCode = "ENTRY_INVALID" | "OUTSIDE_LOCALAPPDATA" | "BAD_ROOT" | "ANOTHER_INSTANCE";
+export type RefusalCode = "ENTRY_INVALID" | "OUTSIDE_LOCALAPPDATA" | "BAD_ROOT" | "ANOTHER_INSTANCE" | "APP_ABSENT";
 
 export class InstalledAppRefusal extends Error {
   constructor(
@@ -39,10 +40,23 @@ export type Discovery = { app: InstalledApp } | { skip: string };
 export const PROBE_TIMEOUT_MS = 30_000;
 const PROBE_MAX_BYTES = 16 * 1024 * 1024;
 export const WAIT_MS = 10_000;
+// The time limit of a hook that stops owned applications.
+export const HOOK_LIMIT_MS = 2 * WAIT_MS + PROBE_TIMEOUT_MS;
 
 // App texts that several packaged tests use.
 // `VIEW_OPTIONS` of src/frontend/app/Workbench.tsx: the buttons of the Views control. The Commit view holds the file lists and the message editor (plan.md D15). The History view leaves the UIA tree while it is hidden.
 export const HISTORY_VIEW = "History";
+// The first window of a cold app start on a loaded PC can take longer than one `find`.
+export const START_WAIT_MS = 60_000;
+/** A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241). This is the first element of the window, so its wait covers the app start. */
+export async function selectGit(pid: number): Promise<void> {
+  const button = await findWithin(pid, "Select Git", ControlType.Button, START_WAIT_MS);
+  try {
+    invoke(button);
+  } finally {
+    button.release();
+  }
+}
 export const COMMIT_VIEW = "Commit";
 // A page expression. src/frontend/app/Workbench.tsx `statusText`: the first status cell of the footer shows these texts while a read runs or the state is blocked.
 // T411: a reconcile block shows counts there. The Remote sync group then holds its reason (SyncToolbar.tsx `quietText`).
@@ -71,6 +85,24 @@ const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`;
 // The HWND of each Explorer window that Shell.Application lists.
 export function explorerWindows(): number[] {
   return powershellJson("ConvertTo-Json -Compress -InputObject @(@((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { [int64]$_.HWND }))") as number[];
+}
+
+// Explorer opens a reveal in the shell process, and Shell.Application reads the windows of that process. Another user cannot reach either one.
+// Microsoft Learn `GetShellWindow` gives the shell window. CIM `GetOwnerSid` gives the owner of its process.
+// The result is a skip reason only when both SIDs are known and differ. An unknown owner gives null, so the case runs.
+export function shellOwnerSkip(): string | null {
+  const facts = powershellJson(`$u = Add-Type -PassThru -Namespace Arbareto -Name Shell -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint id);'
+$id = [uint32]0
+$window = $u::GetShellWindow()
+if ($window -ne [IntPtr]::Zero) { [void]$u::GetWindowThreadProcessId($window, [ref]$id) }
+$owner = $null
+if ($id -ne 0) {
+  $process = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+  if ($null -ne $process) { $r = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid; if ($r.ReturnValue -eq 0) { $owner = $r.Sid } }
+}
+ConvertTo-Json -Compress -InputObject @{ pid = $id; owner = $owner; self = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }`) as { pid: number; owner: string | null; self: string };
+  console.log(`OBSERVATION shell process: ${JSON.stringify(facts)}`);
+  return facts.owner === null || facts.owner === facts.self ? null : `missing capability own-shell: the shell process ${facts.pid} belongs to ${facts.owner}, and the test runs as ${facts.self}`;
 }
 
 const REVEAL_WAIT_MS = 15_000;
@@ -122,20 +154,26 @@ if ($null -eq $k) { 'null' } else { ConvertTo-Json -Compress -InputObject @{ ins
 }
 
 // Feature 012 T044: `ARBARETO_APP_DIR` names a copied app folder (research.md R7 T041). It holds `arbareto.exe` and its `arbareto-git.exe` sidecar, as the installer does.
-export function readAppFolder(env: Record<string, string | undefined> = process.env): UninstallEntry | null {
+// Without it, only `ARBARETO_INSTALLED_APP=1` names the installed app. Set that variable only in Windows Sandbox. Null means that no app is under test.
+export function readAppFolder(env: Record<string, string | undefined> = process.env, readEntry = readUninstallEntry): UninstallEntry | null {
   const dir = env.ARBARETO_APP_DIR;
-  return dir ? { installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" } : readUninstallEntry();
+  if (dir) return { installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" };
+  if (env.ARBARETO_INSTALLED_APP !== "1") return null;
+  const entry = readEntry();
+  // A requested app that is absent fails, so a release run never passes by a skip.
+  if (entry === null) throw new InstalledAppRefusal("APP_ABSENT", `no uninstall entry HKCU\\...\\Uninstall\\${tauri.productName}`);
+  return entry;
 }
 
 const fold = (path: string) => path.toLowerCase();
 const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 
 // The template writes `InstallLocation` as `"$INSTDIR"` and `MainBinaryName` as `${MAINBINARYNAME}.exe`.
-// The default honors `ARBARETO_APP_DIR`, so no packaged test starts the installed app while it is set (T086).
-export function findInstalledApp(read: () => UninstallEntry | null = readAppFolder, localAppData = process.env.LOCALAPPDATA): Discovery {
+// `findInstalledApp` without the hash, so a cold run does not read the executable before its start.
+export function locateInstalledApp(read: () => UninstallEntry | null = readAppFolder, localAppData = process.env.LOCALAPPDATA): Discovery {
   if (process.platform !== "win32") return { skip: "the installed package exists only on Windows" };
   const entry = read();
-  if (entry === null) return { skip: `no uninstall entry HKCU\\...\\Uninstall\\${tauri.productName}` };
+  if (entry === null) return { skip: "no app under test: set ARBARETO_APP_DIR to a copied app folder (012 research.md R7 T041), or ARBARETO_INSTALLED_APP=1 in Windows Sandbox" };
   const { installLocation: location, mainBinaryName: name } = entry;
   if (typeof location !== "string" || location.length < 3 || !location.startsWith('"') || !location.endsWith('"')) {
     throw new InstalledAppRefusal("ENTRY_INVALID", `InstallLocation is not a quoted path: ${JSON.stringify(location)}`);
@@ -145,14 +183,21 @@ export function findInstalledApp(read: () => UninstallEntry | null = readAppFold
   }
   const exe = join(location.slice(1, -1), name);
   if (!isAbsolute(exe)) throw new InstalledAppRefusal("ENTRY_INVALID", `InstallLocation is not absolute: ${location}`);
-  if (!existsSync(exe) || !statSync(exe).isFile()) return { skip: `the uninstall entry names a missing file: ${exe}` };
+  if (!existsSync(exe) || !statSync(exe).isFile()) throw new InstalledAppRefusal("APP_ABSENT", `no app at ${exe}`);
   if (!localAppData) throw new InstalledAppRefusal("OUTSIDE_LOCALAPPDATA", "LOCALAPPDATA is not set");
   const real = realpathSync.native(exe);
   // Windows paths ignore case.
   if (!fold(real).startsWith(fold(realpathSync.native(localAppData) + sep))) {
     throw new InstalledAppRefusal("OUTSIDE_LOCALAPPDATA", `${real} is outside ${localAppData}`);
   }
-  const app = { exe: real, mainBinaryName: name, sha256: sha256(real) };
+  return { app: { exe: real, mainBinaryName: name, sha256: "not hashed before the cold run" } };
+}
+
+// The default honors `ARBARETO_APP_DIR`, so no packaged test starts the installed app while it is set (T086).
+export function findInstalledApp(read: () => UninstallEntry | null = readAppFolder, localAppData = process.env.LOCALAPPDATA): Discovery {
+  const found = locateInstalledApp(read, localAppData);
+  if ("skip" in found) return found;
+  const app = { ...found.app, sha256: sha256(found.app.exe) };
   console.log(`ORIGIN ${app.exe} sha256=${app.sha256}`);
   return { app };
 }
@@ -207,15 +252,12 @@ export function printSystemConfig(git: string, env: Record<string, string>): voi
   for (const file of files) console.log(`SYSTEM_CONFIG_SHA256 ${file} ${existsSync(file) ? sha256(file) : "missing"}`);
 }
 
-export interface ProcessRecord {
-  pid: number;
-  parent: number;
-  name: string;
+// `created` is `CreationDate`. CIM keeps microseconds only.
+export interface ProcessRecord extends ProcessEntry {
   commandLine: string | null;
-  // `CreationDate` as a FILETIME in decimal. CIM keeps microseconds only.
-  created: string | null;
 }
 
+// Each call starts PowerShell, which can take more than its limit on a loaded PC. Use `processEntries` when no command line is necessary.
 export function processRecords(): ProcessRecord[] {
   return powershellJson(
     `$r = @(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; parent = $_.ParentProcessId; name = $_.Name; commandLine = $_.CommandLine; created = if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc().ToString() } else { $null } } })
@@ -224,10 +266,12 @@ ConvertTo-Json -Compress -InputObject $r`,
 }
 
 // A parent PID can belong to a newer process after the parent exits. A child is never older than its parent.
-export function descendants(rootPid: number, records: ProcessRecord[] = processRecords()): ProcessRecord[] {
+export function descendants(rootPid: number): ProcessRecord[];
+export function descendants<R extends ProcessEntry>(rootPid: number, records: R[]): R[];
+export function descendants(rootPid: number, records: ProcessEntry[] = processRecords()): ProcessEntry[] {
   const root = records.find((r) => r.pid === rootPid);
   if (!root) return [];
-  const found: ProcessRecord[] = [];
+  const found: ProcessEntry[] = [];
   const queue = [root];
   for (let parent = queue.shift(); parent; parent = queue.shift()) {
     for (const r of records) {
@@ -301,8 +345,12 @@ export function spawnOwned(argv: string[], cwd: string, env: Record<string, stri
       if (left.length > 0) throw new Error(`processes of the owned Job still run ${WAIT_MS} ms after the end: ${left.join(", ")}`);
       // Audit for a child that escaped the Job (see `ownTree`). The root is gone, so its record comes from the start. CIM keeps microseconds only.
       if (created === null) return;
-      const root: ProcessRecord = { pid: proc.pid, parent: 0, name: "", commandLine: null, created: ((created / 10n) * 10n).toString() };
-      const escaped = descendants(proc.pid, [root, ...processRecords().filter((r) => r.pid !== proc.pid)]);
+      const root: ProcessEntry = { pid: proc.pid, parent: 0, name: "", created: ((created / 10n) * 10n).toString() };
+      const childrenIn = (records: ProcessEntry[]) => descendants(proc.pid, [root, ...records.filter((r) => r.pid !== proc.pid)]);
+      const entries = processEntries();
+      let escaped = childrenIn(entries);
+      // `descendants` drops a child without a creation time. CIM can read the time of a process that refuses the query.
+      if (entries.some((r) => r.created === null && (r.parent === proc.pid || escaped.some((e) => e.pid === r.parent)))) escaped = childrenIn(processRecords());
       if (escaped.length > 0) throw new Error(`processes outside the owned Job still run: ${escaped.map((r) => `${r.pid} ${r.name}`).join(", ")}`);
     },
   };
@@ -314,7 +362,7 @@ export function waitExit(owned: OwnedProcess, ms = WAIT_MS): Promise<number | nu
 }
 
 // An instance without the override uses the default WebView2 user-data folder (identifier `io.github.auric.arbareto`), so any other instance refuses the start.
-export function startInstalledApp(app: InstalledApp, env: AppEnv, records: ProcessRecord[] = processRecords()): OwnedProcess {
+export function startInstalledApp(app: InstalledApp, env: AppEnv, records: ProcessEntry[] = processEntries()): OwnedProcess {
   const others = records.filter((r) => fold(r.name) === fold(app.mainBinaryName));
   if (others.length > 0) throw new InstalledAppRefusal("ANOTHER_INSTANCE", `${app.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}`);
   return spawnOwned([app.exe], env.set.ARBARETO_PROFILE_ROOT, env.env);
@@ -340,7 +388,7 @@ if (import.meta.main) {
     else printSystemConfig(GIT, result.env);
     const owned = startInstalledApp(found.app, result);
     console.log(`STARTED ${owned.pid}`);
-    // A Bun 1.4.5 child ends when the Bun process exits, so the launcher stays until the app exits.
+    // A Bun 1.5.0 child ends when the Bun process exits, so the launcher stays until the app exits.
     console.log(`EXITED ${await owned.exited}`);
   } catch (error) {
     if (!(error instanceof InstalledAppRefusal)) throw error;

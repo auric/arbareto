@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, oid, press, settings, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, oid, press, settings, settle, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
 import { fixtureId } from "./bridge-contract";
 
 // tasks.md T085 (feature 003). Spec FR-039, FR-055 to FR-057. Plan D12. Data-model §10. Contract Δ3 `setDefaultPullAction`.
@@ -24,7 +24,8 @@ afterAll(() => restoreLayout());
 afterEach(unmountAll);
 
 const ITEMS = ["Pull (use Git's configuration)", "Pull with merge", "Pull with rebase", "Fetch", "Fetch all remotes", "Set default action"];
-const PAYLOADS = [{ action: "pull" }, { action: "pull", mode: "merge" }, { action: "pull", mode: "rebase" }, { action: "fetch" }, { action: "fetch-all" }];
+const PULL = { action: "pull", expectBranch: "refs/heads/main" };
+const PAYLOADS = [PULL, { ...PULL, mode: "merge" }, { ...PULL, mode: "rebase" }, { action: "fetch" }, { action: "fetch-all" }];
 const ACTIONS = ["pull", "pull-merge", "pull-rebase", "fetch", "fetch-all"] as const;
 const MAIN = { pull: "Pull", "pull-merge": "Pull with merge", "pull-rebase": "Pull with rebase", fetch: "Fetch", "fetch-all": "Fetch all remotes" } as const;
 const mainPart = () => document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!;
@@ -116,6 +117,44 @@ describe("default action (FR-056)", () => {
     expect(double.count("reviewSync")).toBe(0);
     expect(double.count("sync")).toBe(0);
     expect(mainPart().getAttribute("aria-label")).toBe("Pull with rebase");
+  });
+
+  test("a default action that the shell could not save shows the settings text and keeps the main part (track 41)", async () => {
+    const double = await open();
+    const before = mainPart().getAttribute("aria-label");
+    await openMenu();
+    await click(menuItem("Set default action"));
+    await click(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[2]!);
+    await answer(double.pending("setDefaultPullAction"), { requestId: fixtureId(0x41), state: "rejected", code: "SETTINGS_NOT_SAVED" });
+    const footer = text(document.querySelector("footer")!);
+    expect(footer).toContain("Arbareto could not save the setting. The setting did not change.");
+    expect(footer).not.toContain("SETTINGS_NOT_SAVED");
+    expect(mainPart().getAttribute("aria-label")).toBe(before);
+  });
+
+  // 001 T433, plan.md "Motion": a keyboard open shows at once. `ui/dropdown-menu.tsx` owns the rule, also for the menu bar.
+  test("ArrowRight opens the Pull submenu and both Theme submenus with data-instant; a pointer click does not", async () => {
+    await open();
+    const sub = (slot: string, i = 0) => document.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`)[i] ?? null;
+    const arrowRight = async (item: HTMLElement) => {
+      await act(async () => item.focus());
+      await press(item, "ArrowRight");
+    };
+    await openMenu();
+    await arrowRight(menuItem("Set default action"));
+    expect(sub("dropdown-menu-sub-content")!.hasAttribute("data-instant")).toBe(true);
+    await press(document.activeElement!, "ArrowLeft");
+    expect(sub("dropdown-menu-sub-content")).toBeNull();
+    await act(async () => void menuItem("Set default action").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })));
+    await settle();
+    expect(sub("dropdown-menu-sub-content")!.hasAttribute("data-instant")).toBe(false);
+    await press(document.activeElement!, "Escape");
+    await press(document.activeElement!, "Escape");
+    await click([...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "View")!);
+    await arrowRight(sub("menubar-sub-trigger")!);
+    expect(sub("menubar-sub-content")!.hasAttribute("data-instant")).toBe(true);
+    await arrowRight(sub("menubar-sub-content")!.querySelector<HTMLElement>('[data-slot="menubar-sub-trigger"]')!);
+    expect(sub("menubar-sub-content", 1)!.hasAttribute("data-instant")).toBe(true);
   });
 
   test("Ctrl+Down runs the main part", async () => {

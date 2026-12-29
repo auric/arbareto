@@ -4,7 +4,7 @@
 // Contract Δ3 and plan.md D3 to D7: the argument arrays of fetch, push, pull, the conflict actions, and clone.
 
 import { SYNC_LEASE_COMMITS } from "../contracts/limits";
-import { isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
+import { isObjectId, isRefName, isTagRef, TODO_CONFIG, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -70,12 +70,12 @@ export function leaseCommitsArgs(tracking: string, head: string, objectFormat: O
 
 // Contract Δ3 `sync` protocol step 4: all refs, before and after the network step.
 export function syncRefsArgs(): string[] {
-  return read("for-each-ref", "--format=%(refname)%00%(objectname)");
+  return read("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)");
 }
 
 // git-rev-list(1) `--left-right --count`: "left TAB right", so the HEAD side is ahead.
 export function aheadBehindArgs(head: string, upstream: string, objectFormat: ObjectFormat): string[] {
-  return read("rev-list", "--left-right", "--count", `${oid(head, objectFormat)}...${oid(upstream, objectFormat)}`);
+  return read("rev-list", "--left-right", "--count", `${oid(head, objectFormat)}...${oid(upstream, objectFormat)}`, "--");
 }
 
 // FR-011: no prune or tag option.
@@ -103,10 +103,14 @@ export function pushArgs(remote: string, branch: string | null, dst: string, lea
 }
 
 // Feature 017 research.md R3: one explicit refspec replaces `remote.<name>.push` and `push.default`, and `--no-follow-tags` overrides `push.followTags`.
+// The source is the reviewed object ID, so a tag that moves before the push never sends its new value (T056).
+// Git matches a push source against ref names before object IDs. No ref name holds `^` (git-check-ref-format(1)), and `^{object}` keeps a tag object (gitrevisions(7)).
+export const tagRefspec = (tag: string, tagOid: string, objectFormat: ObjectFormat): string => `${oid(tagOid, objectFormat)}^{object}:${tag}`;
+
 // No force option: Git refuses a remote tag that differs. A remote tag delete takes `pushArgs` with a null branch and the tag object ID as its lease.
-export function tagPushArgs(remote: string, tag: string): string[] {
+export function tagPushArgs(remote: string, tag: string, tagOid: string, objectFormat: ObjectFormat): string[] {
   if (!isTagRef(tag)) throw new TypeError("ref name refused");
-  return [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", item(remote), `${tag}:${tag}`];
+  return [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", item(remote), tagRefspec(tag, tagOid, objectFormat)];
 }
 
 // Feature 011 plan.md D4 read 6: the local symref of the remote default branch. No read contacts the remote.
@@ -160,15 +164,18 @@ export function upstreamArgs(branch: string, remote: string, dst: string, rebase
   return rebase ? [...writes, [L, "config", "--local", "--", `branch.${branch}.rebase`, "true"]] : writes;
 }
 
-export function fastForwardArgs(upstreamRef: string): string[] {
-  return [L, "merge", "--ff-only", "--no-autostash", ref(upstreamRef)];
+// git-merge(1) `--no-overwrite-ignore`: a fast-forward stops at an ignored file that it would replace. Git ignores the option in a real merge.
+const keepIgnored = (guard: boolean) => (guard ? ["--no-overwrite-ignore"] : []);
+
+export function fastForwardArgs(upstreamRef: string, guard = false): string[] {
+  return [L, "merge", "--ff-only", "--no-autostash", ...keepIgnored(guard), ref(upstreamRef)];
 }
 
 // Plan.md D6: the `pull.ff` option that Git's pull passes, or none.
 // O-3 and feature 004 plan.md D5: `--no-log -m` passes the `fmt-merge-msg` preview, because `merge.log` appends a shortlog to an explicit message. Null: Git's own default message.
-export function mergeArgs(upstreamRef: string, ff: "--ff" | "--no-ff" | null, message: string | null): string[] {
+export function mergeArgs(upstreamRef: string, ff: "--ff" | "--no-ff" | null, message: string | null, guard = false): string[] {
   if (ff !== null && ff !== "--ff" && ff !== "--no-ff") throw new TypeError("ff option refused");
-  return [L, "merge", "--no-edit", "--no-autostash", ...(ff === null ? [] : [ff]), ...(message === null ? [] : ["--no-log", "-m", item(message)]), ref(upstreamRef)];
+  return [L, "merge", "--no-edit", "--no-autostash", ...keepIgnored(guard), ...(ff === null ? [] : [ff]), ...(message === null ? [] : ["--no-log", "-m", item(message)]), ref(upstreamRef)];
 }
 
 // Feature 004 plan.md D5: stdin holds the `merge_name` line of builtin/merge.c for the merged ref.
@@ -176,9 +183,9 @@ export function mergeMessageArgs(): string[] {
   return read("fmt-merge-msg");
 }
 
-// Contract Δ3 read 7.
+// Contract Δ3 read 7. The listing does not depend on the monitor.
 export function indexStageArgs(): string[] {
-  return read("ls-files", "--stage", "-z");
+  return read("-c", "core.fsmonitor=false", "ls-files", "--stage", "-z");
 }
 
 // One Git-resolved path in the Git folder, such as `index.lock`.
@@ -192,11 +199,21 @@ export function hashWriteArgs(path: string): string[] {
 }
 
 export function rebaseArgs(upstreamRef: string, rebaseMerges: boolean): string[] {
-  return [L, "rebase", "--no-autostash", "--fork-point", ...(rebaseMerges ? ["--rebase-merges"] : []), ref(upstreamRef)];
+  return [L, ...TODO_CONFIG, "rebase", "--no-autostash", "--fork-point", ...(rebaseMerges ? ["--rebase-merges"] : []), ref(upstreamRef)];
 }
 
+// `--abort` and `cherry-pick --skip` run `git reset --merge`, which obeys `submodule.recurse` and then resets edits inside a submodule (git-config(1)).
+// The merge, the pick, and the revert did not move the submodule folder. A rebase resets without that command.
+const withoutRecurse = (state: IntegrationKind): string[] => (state === "rebasing" ? [L] : [L, "-c", "submodule.recurse=false"]);
+
 export function abortArgs(state: IntegrationKind): string[] {
-  return [L, kind(state), "--abort"];
+  return [...withoutRecurse(state), kind(state), "--abort"];
+}
+
+// Git-rebase(1) `--quit`: "Abort the rebase operation but HEAD is not reset back to the original branch." It stores the autostash as a stash entry.
+// Git-cherry-pick(1) `--quit`: "Can be used to clear the sequencer state after a failed cherry-pick or revert." So one command serves both of these kinds.
+export function quitArgs(rebase: boolean): string[] {
+  return [L, rebase ? "rebase" : "cherry-pick", "--quit"];
 }
 
 // Plan.md D7: a merge continues with `commit`, which takes `MERGE_MSG` under `GIT_EDITOR=:`.
@@ -206,10 +223,15 @@ export function continueArgs(state: IntegrationKind): string[] {
   return k === "merge" ? [L, "commit", "--quiet"] : [L, k, "--continue"];
 }
 
+// sequencer.c `run_git_commit` for a Reword: `git commit --amend` with the editor and the hooks.
+export function rewordArgs(): string[] {
+  return [L, "commit", "--quiet", "--amend", "--edit", "--allow-empty"];
+}
+
 // Contract Δ3 read 8: status 2 of `--exists` means no REBASE_HEAD (git-show-ref(1)).
 // Feature 017 research.md D-4: a cherry-pick Skip reads CHERRY_PICK_HEAD the same way (gitrevisions(7)).
-export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD";
-export function rebaseHeadExistsArgs(head: StopHead = "REBASE_HEAD"): string[] {
+export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD";
+export function rebaseHeadExistsArgs(head: StopHead | "AUTO_MERGE" = "REBASE_HEAD"): string[] {
   return read("show-ref", "--exists", head);
 }
 
@@ -218,12 +240,85 @@ export function rebaseHeadArgs(head: StopHead = "REBASE_HEAD"): string[] {
 }
 
 export function skipArgs(state: "rebasing" | "cherry-picking"): string[] {
-  return [L, kind(state), "--skip"];
+  return [...withoutRecurse(state), kind(state), "--skip"];
 }
 
 // Feature 017 research.md D-6: the paths whose working file differs from the index, unmerged paths too.
 export function worktreeChangesArgs(): string[] {
   return read("diff-files", "--name-only", "-z", "--no-relative");
+}
+
+// Feature 017 contract Δ4: the tracked paths with staged or unstaged changes. A rename gives two paths.
+export function stopStatusArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash", "--no-renames");
+}
+
+// git-merge-tree(1): the merge of `theirs` into HEAD without the index and the files, with the merge base of a cherry-pick or a revert.
+// It prints the tree and the stages of each conflicted path. It writes unreferenced objects, as the review of feature 012, and `git gc` removes them. A custom merge driver runs as in the real step, and the sync trust covers it.
+// `drivers`: the names of the configured drivers, for a read that needs only the paths. Each driver gets a command that ends at once, and its file is then a conflict.
+// `apart`: the Git directory, for the temporary files of the drivers (merge-ll.c `create_temp` writes them into the current folder). `--git-dir` keeps `safe.directory` and `safe.bareRepository` out, and the reads before this one obey them. Git reads no `.gitattributes` file there, so the tree of HEAD gives the attributes. git-config(1) `attr.tree`: GIT_ATTR_SOURCE stays stronger, as in the real step.
+// The attributes stay: `diff` changes the similarity of a rename (diffcore-delta.c `hash_chars`).
+export function stepAgainArgs(base: string | null, theirs: string, o: { ours?: string; noReplace?: boolean; drivers?: readonly string[]; apart?: string | null } = {}): string[] {
+  const neutral = (o.drivers ?? []).flatMap((name) => ["-c", `merge.${name}.driver=exit 1`]);
+  return read(...(o.noReplace ? ["--no-replace-objects"] : []), ...(o.apart ? ["-C", item(o.apart), "--git-dir=.", "-c", "attr.tree=HEAD"] : []), ...neutral, "merge-tree", "--write-tree", "-z", "--no-messages", ...(base === null ? [] : [`--merge-base=${item(base)}`]), item(o.ours ?? "HEAD"), item(theirs));
+}
+
+// The `.gitattributes` files that differ from the tree of HEAD. A record that ends with `/` is a folder without tracked files.
+export function attributesStatusArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignored", "--ignore-submodules=all", "--no-show-stash", "--no-renames", "--", ":(glob,icase)**/.gitattributes");
+}
+
+// git-ls-files(1) `-t` and `-v`: the `.gitattributes` files of the index. A file with another content or no file on the disk has one more record. Git does not look at the disk for a skip-worktree file, and hides an edit of an assume-unchanged file.
+export function attributeFilesArgs(): string[] {
+  return read("ls-files", "-v", "-z", "--cached", "--modified", "--", ":(glob,icase)**/.gitattributes");
+}
+
+// git-config(1) `get --regexp`: the programs that a merge can run, and the sources of attributes. The section and the variable are in lower case. Exit 1: no such key.
+export function mergeProgramsArgs(): string[] {
+  return read("config", "get", "--all", "--show-names", "-z", "--regexp", "^(merge\\.(.*\\.driver|renormalize)|filter\\..*\\.(clean|smudge|process)|core\\.attributesfile|attr\\.tree)$");
+}
+
+// The merge bases that a merge without `--merge-base` takes.
+export function mergeBasesArgs(theirs: string): string[] {
+  return read("merge-base", "--all", "HEAD", item(theirs));
+}
+
+// The paths whose index entry differs from `tree`.
+export function indexChangesArgs(tree: string, objectFormat: ObjectFormat): string[] {
+  if (!isObjectId(tree, objectFormat)) throw new TypeError("object ID refused");
+  return read("diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", tree, "--");
+}
+
+// The files that differ from the tree with the conflict markers. The plumbing form compares no bytes of an unmerged file, so this is `git diff`.
+export function conflictEditsArgs(): string[] {
+  return read("diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "AUTO_MERGE", "--");
+}
+
+// git-rev-list(1) `--stdin` and `--parents`: the full ID of each commit on stdin, then its parents.
+export function commitParentsArgs(): string[] {
+  return read("rev-list", "--no-walk=unsorted", "--parents", "--stdin");
+}
+
+// git-config(1) `--file -`: the file comes on stdin, so no path of the service reaches Git.
+export function stdinConfigArgs(): string[] {
+  return read("config", "--file", "-", "--no-includes", "--null", "--list");
+}
+
+// The paths that `target` holds and the index does not, so a reset to `target` writes a new file there. Null: HEAD.
+// `hard`: also the paths that the working tree does not hold, because `reset --hard` writes them again (git-diff-index(1) without `--cached`). `types`: also the paths of another type.
+export function restoredPathsArgs(target: string | null, hard: boolean, types: boolean, objectFormat: ObjectFormat): string[] {
+  if (target !== null && !isObjectId(target, objectFormat)) throw new TypeError("object ID refused");
+  return read("diff-index", ...(hard ? [] : ["--cached"]), "-R", "-z", "--raw", "--no-renames", `--diff-filter=${types ? "AT" : "A"}`, "--ignore-submodules=dirty", target ?? "HEAD", "--");
+}
+
+// The paths of HEAD. A reset gives the index these paths.
+export function headPathsArgs(): string[] {
+  return read("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD");
+}
+
+// git-hash-object(1) `--stdin-paths`: one path in each line, and Git applies the conversion of the path. Without `-w`, Git writes nothing.
+export function fileHashesArgs(): string[] {
+  return read("hash-object", "--stdin-paths");
 }
 
 // Contract Δ6: the shell admits this fixed array with the bound destination as the last item.

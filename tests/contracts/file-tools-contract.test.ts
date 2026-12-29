@@ -87,7 +87,7 @@ describe("contract Δ1 and Δ2 operations, markers, and trust", () => {
   test("TrustAction gains difftool, revision, and open; a confirm of open with no keys passes", () => {
     expect<readonly string[]>(channel.TRUST_ACTIONS).toEqual(expect.arrayContaining(["difftool", "revision", "open"]));
     const none = { names: [], more: 0 };
-    const details = { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none };
+    const details = { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none, connection: none };
     const confirm = { type: "confirm", worktreeRoot: REPO, adminDirectory: abs(".git"), commonDirectory: abs(".git"), gitSelectedPath: abs("git.exe"), policyVersion: 2, details };
     for (const action of ["difftool", "revision", "open"]) expect(ok(channel.TrustCall, { ...confirm, action })).toBe(true);
   });

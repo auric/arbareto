@@ -9,7 +9,7 @@ import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
 import { isRefName } from "./commands";
 import { createCollector } from "./git-runner";
 import { isStop, stepOf } from "./hunk-publish";
-import { deleteFacts, heldElsewhere, readWorktrees, refTarget, unavailable as localUnavailable, type Refused } from "./ref-facts";
+import { deleteFacts, fileCheck, heldElsewhere, readWorktrees, refTarget, unavailable as localUnavailable, type Refused } from "./ref-facts";
 import type { Head, OperationState } from "./snapshot";
 import { fetchUrlArgs, onlyTipsCountArgs, onlyTipsListArgs, pushRecordArgs, pushUrlArgs, remoteHeadArgs } from "./sync-commands";
 import { parsePushRecord, parsePushUrls, parseSymref, trackingOf } from "./sync-parsers";
@@ -31,7 +31,8 @@ export const deletePayloadValid = (p: DeletePayload): boolean =>
 function fromRefused(r: Refused): Observation {
   const reason = r.result?.reason;
   const worktree = r.result?.worktree;
-  return { refused: r.refused, ...(typeof reason === "string" ? { reason: reason as Extract<Observation, { refused: unknown }>["reason"] } : {}), ...(typeof worktree === "string" ? { worktree } : {}) };
+  const operation = r.result?.operation;
+  return { refused: r.refused, ...(typeof reason === "string" ? { reason: reason as Extract<Observation, { refused: unknown }>["reason"] } : {}), ...(typeof worktree === "string" ? { worktree } : {}), ...(operation === "rebase" || operation === "bisect" ? { operation } : {}) };
 }
 
 export async function observeRemoteDelete(ctx: SyncContext, payload: DeletePayload, f: { head: Head; state: OperationState; remotes: readonly string[]; entries: TrustListing["entries"] }, bound: (b: Bound) => Observation): Promise<Observation> {
@@ -65,13 +66,16 @@ export async function observeRemoteDelete(ctx: SyncContext, payload: DeletePaylo
     payload.local === undefined ? null : localOf(ctx, payload.local, head, ref),
     readOut(ctx, pushArgs, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM),
     readOut(ctx, fetchArgs, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM),
+    fileCheck(ctx, ref),
   ]);
   if (isStop(first)) return first;
-  const [tracked, step, early, pushOut, fetchOut] = first;
+  const [tracked, step, early, pushOut, fetchOut, file] = first;
 
   // Read 5.
   if (!("value" in tracked)) return "refused" in tracked ? fromRefused(tracked) : tracked;
   const expect = tracked.value;
+  // The push also removes the tracking branch.
+  if (!("value" in file)) return "refused" in file ? fromRefused(file) : file;
 
   // Read 6. Contract Δ3 `SyncRefused`: both refusals name the remote for the texts X13 and X14.
   const unknownDefault: Observation = { refused: "SYNC_UNAVAILABLE", reason: "default-unknown", remote };

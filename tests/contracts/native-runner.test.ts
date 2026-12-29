@@ -12,15 +12,17 @@ import {
   STATUS_LISTING_BYTES,
   SUBMODULE_UPDATE_CEILING_MS,
   SUBMODULE_WORK_PAGE,
+  TRUST_DIGEST_FILE_BYTES,
   TRUST_INPUT_BYTES,
   UNACKNOWLEDGED_INPUT_CHUNKS,
   UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION,
   WINDOWS_COMMAND_LINE_UNITS,
 } from "../../src/contracts/limits";
+import { GREP_PROBE_COMMIT, GREP_PROBE_STREAM } from "../../src/contracts/grep-probe";
 import { MATCHING_PROBE_GREPS, MATCHING_PROBE_STREAM, MATCHING_PROBE_TIP, MATCHING_PROBE_WSL_FOLDER } from "../../src/contracts/matching-probe";
 import { isWindows } from "../../src/contracts/native-path";
 import wslProcess from "../../src/contracts/wsl-process.json";
-import { probeScriptArgs, submoduleConfigListArgs, submoduleStatusArgs, submoduleToplevelArgs } from "../../src/git-service/commands";
+import { grepProbeArgs, probeScriptArgs, submoduleConfigListArgs, submoduleStatusArgs, submoduleToplevelArgs } from "../../src/git-service/commands";
 import { createCollector, createDiagnosticCounter, PROCESS_LIMITS, RunnerRefusal, type GitCall, type IdentityReply, type ProcessContext, type TrustRecord, type TrustRequest } from "../../src/git-service/git-runner";
 import { createNativeRunner } from "../../src/git-service/native-runner";
 
@@ -56,7 +58,7 @@ const RECORD: TrustRecord = {
   approvedAt: "2026-10-02T08:00:00Z",
 };
 const NO_NAMES = { names: [], more: 0 };
-const DETAILS = { hooks: NO_NAMES, filters: { names: [{ driver: "lfs", scope: "local" as const }], more: 0 }, monitors: NO_NAMES, mergeDrivers: NO_NAMES, mergeTools: NO_NAMES, signing: NO_NAMES, other: NO_NAMES };
+const DETAILS = { hooks: NO_NAMES, filters: { names: [{ driver: "lfs", scope: "local" as const }], more: 0 }, monitors: NO_NAMES, mergeDrivers: NO_NAMES, mergeTools: NO_NAMES, signing: NO_NAMES, other: NO_NAMES, connection: NO_NAMES };
 
 // The shell end of the private channel. It sends contract §6 replies and never invents Git output beyond the bytes a test sets.
 function createChannelDouble() {
@@ -747,6 +749,37 @@ describe("native runner file facts", () => {
     await expect(result).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
   });
 
+  // Feature 026 contract Δ2: only a `large` request takes more than 1 MiB of file bytes.
+  test("a content reply above 1 MiB passes only for a large request", async () => {
+    const content = { ...request(true), files: [{ root: "worktreeRoot" as const, path: ["a"] }], content: true };
+    const facts: FileFact[] = [{ kind: "file", size: TRUST_DIGEST_FILE_BYTES + 1, lastWrite: "1", digest: "a".repeat(64), bytes: chunk(TRUST_DIGEST_FILE_BYTES + 1) }];
+    const channel = createChannelDouble();
+    const large = channel.runner.fileFacts({ ...content, large: true }, SIGNAL);
+    expect(channel.reply("process", { type: "fileFacts", callId: channel.last("fileFacts").callId, facts })).toBe(true);
+    expect(await large).toEqual(facts);
+    const plain = channel.runner.fileFacts(content, SIGNAL);
+    expect(channel.reply("process", { type: "fileFacts", callId: channel.last("fileFacts").callId, facts })).toBe(false);
+    await expect(plain).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
+  });
+
+  // Feature 026 contract Δ2: a `large` request reads a WSL work tree, so its names follow the POSIX rule.
+  test("a large request takes the names that only Linux holds, and refuses each path form", async () => {
+    const content = { ...request(true), content: true };
+    const files = (...path: string[]) => [{ root: "worktreeRoot" as const, path }];
+    const channel = createChannelDouble();
+    for (const path of [["odd:b\nc.txt"], ["sub\\b"], ["dir", "aux.c"], ["end. "]]) {
+      const sent = channel.sent.length;
+      void channel.runner.fileFacts({ ...content, large: true, files: files(...path) }, SIGNAL).catch(() => {});
+      expect({ path, sent: channel.sent.length - sent }).toEqual({ path, sent: 1 });
+      await expect(channel.runner.fileFacts({ ...content, files: files(...path) }, SIGNAL)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    }
+    const before = channel.sent.length;
+    for (const path of [[".."], ["."], [""], ["a", "..", "b"], ["/etc/passwd"], ["a/b"], ["a\0b"], ["\ud800"], ["x".repeat(256)]]) {
+      await expect(channel.runner.fileFacts({ ...content, large: true, files: files(...path) }, SIGNAL)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    }
+    expect(channel.sent.length).toBe(before);
+  });
+
   test("a refused reply gives its code, and an invalid request sends nothing", async () => {
     const channel = createChannelDouble();
     const refused = channel.runner.fileFacts(request(false), SIGNAL);
@@ -1147,7 +1180,36 @@ describe("native runner matching probe script", () => {
     }
     void channel.runner.run(script({ arguments: length("1", 1) }));
     expect(channel.bodies("run").length).toBe(1);
+    // Feature 019 contract Δ2: a header probe call has one or more runs of one length.
+    void channel.runner.run(script({ arguments: length("2", 1) }));
+    void channel.runner.run(script({ arguments: [...length("2", 2), "--no-lazy-fetch", "--stdin"] }));
+    expect(channel.bodies("run").length).toBe(3);
   });
+});
+
+// Feature 026 contract Δ3: the `script` value `grepProbe`. `checkCall` makes the shell checks of `grep_probe_command`.
+test("a grepProbe call sends a run frame that fits ProcessRequest, and each broken call sends nothing", async () => {
+  const channel = createChannelDouble();
+  const dir = `${MATCHING_PROBE_WSL_FOLDER}${id()}`;
+  const args = [dir, ...grepProbeArgs(dir, GREP_PROBE_COMMIT, "fixed", ["є"])];
+  const grep = (fields: Partial<GitCall> = {}): GitCall => call({ script: "grepProbe", arguments: args, input: GREP_PROBE_STREAM, environmentPolicy: "search", ...fields });
+  const refused: [string, GitCall][] = [
+    ["policy read", grep({ environmentPolicy: "read" })],
+    ["another folder", grep({ arguments: args.with(0, `/tmp/arbareto-other-${id()}`) })],
+    ["another --git-dir", grep({ arguments: args.with(2, `--git-dir=${MATCHING_PROBE_WSL_FOLDER}${id()}`) })],
+    ["no --no-lazy-fetch", grep({ arguments: args.with(1, "--no-optional-locks") })],
+    ["no Git arguments", grep({ arguments: [dir] })],
+  ];
+  for (const [name, c] of refused) {
+    const result = channel.runner.run(c);
+    result.catch(() => {});
+    expect({ name, sent: channel.sent.length }).toEqual({ name, sent: 0 });
+    await expect(result).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  }
+  void channel.runner.run(grep());
+  const frame = channel.last("run");
+  expect(frame).toMatchObject({ script: "grepProbe", contextKind: "registeredOperation", arguments: args, input: GREP_PROBE_STREAM.toBase64(), environmentPolicy: "search" });
+  expect(ProcessRequest.safeParse(frame).success).toBe(true);
 });
 
 // Feature 005 contract Δ3 `readSubmoduleWork` "WSL route", Δ6, Δ11: the `script` value `submoduleWork`. `checkCall` makes the shell checks of `submodule_work_command`.
@@ -1382,16 +1444,20 @@ describe("native runner indexPublish (T424)", () => {
   });
 });
 
-// Feature 023 plan.md D13: the channel has no `rebase` policy yet. A fallback to `integrate` would start the user's sequence editor.
+// Feature 023 plan.md D13: the policy `rebase` and `planId` come only together.
 describe("feature 023 rebase plan", () => {
-  test("a call with a rebase plan sends no frame and refuses INVALID_REQUEST", async () => {
+  test("a rebase run sends its plan ID, and a plan ID without the policy or a policy without the ID sends no frame", async () => {
     const channel = createChannelDouble();
+    const rebase = { environmentPolicy: "rebase" as const, limits: PROCESS_LIMITS.network };
     const integrate = { environmentPolicy: "integrate" as const, limits: PROCESS_LIMITS.network };
-    // The first call passes checkCall. Only the native runner check refuses it. An admitted call sends its frame before the first await.
-    for (const fields of [{ ...integrate, rebasePlan: id() }, { environmentPolicy: "read" as const, rebasePlan: id() }, { ...integrate, rebasePlan: "not-a-uuid" }]) {
+    // An admitted call sends its frame before the first await.
+    for (const fields of [rebase, { ...integrate, planId: id() }, { environmentPolicy: "read" as const, planId: id() }, { ...rebase, planId: "not-a-uuid" }, { ...rebase, planId: id().toUpperCase() }, { ...rebase, planId: `../${id()}` }]) {
       const result = channel.runner.run(call({ arguments: ["--no-lazy-fetch", "rebase", "--continue"], ...fields })).catch((error: unknown) => error);
       expect(channel.sent).toEqual([]);
       expect(await result).toMatchObject({ code: "INVALID_REQUEST" });
     }
+    const planId = id();
+    void channel.runner.run(call({ arguments: ["--no-lazy-fetch", "rebase", "--continue"], ...rebase, planId })).catch(() => {});
+    expect(channel.last("run")).toMatchObject({ environmentPolicy: "rebase", planId });
   });
 });

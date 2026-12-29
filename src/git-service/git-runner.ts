@@ -23,6 +23,8 @@ import {
   type SaveCloseReply as SaveCloseReplySchema,
   type SaveOpenReply as SaveOpenReplySchema,
   type SaveWriteReply as SaveWriteReplySchema,
+  type OpenFolderReply as OpenFolderReplySchema,
+  type OpenTerminalReply as OpenTerminalReplySchema,
   type ShellOpenReply as ShellOpenReplySchema,
   type FileMoveReply as FileMoveReplySchema,
   type KeyFilesReply as KeyFilesReplySchema,
@@ -80,7 +82,7 @@ export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicySchema>;
 
 // Feature 003 contract Δ6: these policies take the network limits, and each process counts its own diagnostic bytes.
 // Feature 027 contract Δ5: `background` is a `remote` policy.
-const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate", "background"]);
+const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate", "background", "rebase"]);
 
 // Contract §6 "Byte caps": only a `run` with one of these policies gets `stop` at a full stdout collector. A run of another policy can still run hooks.
 export const stopsAtBound = (policy: EnvironmentPolicy): boolean => policy === "probe" || policy === "read" || policy === "search";
@@ -142,11 +144,10 @@ export interface GitCall {
   environmentPolicy: EnvironmentPolicy;
   // Contract §6: only the `mutation` policy. `indexFile` is a candidate index in the registered Git directory.
   transaction?: { transactionId: string; indexFile: string };
-  // Feature 023 plan.md D13: the plan ID of a `rebase` policy run. The call names `integrate`, and the plan ID selects `rebase`.
-  // The channel has no `rebase` policy yet, so the native runner refuses this field (open integration task).
-  rebasePlan?: string;
+  // Feature 023 plan.md D13: the plan ID of a `rebase` policy run. No other policy takes it.
+  planId?: string;
   // Feature 002 contract Δ6, feature 005 contract Δ6: the shell runs its fixed WSL script, and `arguments` are the script arguments.
-  script?: "matchingProbe" | "submoduleWork";
+  script?: "matchingProbe" | "submoduleWork" | "grepProbe";
   limits: ProcessLimits;
   stdout: Collector;
   stderr: Collector;
@@ -220,6 +221,11 @@ type ReplyOf<S extends z.ZodType> = DistributiveOmit<z.infer<S>, "type" | "callI
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type ShellOpenRequest = FrameOf<"shellOpen">;
 export type ShellOpenResult = ReplyOf<typeof ShellOpenReplySchema>;
+// Feature 018 contract Δ2.
+export type OpenTerminalRequest = FrameOf<"openTerminal">;
+export type OpenTerminalReply = ReplyOf<typeof OpenTerminalReplySchema>;
+export type OpenFolderRequest = FrameOf<"openFolder">;
+export type OpenFolderReply = ReplyOf<typeof OpenFolderReplySchema>;
 export type SaveOpenRequest = FrameOf<"saveOpen">;
 export type SaveOpenResult = ReplyOf<typeof SaveOpenReplySchema>;
 export type SaveWriteRequest = FrameOf<"saveWrite">;
@@ -323,6 +329,9 @@ export type TerminalReply = { result: "started" } | PuttyFailed;
 // T093: an abort of `signal` sends `cancel` for `saveOpen`, which stops the layout walk with no reply (contract §6 "Walks").
 export interface FileToolsRunner {
   shellOpen(request: ShellOpenRequest): Promise<ShellOpenResult>;
+  // Feature 018 contract Δ2: the shell starts the program or Explorer and replies at once. No operation ID and no cancel.
+  openTerminal(request: OpenTerminalRequest): Promise<OpenTerminalReply>;
+  openFolder(request: OpenFolderRequest): Promise<OpenFolderReply>;
   saveOpen(request: SaveOpenRequest, signal: AbortSignal): Promise<SaveOpenResult | WalkStop>;
   saveWrite(request: SaveWriteRequest): Promise<SaveWriteResult>;
   saveClose(request: SaveCloseRequest): Promise<SaveCloseResult>;
@@ -339,7 +348,7 @@ export interface SyncRunner {
 }
 
 export { REFUSED_CODES } from "../contracts/channel";
-export type RefusedCode = "INVALID_REQUEST" | "UNKNOWN_TARGET" | "GIT_CHANGED" | "PROCESS_OWNERSHIP_FAILED";
+export type RefusedCode = "INVALID_REQUEST" | "UNKNOWN_TARGET" | "GIT_CHANGED" | "REPOSITORY_UNAVAILABLE" | "PROCESS_OWNERSHIP_FAILED";
 
 export class RunnerRefusal extends Error {
   constructor(
@@ -417,19 +426,21 @@ export interface WslLaunch {
 
 // The shell keeps `<n>` as a `u32` (src-tauri/src/process_requests.rs `next_unit`), so this is its widest form.
 const WIDEST_UNIT = 4_294_967_295;
+// The widest identity that the shell binds: a 64-bit inode and a 64-bit file system ID (src-tauri/src/wsl.rs `bind`).
+const WIDEST_IDENTITY = `${"9".repeat(20)} ef53:${"f".repeat(16)}`;
 const WRAPPER = wslProcess.wrapper.join("\n");
 const WORK_SCRIPT = wslProcess.submoduleWork.join("\n");
 
 // The units of the `wsl.exe` command line that runs `program` through the wrapper (src-tauri/src/wsl.rs `wrapped`).
-function wrappedUnits(launch: WslLaunch, operationId: string, mode: string, index: string, program: string, args: readonly string[]): number {
-  const head = ["--distribution", launch.distro, "--cd", "/", "--exec", "/bin/sh", "-c", WRAPPER, "sh", wslUnitName(operationId, WIDEST_UNIT), mode, index];
+function wrappedUnits(launch: WslLaunch, operationId: string, mode: string, index: string, program: string, args: readonly string[], bind: readonly string[] = []): number {
+  const head = ["--distribution", launch.distro, "--cd", "/", "--exec", "/bin/sh", "-c", WRAPPER, "sh", ...bind, wslUnitName(operationId, WIDEST_UNIT), mode, index];
   return commandLineUnits(launch.wslExecutable, [...head, launch.systemdRun, launch.systemctl, launch.setsid, launch.noexpand ? "1" : "", program, ...args]);
 }
 
-// Contract §6 "Process fields": the units of the `wsl.exe` command line that the shell builds (src-tauri/src/wsl.rs `git_command` and `wrapped`).
+// Contract §6 "Process fields": the units of the `wsl.exe` command line that the shell builds (src-tauri/src/wsl.rs `git_command`, `wrapped`, and `bind`).
 // `args` start with `--no-lazy-fetch`. The shell puts `-C <directory>` right after it.
 export function wslCommandLineUnits(launch: WslLaunch, operationId: string, mode: string, index: string, directory: string, args: readonly string[]): number {
-  return wrappedUnits(launch, operationId, mode, index, launch.git, ["--no-lazy-fetch", "-C", directory, ...args.slice(1)]);
+  return wrappedUnits(launch, operationId, mode, index, launch.git, ["--no-lazy-fetch", "-C", directory, ...args.slice(1)], ["bind", "/usr/bin/stat", directory, WIDEST_IDENTITY]);
 }
 
 const launchOf = (w: NonNullable<Workspace["wsl"]>): WslLaunch => ({ wslExecutable: w.wslExecutable, distro: w.distro, git: w.path, systemdRun: w.systemdRun, systemctl: w.systemctl, setsid: w.setsid, noexpand: w.noexpand });
@@ -455,7 +466,7 @@ export function workScriptUnits(ctx: { operationId: string; workspace: Pick<Work
 const CONTEXT_POLICIES: Record<ProcessContext["contextKind"], readonly EnvironmentPolicy[]> = {
   gitProbe: ["probe"],
   repositoryDiscovery: ["probe"],
-  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"],
+  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background", "rebase"],
   clone: ["remote"],
   globalConfig: ["read", "integrate"],
   worktreeAdd: ["integrate"],
@@ -526,6 +537,8 @@ export function checkCall(call: GitCall): void {
   if (clone && (policy !== "remote" || args.length !== 7 || !CLONE_PREFIX.every((arg, i) => args[i] === arg))) refuse("clone");
   if (call.script === "submoduleWork") {
     checkWorkScript(call);
+  } else if (call.script === "grepProbe") {
+    checkGrepScript(call);
   } else if (call.script !== undefined) {
     checkProbeScript(call);
   } else if (context.contextKind === "gitProbe") {
@@ -546,7 +559,7 @@ export function checkCall(call: GitCall): void {
   const tool = policy === "mergetool" || policy === "difftool";
   if (tool && input !== undefined) refuse("input");
   if (transaction !== undefined && !(policy === "mutation" && fits(Transaction, transaction))) refuse("transaction");
-  if (call.rebasePlan !== undefined && !(policy === "integrate" && kind === "registeredOperation" && PLAN_ID.test(call.rebasePlan))) refuse("rebase plan");
+  if ((policy === "rebase") !== (call.planId !== undefined) || (call.planId !== undefined && !PLAN_ID.test(call.planId))) refuse("rebase plan");
   // Contract §6 "Channel frames" `limits`. The WSL distro start cap waits for §11.
   const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : tool ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
   if (!fits(limits, call.limits)) refuse("limits");
@@ -556,33 +569,39 @@ export function checkCall(call: GitCall): void {
 }
 
 // Feature 002 contract Δ6: the checks of src-tauri/src/wsl.rs `matching_probe_command` and the `run` route of the shell.
-// The script evaluates `$((2 * count))`, and a bash `/bin/sh` runs a command in an array subscript there, so the run length holds only digits.
+// The script evaluates `$(($# % count))`, and a bash `/bin/sh` runs a command in an array subscript there, so the run length holds only digits.
+const ownedProbeFolder = (folder: string) => folder.startsWith(MATCHING_PROBE_WSL_FOLDER) && isIdentifier(folder.slice(MATCHING_PROBE_WSL_FOLDER.length));
 function checkProbeScript(call: GitCall): void {
   const [folder = "", tip = "", length = "", ...runs] = call.arguments;
   const count = /^[1-9][0-9]*$/.test(length) ? Number(length) : 0;
-  const owned = folder.startsWith(MATCHING_PROBE_WSL_FOLDER) && isIdentifier(folder.slice(MATCHING_PROBE_WSL_FOLDER.length));
   const valid =
     call.script === "matchingProbe" &&
     call.context.contextKind === "registeredOperation" &&
     call.environmentPolicy === "search" &&
-    owned &&
+    ownedProbeFolder(folder) &&
     /^[0-9a-f]{40}$/.test(tip) &&
     count >= 1 &&
-    runs.length === 2 * count &&
-    runs[0] === "--no-lazy-fetch" &&
-    runs[count] === "--no-lazy-fetch";
+    runs.length >= count &&
+    runs.length % count === 0 &&
+    runs.every((item, i) => i % count !== 0 || item === "--no-lazy-fetch");
   if (!valid) refuse("matchingProbe");
+}
+
+// Feature 026 contract Δ3: the checks of src-tauri/src/wsl.rs `grep_probe_command` and the `run` route of the shell.
+function checkGrepScript(call: GitCall): void {
+  const [folder = "", first, gitDir] = call.arguments;
+  const valid = call.context.contextKind === "registeredOperation" && call.environmentPolicy === "search" && ownedProbeFolder(folder) && first === "--no-lazy-fetch" && gitDir === `--git-dir=${folder}`;
+  if (!valid) refuse("grepProbe");
 }
 
 // Feature 005 contract Δ6 (T115): the checks of src-tauri/src/wsl.rs `submodule_work_command` and the `run` route of the shell.
 // The script evaluates `$((bound + 1))`, so the bound holds only digits, as the probe run length does.
 function checkWorkScript(call: GitCall): void {
   const [folder = "", phase = "", bound = "", ...targets] = call.arguments;
-  const owned = folder.startsWith(MATCHING_PROBE_WSL_FOLDER) && isIdentifier(folder.slice(MATCHING_PROBE_WSL_FOLDER.length));
   const valid =
     call.context.contextKind === "registeredOperation" &&
     call.environmentPolicy === "read" &&
-    owned &&
+    ownedProbeFolder(folder) &&
     (phase === "a" || phase === "b") &&
     /^[1-9][0-9]*$/.test(bound) &&
     Number(bound) <= STATUS_LISTING_BYTES &&
@@ -619,11 +638,14 @@ const MODE_KINDS: Record<WslFilesCall["mode"], readonly string[]> = {
   publish: ["published", "mismatch", "notOwned", "error"],
   remove: ["removed", "notOwned", "error"],
   tool: ["toolFile", "error"],
+  template: ["template", "absent", "error"],
+  rebasePlan: ["written", "error"],
+  rebasePlanRemove: ["removed", "absent", "error"],
 };
 
 // The rules between a request and its results that the reply schema cannot state.
 export function wslResultsFit(request: WslFilesCall, results: readonly WslFileResult[]): boolean {
-  const entries = "files" in request ? request.files : [];
+  const entries = "files" in request && request.mode !== "rebasePlan" ? request.files : [];
   if (results.length !== (request.mode === "digest" ? entries.length : 1)) return false;
   return results.every((result, i) => {
     if (!MODE_KINDS[request.mode].includes(result.kind)) return false;
@@ -678,7 +700,7 @@ export function checkTrust(request: TrustRequest): void {
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
 export function checkSyncRequest(
-  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles" | "networkFacts",
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles" | "networkFacts" | "openTerminal" | "openFolder",
   request: object,
 ): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);

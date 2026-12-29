@@ -69,9 +69,9 @@ export const WORKING_FILE_ID_TEXT = "This volume gives this file no unique file 
 // Contract §9: the remedy of a failed file step.
 export const STEP_FAILED_TEXT = "Arbareto could not finish this staging step. Nothing was staged. Use Refresh, then try again or stage in a terminal.";
 // Contract §9 "Lingering count".
-export const REVOKE_TEXT = "Revoke trust also ends them.";
+export const REVOKE_TEXT = "Stop trusting this repository also ends them.";
 export const lingeringSentence = (count: number) => `Arbareto still runs ${count === 1 ? "1 process" : `${count} processes`} from earlier operations in this repository. Closing Arbareto ends them.`;
-// Contract §9 "Lingering count": the sentences need a nonzero count, and "Revoke trust also ends them." needs a current trust ID. The text starts with a space.
+// Contract §9 "Lingering count": the sentences need a nonzero count, and "Stop trusting this repository also ends them." needs a current trust ID. The text starts with a space.
 export const lingeringText = (count: number | null, trustId: boolean) => (count !== null && count > 0 ? ` ${lingeringSentence(count)}${trustId ? ` ${REVOKE_TEXT}` : ""}` : "");
 
 // The in-process checkpoint observer: after the research R3 step 5 revalidation, after the step 11 recheck, and after the step 13 publication. Production passes none.
@@ -195,6 +195,8 @@ export interface ObserveContext {
   signal: AbortSignal;
   workspace: Workspace;
   installation: ReadInstallation;
+  // The merges of the review that gave no tree (`writtenTree` in sync-review.ts).
+  noTree?: Set<string>;
 }
 
 // The context of a publication. Its runner also sends the `wslFiles` walks of a WSL repository.

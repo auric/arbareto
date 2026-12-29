@@ -7,12 +7,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { act, type ReactNode } from "react";
 import { ReadWorkingFileResult, SearchFilesResult } from "../../src/contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../../src/frontend/bridge";
+import { findInFilesTarget } from "../../src/frontend/keyboard/shortcuts";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout, TARGET } from "./history-fake";
 import { latinKeyCode } from "./key-codes";
 import { hoverTooltip } from "./sync-fake";
+import { expectTextRows, rowsOf } from "./text-heights";
 
 printOrigin("../../src/frontend/history/SearchView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/file-search.ts", import.meta.dir);
@@ -228,6 +230,15 @@ describe("026 search view: run, Cancel, and results (plan.md D8 states 2, 3, 5)"
     expect(m.d.searches()).toHaveLength(0);
   });
 
+  test("Escape during a composition cancels no running search", async () => {
+    const m = await mount();
+    await run(m);
+    await key(m.field, "Escape", { isComposing: true });
+    await settle();
+    expect(m.d.canceled).toEqual([]);
+    expect(status(m.host)).toBe("Searching…");
+  });
+
   test("Escape outside the text field and Back return to History", async () => {
     const m = await mount();
     await key(button(m.host, "Match case"), "Escape");
@@ -243,6 +254,12 @@ describe("026 search view: run, Cancel, and results (plan.md D8 states 2, 3, 5)"
     const rows = [...m.host.querySelectorAll('[role="tree"][aria-label="Search results"] [role="treeitem"]')];
     expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual(["src/auth/login.ts (2)", "18:17 export function login(user) {", "120:10   return login(retryUser);", "docs/guide: login.md (1)", "3:8 - Call login( once."]);
     expect(rows.map((r) => r.getAttribute("aria-level"))).toEqual(["1", "2", "2", "1", "2"]);
+  });
+
+  test("018 FR-017: the rows follow the font and the text size", async () => {
+    const m = await mount();
+    await done(m, succeeded(result(COMMIT, THREE)));
+    await expectTextRows(20, 5, () => rowsOf(m.host.querySelector('[role="tree"][aria-label="Search results"]')!, '[role="treeitem"]'));
   });
 
   test("the singular form at 1, and the working tree in sentences", async () => {
@@ -341,6 +358,24 @@ describe("026 search view: refusals and unavailable states (plan.md D8 state 6)"
     expect(d.searches()[0]!.payload).toMatchObject({ mode: "fixed" });
   });
 
+  // Control: map `unknown` to `fail` in `probe()`, and this case turns red.
+  test("a regex probe run that did not complete keeps the regex toggle available, and the next open probes again", async () => {
+    const m = await mount(COMMIT, COMMIT, succeeded({ ...PROBE_PASS, regex: "unknown" }));
+    const probes = () => m.d.calls.filter((c) => "probeOnly" in c.payload);
+    const regex = button(m.host, "Regular expression");
+    expect(regex.getAttribute("aria-disabled") === "true" || regex.hasAttribute("disabled")).toBe(false);
+    expect(text(m.host)).not.toContain("This Git cannot search with regular expressions.");
+    await click(regex);
+    const call = await done(m, failed("GIT_FAILED"));
+    expect(call.payload).toMatchObject({ mode: "regex" });
+    expect(status(m.host)).toBe("Git cannot run this search. (GIT_FAILED)");
+    await act(async () => m.search.open(COMMIT));
+    expect(probes()).toHaveLength(2);
+    await act(async () => probes()[1]!.resolve(succeeded(PROBE_PASS)));
+    await act(async () => m.search.open(COMMIT));
+    expect(probes()).toHaveLength(2);
+  });
+
   test("a matching refusal of the probe shows Matching unavailable and blocks the search", async () => {
     const m = await mount(COMMIT, COMMIT, failed("SEARCH_UNSUPPORTED", { reason: "matching" }));
     expect(status(m.host)).toBe("This Git cannot search text with the required case rules. Search is not available.");
@@ -363,20 +398,6 @@ describe("026 search view: refusals and unavailable states (plan.md D8 state 6)"
     await click(button(m.host, "Regular expression"));
     await done(m, failed("SEARCH_UNSUPPORTED", { reason: "regex" }));
     expect(status(m.host)).toBe("This Git cannot search with regular expressions.");
-  });
-
-  test("a WSL_UNSUPPORTED probe shows the WSL text and blocks the search", async () => {
-    const m = await mount(COMMIT, COMMIT, failed("WSL_UNSUPPORTED"));
-    expect(status(m.host)).toBe("Find in files is not available for WSL repositories yet.");
-    expect(m.field.getAttribute("aria-disabled")).toBe("true");
-    await key(m.field, "Enter");
-    expect(m.d.searches()).toHaveLength(0);
-  });
-
-  test("a WSL_UNSUPPORTED search shows the WSL text", async () => {
-    const m = await mount();
-    await done(m, failed("WSL_UNSUPPORTED"));
-    expect(status(m.host)).toBe("Find in files is not available for WSL repositories yet.");
   });
 });
 
@@ -464,6 +485,128 @@ describe("026 search view: the working-file read (plan.md D5, contract Δ2)", ()
     await act(async () => call.resolve(succeeded(working("changed"), ReadWorkingFileResult)));
     await settle();
     expect(text(pane.querySelector('[role="status"]')!)).toBe("This line changed after the search. Search again.");
+  });
+
+  test("the pane shows the lines with the File tree content renderer (T033)", async () => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    const lines = Array.from({ length: 130 }, (_, i) => (i === 119 ? "<b>https://example.invalid</b>" : `line ${i + 1}`));
+    await act(async () => call.resolve(succeeded({ ...working("same"), content: b64(`${lines.join("\r\n")}\r\n`), lines: 130 }, ReadWorkingFileResult)));
+    await settle();
+    const region = pane.querySelector<HTMLElement>('[role="region"]')!;
+    expect(region.getAttribute("aria-label")).toBe("File content");
+    expect(region.tabIndex).toBe(0);
+    // Plan.md D7a does not list this pane as a Ctrl+Shift+F scope.
+    expect(findInFilesTarget(region)).toBeNull();
+    const rows = [...region.querySelectorAll<HTMLElement>("[data-line]")];
+    expect(rows).toHaveLength(130);
+    expect(rows.filter((r) => r.hasAttribute("data-marked")).map((r) => r.dataset.line)).toEqual(["120"]);
+    expect(rows[119]!.lastElementChild!.textContent).toContain("<b>https://example.invalid</b>");
+    expect(region.querySelector("a, b")).toBeNull();
+  });
+
+  test.each([
+    ["tooLarge", "This file is larger than 4 MiB. Arbareto shows no content."],
+    ["tooManyLines", "This file has more than 100,000 lines. Arbareto shows no content."],
+    ["missing", "Working file did not load: missing"],
+    ["link", "Working file did not load: link"],
+  ])("a working file in the state %s shows its reason and no content", async (state, shown) => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    await act(async () => call.resolve(succeeded({ pathBytes: b64("src/auth/login.ts"), state }, ReadWorkingFileResult)));
+    await settle();
+    expect(text(pane)).toContain(shown);
+    expect(pane.querySelector("[data-line]")).toBeNull();
+  });
+
+  test("a file with fewer lines than the match line shows the notice and marks no line", async () => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    await act(async () => call.resolve(succeeded({ ...working("changed"), lineState: "beyond" }, ReadWorkingFileResult)));
+    await settle();
+    expect(text(pane.querySelector('[role="status"]')!)).toBe("This line changed after the search. Search again.");
+    expect(pane.querySelectorAll("[data-line]")).toHaveLength(3);
+    expect(pane.querySelector("[data-marked]")).toBeNull();
+  });
+
+  /** The pane with the loaded match 1:0, which is the last row. */
+  async function openLast() {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    await act(async () => call.resolve(succeeded(working("same"), ReadWorkingFileResult)));
+    const last = () => [...m.host.querySelectorAll<HTMLElement>('[role="treeitem"]')].at(-1)!;
+    await click(last());
+    const reads = () => m.d.calls.filter((c) => c.operation === "readWorkingFile");
+    const answer = async (at: number, result: object) => {
+      await act(async () => reads()[at]!.resolve(succeeded({ ...working("same"), ...result }, ReadWorkingFileResult)));
+      await settle();
+    };
+    await answer(1, { content: b64("old\n"), lines: 1, lineState: "beyond" });
+    return { m, pane, reads, answer, last };
+  }
+
+  // Control mutation: `openMenu` or `move` selects an open match again.
+  test("a right-click on the open match and the end keys on the last match read nothing", async () => {
+    const { pane, reads, last } = await openLast();
+    const line = pane.querySelector("[data-line]");
+    last().focus();
+    for (const k of ["ArrowDown", "End", "PageDown"]) await key(last(), k);
+    await act(async () => void last().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    await settle();
+    expect(reads()).toHaveLength(2);
+    expect(line).not.toBeNull();
+    expect(pane.querySelector("[data-line]")).toBe(line);
+  });
+
+  test("a click and Enter on the open match read the file again and keep the content until the read ends", async () => {
+    const { pane, reads, answer, last } = await openLast();
+    await click(last());
+    expect(reads()).toHaveLength(3);
+    expect(text(pane)).toContain("old");
+    await answer(2, { content: b64("new\n"), lines: 1, lineState: "beyond" });
+    expect(text(pane)).toContain("new");
+    expect(text(pane)).not.toContain("old");
+    last().focus();
+    await key(last(), "Enter");
+    expect(reads()).toHaveLength(4);
+    await act(async () => reads()[3]!.resolve(succeeded({ pathBytes: b64("src/auth/login.ts"), state: "missing" }, ReadWorkingFileResult)));
+    await settle();
+    expect(text(pane)).toContain("Working file did not load: missing");
+    expect(pane.querySelector("[data-line]")).toBeNull();
+  });
+
+  // Control mutation: drop the `event.repeat` check.
+  test("a held Enter on the open match starts one read", async () => {
+    const { reads, last } = await openLast();
+    last().focus();
+    await key(last(), "Enter");
+    for (let i = 0; i < 3; i++) await key(last(), "Enter", { repeat: true });
+    expect(reads()).toHaveLength(3);
+  });
+
+  test("a late answer of an older read changes nothing", async () => {
+    const { pane, reads, answer, last } = await openLast();
+    await click(last());
+    await click(last());
+    expect(reads()).toHaveLength(4);
+    await answer(2, { content: b64("late\n"), lines: 1, lineState: "beyond" });
+    expect(text(pane)).not.toContain("late");
+    await answer(3, { content: b64("newest\n"), lines: 1, lineState: "beyond" });
+    expect(text(pane)).toContain("newest");
+  });
+
+  // Control mutation: drop the `scrollToIndex` call of `Lines`.
+  test("above 200 lines, the pane renders the marked line and scrolls it into view", async () => {
+    const m = await mount(WORKING);
+    const { pane, call } = await selectWorking(m);
+    await act(async () => call.resolve(succeeded({ ...working("same"), content: b64("x\n".repeat(1000)), lines: 1000 }, ReadWorkingFileResult)));
+    await settle();
+    expect([...pane.querySelectorAll<HTMLElement>("[data-marked]")].map((e) => e.dataset.line)).toEqual(["120"]);
+    expect(pane.querySelectorAll("[data-line]").length).toBeLessThan(200);
+    const region = pane.querySelector<HTMLElement>('[role="region"]')!;
+    // Lines of 18 px in a region of 800 px: line 120 is at 2,142 px.
+    expect(region.scrollTop).toBeGreaterThan(2142 + 18 - 800);
+    expect(region.scrollTop).toBeLessThan(2142);
   });
 
   test("a commit match sends no working-file read", async () => {

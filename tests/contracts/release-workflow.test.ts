@@ -284,6 +284,8 @@ describe("release workflow", () => {
 // The publish script runs in pwsh with stub `gh` and `bun` functions. A runner without pwsh skips these cases.
 const PWSH = Bun.which("pwsh");
 describe.skipIf(PWSH === null)("publish script with a reused draft", () => {
+  // Each case starts one PowerShell process, which takes up to 4.5 s on a busy computer. The case limit is above the 60 s limit of `publish`.
+  const PROCESS_LIMIT = 65_000;
   const scratch = mkdtempSync(join(tmpdir(), "arbareto-release-workflow-"));
   afterAll(() => rmSync(scratch, { recursive: true, force: true }));
   const PLANNED = ["SHA256SUMS.txt", "arbareto-0.1.0-hunspell-source.tar.gz", "arbareto-0.1.0-third-party-notices.txt", "arbareto_0.1.0_x64-setup.exe"];
@@ -317,7 +319,7 @@ describe.skipIf(PWSH === null)("publish script with a reused draft", () => {
     const result = publish("stale", [...PLANNED, "arbareto_0.0.9_x64-setup.exe"]);
     expect([result.code, result.stderr.trim()]).toEqual([1, "RELEASE_CHECK exists v0.1.0"]);
     expect(result.gh).not.toContain("release upload");
-  });
+  }, PROCESS_LIMIT);
 
   test("a tag on another commit than GITHUB_SHA after the upload gives RELEASE_CHECK not-tag-commit and no publish", () => {
     const moved = "2222222222222222222222222222222222222222";
@@ -329,12 +331,12 @@ describe.skipIf(PWSH === null)("publish script with a reused draft", () => {
     expect(upload).toBeGreaterThanOrEqual(0);
     expect(check).toBeGreaterThan(upload);
     expect(result.gh).not.toContain("--draft=false");
-  });
+  }, PROCESS_LIMIT);
 
   test("a draft with only planned assets gets the upload and the publish", () => {
     const result = publish("planned", PLANNED.slice(1));
     expect(result.code).toBe(0);
     expect(result.gh).toContain("release upload v0.1.0");
     expect(result.gh).toContain("release edit v0.1.0 --draft=false");
-  });
+  }, PROCESS_LIMIT);
 });

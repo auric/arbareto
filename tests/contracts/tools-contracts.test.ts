@@ -16,7 +16,7 @@ import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
 import { createCommandLog, type CommandLog } from "../../src/git-service/command-log";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 import { encodeFrame, type Frame } from "../../src/git-service/transport";
-import { PIPE_FRAME_BYTES } from "../../src/contracts/limits";
+import { PIPE_FRAME_BYTES, READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { UpdateFetch } from "../../src/git-service/update-check";
 import { WORKBENCH_UNAVAILABLE_REASONS } from "../../src/contracts/errors";
 import * as update from "../../src/contracts/update-check";
@@ -51,6 +51,8 @@ describe("Δ4 checkUpdate result", () => {
     [{ result: "upToDate" }, true],
     [{ result: "available", version: "0.2.0" }, true],
     [{ result: "available", version: "0.02.0" }, false],
+    [{ result: "available", version: `0.0.${"1".repeat(28)}` }, true],
+    [{ result: "available", version: `0.0.${"1".repeat(29)}` }, false],
     [{ result: "failed", code: "TIMEOUT" }, true],
     [{ result: "failed", code: "HTTP_STATUS", status: 403 }, true],
     [{ result: "failed", code: "HTTP_STATUS" }, false],
@@ -59,8 +61,8 @@ describe("Δ4 checkUpdate result", () => {
     [{ result: "notChecked" }, false],
     [{ result: "skipped", reason: "off" }, false],
   ])("%j gives %p", (value, expected) => expect(ok(update.UpdateCheckResult, value)).toBe(expected));
-  test("the bounds are 1 MiB and 10 s", () => {
-    expect(update.RELEASE_LIST_BYTES).toBe(1_048_576);
+  test("the bounds are 4 MiB and 10 s", () => {
+    expect(update.RELEASE_LIST_BYTES).toBe(4_194_304);
     expect(update.UPDATE_CHECK_DEADLINE_MS).toBe(10_000);
   });
 });
@@ -156,7 +158,7 @@ describe("Δ3 and Δ4 update operations", () => {
   });
 
   test("data-model §4 status values", () => {
-    for (const value of [{ result: "notChecked" }, { result: "skipped", reason: "off" }, { result: "skipped", reason: "local" }, { result: "upToDate" }, { result: "available", version: "0.1.8" }, { result: "failed", code: "TIMEOUT" }]) {
+    for (const value of [{ result: "notChecked" }, { result: "failed", code: "NO_RESULT" }, { result: "skipped", reason: "off" }, { result: "skipped", reason: "local" }, { result: "upToDate" }, { result: "available", version: "0.1.8" }, { result: "failed", code: "TIMEOUT" }]) {
       expect(ok(update.UpdateStatus, value)).toBe(true);
     }
     for (const value of [{ result: "skipped" }, { result: "skipped", reason: "other" }, { result: "notChecked", reason: "off" }]) expect(ok(update.UpdateStatus, value)).toBe(false);
@@ -184,7 +186,7 @@ describe("Δ3 and Δ4 update operations", () => {
     const ask = async (payload: unknown) => {
       const requestId = crypto.randomUUID();
       send({ kind: "public", request: { version: 1, sessionId, requestId, operation: "checkForUpdate", payload } });
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + READ_DEADLINE_MS;
       for (;;) {
         const found = responses.find((r) => r.requestId === requestId && r.state !== "running");
         if (found !== undefined) return found;
@@ -195,7 +197,7 @@ describe("Δ3 and Δ4 update operations", () => {
     expect(await ask({})).toMatchObject({ state: "rejected", code: "INVALID_REQUEST" });
     expect(urls).toEqual([]);
     expect(await ask(FACTS)).toMatchObject({ state: "succeeded", result: { result: "available", version: "0.1.8" } });
-    expect(urls).toEqual(["https://api.github.com/repos/auric/arbareto/releases"]);
+    expect(urls).toEqual(["https://api.github.com/repos/auric/arbareto/releases?per_page=100"]);
   });
 });
 
@@ -256,7 +258,7 @@ describe("Δ1 and Δ3 command log operations", () => {
     return async (operation: string, payload: unknown): Promise<Answer> => {
       const requestId = crypto.randomUUID();
       send({ kind: "public", request: { version: 1, sessionId, requestId, operation, payload } });
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + READ_DEADLINE_MS;
       for (;;) {
         const found = responses.find((r) => r.requestId === requestId && r.state !== "running" && r.state !== "accepted");
         if (found !== undefined) return found;

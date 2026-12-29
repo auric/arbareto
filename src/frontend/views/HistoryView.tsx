@@ -14,7 +14,7 @@ import type { Inspection } from "../state/history-view";
 function navScope(target: Element): KeyScope | null {
   if (target.closest('[data-slot="blame-view"]') !== null) return null;
   if (target.closest('[data-slot="changed-files"]') !== null) return "commitFileList";
-  if (target.closest("[data-history-list]") !== null) return "historyRow";
+  if (target.closest("[data-history-list], [data-history-nav]") !== null) return "historyRow";
   return target.closest('[data-section="commitDetails"]') !== null ? "commitDetails" : null;
 }
 
@@ -24,8 +24,9 @@ const noStore = () => () => {};
 export function HistoryView({ active, onNavigate, children }: { active: boolean; onNavigate?: (direction: "back" | "forward") => void; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented) return;
     const target = event.target as HTMLElement;
+    // Base UI cancels each key except Tab on an unavailable button that keeps focus. That button handles no key itself.
+    if (event.defaultPrevented && target.closest('button[aria-disabled="true"]') === null) return;
     if (scopedAction(event.nativeEvent, "historyView") === "goToCommit") {
       if (isEditable(target)) return;
       // The heading button opens the Go to popover. A hidden list (the blame view) has no Go to.
@@ -41,14 +42,22 @@ export function HistoryView({ active, onNavigate, children }: { active: boolean;
     event.preventDefault();
     onNavigate?.(action);
   }
+  // React runs this handler twice for one event inside a Base UI portal, because the portal has two containers.
+  const handled = useRef<Event | null>(null);
   function onMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
     // UI Events `button`: 3 is the back button, 4 is the forward button.
     if (event.button !== 3 && event.button !== 4) return;
     event.preventDefault();
+    if (handled.current === event.nativeEvent) return;
+    handled.current = event.nativeEvent;
     onNavigate?.(event.button === 3 ? "back" : "forward");
   }
+  function onMouseUp(event: ReactMouseEvent<HTMLDivElement>) {
+    // Chromium starts the page navigation of buttons 3 and 4 on mouseup, also after a canceled mousedown.
+    if (event.button === 3 || event.button === 4) event.preventDefault();
+  }
   return (
-    <div ref={frame} data-view="history" hidden={!active} className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown} onMouseDown={onMouseDown}>
+    <div ref={frame} data-view="history" hidden={!active} className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown} onMouseDown={onMouseDown} onMouseUp={onMouseUp}>
       {children}
     </div>
   );
@@ -112,6 +121,7 @@ export function HistoryListSlot({ inspection, onSelectCommit, onBack, now, fileS
         <BlameView
           inspection={inspection}
           now={now}
+          history={targets?.history}
           onSelectCommit={(oid) => void onSelectCommit(oid)}
           onBack={() => {
             inspection.closeBlame();

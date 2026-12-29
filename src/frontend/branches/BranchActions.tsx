@@ -1,30 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Alert02Icon, CloudIcon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitCompareIcon, GitMergeIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, CloudIcon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitCompareIcon, GitMergeIcon, GitPullRequestIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
 import { unknownReadText, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
-import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { ActionMenu, backTo, focusOf, type ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { branchName } from "../history/HistoryView";
 import { KEYS, type ScopedAction } from "../keyboard/shortcuts";
 import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
+import { TEXTS as INTEGRATE } from "../integrate/texts";
+import { useOneStep, useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
+import { CREATE_PULL_REQUEST, type PullRequests } from "../tools/pull-request";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { AddSelection } from "../worktrees/AddWorktreePanel";
 import { CHECKOUT_BUTTON, CHECKOUT_DISCARD_BUTTON, CHECKOUT_TITLE, CMP } from "../history/commit-texts";
 import type { CompareRequest } from "../state/history-view";
+import { UNCHECKED } from "../sync/conflict-texts";
 import type { useSync } from "../sync/useSync";
 import { LeaseCommits } from "../sync/ForcePushConfirm";
 import { MergedBranchesPanel } from "./MergedBranchesPanel";
 import { RemoteDeleteConfirm, type RemoteDeletePlan } from "./RemoteDeleteConfirm";
+import { asks, ReplaceConfirm, type Replaces } from "./ReplaceConfirm";
 import { MERGED, OUTCOME, RD, refusalText, remoteRefusalText, STASH, T, UPSTREAM } from "./texts";
 import { UpstreamPanel } from "./UpstreamPanel";
 
@@ -35,7 +40,9 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 type Choice = "keep" | "stash" | "discard";
 type SwitchTarget = { ref: string } | { track: { ref: string; name: string } } | { detach: string };
 /** Data-model §3: the plan fields that the confirmation reads. */
-type SwitchPlan = { trackedChanges: number; unreachable: string | null; choice: Choice };
+type SwitchPlan = { trackedChanges: number; trackedDigest: string; unreachable: string | null; choice: Choice } & Replaces;
+/** Spec FR-009 and FR-011: the plan holds nothing that the user must confirm. */
+const runsAtOnce = (plan: SwitchPlan) => plan.trackedChanges === 0 && plan.unreachable === null && !asks(plan);
 /** Data-model §4. */
 type DeletePlan = { oid: string; onlyHere: number; reflogKeeps: boolean };
 /** Feature 011 data-model §3: the plan of a combined delete has `local`. */
@@ -50,6 +57,8 @@ type Overlay =
   | { kind: "switch"; anchor: Element | null; display: string; target: SwitchTarget; heldBy: string | null; preset: Choice | null; choice: Choice; plan: SwitchPlan | null; token: string | null; error: string | null; commit?: true }
   | { kind: "remote"; anchor: Element | null; entry: BranchEntry; mode: "track" | "detach"; name: string; error: string | null; existing?: string }
   | { kind: "create"; anchor: Element | null; start: string; name: string; switchTo: boolean; error: string | null; commit?: true }
+  // Spec FR-015: the reviewed branch that waits for the question about ignored files.
+  | { kind: "replace"; anchor: Element | null; start: string; name: string; plan: Replaces; token: string; commit?: true }
   | { kind: "rename"; anchor: Element | null; entry: BranchEntry; name: string; error: string | null }
   | { kind: "delete"; entry: BranchEntry; plan: DeletePlan | null; token: string | null; error: string | null; remote: RemotePart | null }
   | { kind: "remote-delete"; entry: BranchEntry; plan: SyncDeletePlan; token: string };
@@ -92,6 +101,8 @@ export type BranchActionsOptions = {
   onPanel?(): void;
   /** Feature 016 spec FR-031: the comparison of HEAD and the branch. Without it, the menu has no compare item. */
   onCompare?(request: CompareRequest): void;
+  /** Feature 018 plan.md D6: Create pull request of a local branch. Without it, the menu has no such item. */
+  pullRequests?: PullRequests;
 };
 
 const isRefused = (response: BridgeResponse) => response.state !== "succeeded";
@@ -112,16 +123,24 @@ const RUN_TEXTS: Record<string, [string, string, string]> = {
 
 /** The branch actions of the toolbar list, the references sidebar, and the history labels. It returns the actions and their overlays. */
 export function useBranchActions(options: BranchActionsOptions) {
-  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, shownHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel, onCompare } = options;
+  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, shownHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel, onCompare, pullRequests } = options;
   const snapshot = () => workbench.getState().branches;
   const branches = useSyncExternalStore(workbench.subscribe, snapshot, snapshot);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
-  const [menu, setMenu] = useState<{ ref: string; entry: BranchEntry; anchor: Element; byKey: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ ref: string; entry: BranchEntry; anchor: Element; back: ReturnType<typeof backTo>; byKey: boolean } | null>(null);
   // Feature 017 plan.md D5 and D6: the docked Upstream or Merged branches panel. `opened` remounts the panel, so each open starts cleared.
   const [panel, setPanel] = useState<{ kind: "upstream" | "merged"; entry: BranchEntry; opener: Element | null; opened: number } | null>(null);
-  const busy = useRef(false);
+  const shownForm = useShownForm(overlay);
+  // The anchor is the same from the open to the close. A reload can remove a label before the close, so the element comes from the open.
+  const anchor = overlay !== null && "anchor" in overlay ? overlay.anchor : null;
+  const back = useMemo(() => backTo(anchor), [anchor]);
+  const { once, hold, reviewed: waited } = useOneStep((waits) => onNotice(waits ? INTEGRATE.pending : null));
+  /** The form `o` is open and has no edit. */
+  const isShown = (o: Overlay) => () => shownForm.current === o;
   // The newest check-box review. An older answer changes nothing.
   const remoteReview = useRef(0);
+  // The newest review of a switch step. An older answer changes nothing.
+  const switchReview = useRef(0);
   const field = useRef<HTMLInputElement>(null);
   // True when the selected menu item opens a panel or a popover that takes the focus. The menu then returns no focus to its row.
   const handoff = useRef(false);
@@ -133,8 +152,9 @@ export function useBranchActions(options: BranchActionsOptions) {
   }, [workbench, repositoryId, refsDigest]);
   const openMenu = (entry: BranchEntry, anchor: Element, byKey = false) => {
     handoff.current = false;
-    setMenu({ ref: entry.ref, entry, anchor, byKey });
+    setMenu({ ref: entry.ref, entry, anchor, back: backTo(anchor), byKey });
     workbench.readBranches();
+    if (entry.kind === "local" && !entry.invalidUtf8) pullRequests?.check(entry.name);
   };
   const [shownFor, setShownFor] = useState(repositoryId);
   if (shownFor !== repositoryId) {
@@ -157,15 +177,22 @@ export function useBranchActions(options: BranchActionsOptions) {
     return { choice: response.result.switchChoice === "stash" ? "stash" : "keep", known: true };
   }
 
-  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]): Promise<BridgeResponse | null> {
-    const t = target();
-    // The second review takes the generation of the full read after the approval.
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1], open?: () => boolean): Promise<BridgeResponse | null> {
+    return waited(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, open));
+  }
+
+  /** Only Stash and reapply gives `index-flag`. The confirmation then shows its text, and the plan of Keep changes offers the other choices. */
+  async function reviewChoice(switchTarget: SwitchTarget, choice: Choice, display: string, open?: () => boolean): Promise<{ response: BridgeResponse; error: string | null } | null> {
+    const response = await review({ action: "switch", target: switchTarget, choice }, open);
+    if (response === null || choice !== "stash" || !isObject(response.result) || response.result.reason !== "index-flag") return response && { response, error: null };
+    const keep = await review({ action: "switch", target: switchTarget, choice: "keep" }, open);
+    return keep && { response: keep, error: refusalText(response, display) };
   }
 
   async function run(token: string, action: string, display: string, detached = false) {
     const t = target();
     if (t === null) return;
+    hold();
     onNotice(null);
     onRefusal(null);
     const texts = RUN_TEXTS[action]!;
@@ -178,21 +205,11 @@ export function useBranchActions(options: BranchActionsOptions) {
   function startCheckout(oid: string, anchor: Element | null) {
     if (blockedReason !== null) return onNotice(blockedReason);
     const display = shortId(oid);
+    const form: Overlay = { kind: "switch", anchor, display, target: { detach: oid }, heldBy: null, preset: null, choice: "keep", plan: null, token: null, error: null, commit: true };
     void once(async () => {
-      setOverlay({ kind: "switch", anchor, display, target: { detach: oid }, heldBy: null, preset: null, choice: "keep", plan: null, token: null, error: null, commit: true });
-      await reviewSwitch({ detach: oid }, display, anchor, true, await preset());
-    });
-  }
-
-  /** Runs `step` once at a time. A second request while one runs does nothing. */
-  async function once(step: () => Promise<void>) {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      await step();
-    } finally {
-      busy.current = false;
-    }
+      setOverlay(form);
+      await reviewSwitch({ detach: oid }, display, anchor, true);
+    }, isShown(form));
   }
 
   /** Spec FR-009: a pick switches at once on a clean tree. `confirm` (a double-click) always shows the confirmation. */
@@ -203,27 +220,35 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (entry.current) return confirm ? setOverlay({ ...base, error: T.sameBranch(entry.name) }) : onNotice(T.sameBranch(entry.name));
     // Spec FR-013: a branch that another worktree holds offers Open instead of a switch.
     if (entry.heldBy !== null) return confirm ? setOverlay({ ...base, heldBy: entry.heldBy, error: null }) : onOpenWorktree(entry.heldBy);
+    const form: Overlay = { ...base, error: null };
     void once(async () => {
-      if (confirm) setOverlay({ ...base, error: null });
-      await reviewSwitch(base.target, entry.name, anchor, confirm, await preset());
-    });
+      if (confirm) setOverlay(form);
+      await reviewSwitch(base.target, entry.name, anchor, confirm);
+    }, confirm ? isShown(form) : undefined);
   }
 
-  async function reviewSwitch(switchTarget: SwitchTarget, display: string, anchor: Element | null, confirm: boolean, { choice, known }: Preset) {
-    const response = await review({ action: "switch", target: switchTarget, choice });
-    if (response === null) return;
+  async function reviewSwitch(switchTarget: SwitchTarget, display: string, anchor: Element | null, confirm: boolean) {
+    const id = ++switchReview.current;
+    const { choice, known } = await preset();
+    const answer = await reviewChoice(switchTarget, choice, display, () => {
+      const o = shownForm.current;
+      return id === switchReview.current && (!confirm || (o?.kind === "switch" && o.display === display));
+    });
+    if (answer === null || id !== switchReview.current) return;
+    const { response, error } = answer;
     const reviewed = reviewedOf(response);
     if (isRefused(response) || reviewed === null) {
       const text = refusalText(response, display);
-      if (confirm) setOverlay((o) => (o?.kind === "switch" ? { ...o, error: text } : o));
+      if (confirm) setOverlay((o) => (o?.kind === "switch" && o.display === display ? { ...o, error: text } : o));
       else onNotice(text);
       return;
     }
     const plan = reviewed.plan as SwitchPlan;
-    if (!confirm && plan.trackedChanges === 0 && plan.unreachable === null) return run(reviewed.token, "switch", display);
-    const shown: Overlay = { kind: "switch", anchor, display, target: switchTarget, heldBy: null, preset: known ? choice : null, choice, plan, token: reviewed.token, error: null };
+    if (!confirm && error === null && runsAtOnce(plan)) return run(reviewed.token, "switch", display);
+    const shown: Overlay = { kind: "switch", anchor, display, target: switchTarget, heldBy: null, preset: known ? choice : null, choice, plan, token: reviewed.token, error };
     // A confirmation that the user closed during the review stays closed.
-    setOverlay((o) => (!confirm || (o?.kind === "switch" && o.display === display) ? { ...shown, ...(o?.kind === "switch" && o.commit ? { commit: true as const } : {}) } : o));
+    // A switch without a dialog never replaces the form that the user opened during the review.
+    setOverlay((o) => ((confirm ? o?.kind === "switch" && o.display === display : o === null) ? { ...shown, ...(o?.kind === "switch" && o.commit ? { commit: true as const } : {}) } : o));
   }
 
   function confirmSwitch(o: Extract<Overlay, { kind: "switch" }>) {
@@ -235,27 +260,36 @@ export function useBranchActions(options: BranchActionsOptions) {
       let token = o.token;
       // The review token binds the choice, so another choice needs a new review.
       if (o.choice !== o.plan?.choice || token === null) {
-        const response = await review({ action: "switch", target: o.target, choice: o.choice });
-        if (response === null) return;
+        const response = await review({ action: "switch", target: o.target, choice: o.choice }, isShown(o));
+        if (response === null || shownForm.current !== o) return;
         const reviewed = reviewedOf(response);
         if (isRefused(response) || reviewed === null) return setOverlay({ ...o, error: refusalText(response, o.display) });
         // The run needs the facts that the confirmation showed. Other facts show first, and the next confirm runs that plan.
         const plan = reviewed.plan as SwitchPlan;
-        if (o.plan === null || plan.trackedChanges !== o.plan.trackedChanges || plan.unreachable !== o.plan.unreachable) return setOverlay({ ...o, plan, token: reviewed.token, error: null });
+        if (o.plan === null || plan.trackedChanges !== o.plan.trackedChanges || plan.unreachable !== o.plan.unreachable || (plan.ignoredReplaced !== undefined && plan.ignoredReplaced !== o.plan.ignoredReplaced) || (plan.laterUnchecked && !o.plan.laterUnchecked)) return setOverlay({ ...o, plan, token: reviewed.token, error: null });
+        // The confirmation shows only the count, and other files can have the same count.
+        if (plan.trackedDigest !== o.plan.trackedDigest) return setOverlay({ ...o, plan, token: reviewed.token, error: INTEGRATE.staleFiles });
         token = reviewed.token;
       }
       setOverlay(null);
       await run(token, "switch", o.display, o.commit === true);
-    });
+    }, isShown(o));
   }
 
   function confirmRemote(o: Extract<Overlay, { kind: "remote" }>) {
-    const display = o.mode === "track" ? o.name : o.entry.name;
+    // The checkout names a commit, not the branch, so the service cannot see that the branch moved. The texts then name the commit too.
+    const detach = o.mode === "detach";
+    const display = detach ? shortId(o.entry.oid) : o.name;
+    if (detach && entryOf(o.entry.ref)?.oid !== o.entry.oid) {
+      setOverlay(null);
+      return onNotice(INTEGRATE.stale);
+    }
     const switchTarget: SwitchTarget = o.mode === "track" ? { track: { ref: o.entry.ref, name: o.name } } : { detach: o.entry.oid };
     void once(async () => {
       const chosen = await preset();
-      const response = await review({ action: "switch", target: switchTarget, choice: chosen.choice });
-      if (response === null) return;
+      const answer = await reviewChoice(switchTarget, chosen.choice, display, isShown(o));
+      if (answer === null || shownForm.current !== o) return;
+      const { response, error } = answer;
       const reviewed = reviewedOf(response);
       if (isRefused(response) || reviewed === null) {
         // Plan D3: a taken track name offers a switch to that branch.
@@ -264,17 +298,17 @@ export function useBranchActions(options: BranchActionsOptions) {
         return setOverlay({ ...o, error: refusalText(response, display), existing });
       }
       setOverlay(null);
-      // The plan decides: with tracked changes or an unreachable commit, the confirmation follows.
+      // The plan decides: with tracked changes, an unreachable commit, or replaced ignored files, the confirmation follows.
       const plan = reviewed.plan as SwitchPlan;
-      if (plan.trackedChanges === 0 && plan.unreachable === null) return run(reviewed.token, "switch", display);
-      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? plan.choice : null, choice: plan.choice, plan, token: reviewed.token, error: null });
-    });
+      if (error === null && runsAtOnce(plan)) return run(reviewed.token, "switch", display, detach);
+      setOverlay({ kind: "switch", anchor: o.anchor, display, target: switchTarget, heldBy: null, preset: chosen.known ? chosen.choice : null, choice: chosen.choice, plan, token: reviewed.token, error, ...(detach ? { commit: true as const } : {}) });
+    }, isShown(o));
   }
 
   /** Switches to the branch that a `name-exists` refusal names. The review decides, so a stale branch list cannot pick the target. */
   function switchExisting(o: Extract<Overlay, { kind: "remote" }>, ref: string) {
     setOverlay(null);
-    void once(async () => reviewSwitch({ ref }, shortRef(ref), o.anchor, false, await preset()));
+    void once(() => reviewSwitch({ ref }, shortRef(ref), o.anchor, false));
   }
 
   /** `start` is null on an unborn branch, which has no commit to start from. `commit` marks the History commit menu (feature 010). */
@@ -287,14 +321,19 @@ export function useBranchActions(options: BranchActionsOptions) {
   function confirmName(o: Extract<Overlay, { kind: "create" | "rename" }>) {
     void once(async () => {
       const payload = o.kind === "create" ? { action: "create-branch" as const, name: o.name, start: o.start, switchTo: o.switchTo } : { action: "rename-branch" as const, ref: o.entry.ref, name: o.name };
-      const response = await review(payload);
-      if (response === null) return;
+      const response = await review(payload, isShown(o));
+      if (response === null || shownForm.current !== o) return;
       const reviewed = reviewedOf(response);
       if (isRefused(response) || reviewed === null) return setOverlay({ ...o, error: refusalText(response, o.kind === "rename" ? o.entry.name : o.name) });
+      const plan = reviewed.plan as Replaces;
+      if (o.kind === "create" && asks(plan)) return setOverlay({ kind: "replace", anchor: o.anchor, start: o.start, name: o.name, plan, token: reviewed.token, ...(o.commit ? { commit: true as const } : {}) });
       setOverlay(null);
       await run(reviewed.token, payload.action, o.name);
-    });
+    }, isShown(o));
   }
+
+  /** Opens the dialog of a finished review. A form that the user opened during the review stays. */
+  const openReviewed = (next: Overlay) => setOverlay((o) => o ?? next);
 
   function startDelete(entry: BranchEntry) {
     const reason = reasons(entry).delete;
@@ -303,10 +342,10 @@ export function useBranchActions(options: BranchActionsOptions) {
       const response = await review({ action: "delete-branch", ref: entry.ref });
       if (response === null) return;
       const reviewed = reviewedOf(response);
-      if (reviewed !== null && !isRefused(response)) return setOverlay({ kind: "delete", entry, plan: reviewed.plan as DeletePlan, token: reviewed.token, error: null, remote: remoteBox(entry) ? { checked: false, plan: null, token: null, error: null } : null });
+      if (reviewed !== null && !isRefused(response)) return openReviewed({ kind: "delete", entry, plan: reviewed.plan as DeletePlan, token: reviewed.token, error: null, remote: remoteBox(entry) ? { checked: false, plan: null, token: null, error: null } : null });
       // Plan D15: the confirmation states `config-in-include`. Other refusals go to the status bar.
       const reason = isObject(response.result) ? response.result.reason : undefined;
-      if (reason === "config-in-include") setOverlay({ kind: "delete", entry, plan: null, token: null, error: refusalText(response, entry.name), remote: null });
+      if (reason === "config-in-include") openReviewed({ kind: "delete", entry, plan: null, token: null, error: refusalText(response, entry.name), remote: null });
       else onNotice(refusalText(response, entry.name));
     });
   }
@@ -319,10 +358,10 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (sync === undefined) return;
     void once(async () => {
       onRefusal(null);
-      const response = await sync.review({ action: "delete-remote-branch", ref: entry.ref });
+      const response = await waited(sync.review({ action: "delete-remote-branch", ref: entry.ref }));
       if (response === null) return;
       const reviewed = syncReviewedOf(response);
-      if (reviewed !== null) return setOverlay({ kind: "remote-delete", entry, plan: reviewed.plan, token: reviewed.token });
+      if (reviewed !== null) return openReviewed({ kind: "remote-delete", entry, plan: reviewed.plan, token: reviewed.token });
       onRefusal(remoteRefusalText(response, { tracking: entry.name, branch: null }));
     });
   }
@@ -335,7 +374,10 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (!checked || sync === undefined || upstream === null) return;
     const tracking = shortRef(upstream);
     void (async () => {
-      const response = await sync.review({ action: "delete-remote-branch", ref: upstream, local: o.entry.ref });
+      const response = await sync.review({ action: "delete-remote-branch", ref: upstream, local: o.entry.ref }, () => {
+        const now = shownForm.current;
+        return id === remoteReview.current && now?.kind === "delete" && now.entry.ref === o.entry.ref;
+      });
       if (response === null || id !== remoteReview.current) return;
       const reviewed = syncReviewedOf(response);
       const remote: RemotePart =
@@ -385,6 +427,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       previousHunk: null,
       nextHunk: null,
       primary: null,
+      commitAndPush: null,
       save: null,
       deleteFiles: null,
       deletePermanently: null,
@@ -425,9 +468,10 @@ export function useBranchActions(options: BranchActionsOptions) {
   function act(entry: BranchEntry, action: ScopedAction | "push" | "addWorktree", anchor: Element | null) {
     const reason = reasons(entry)[action];
     if (reason !== null) return onNotice(reason);
+    const opener = anchor === null ? null : focusOf(anchor);
     if (action === "switch") startSwitch(entry, anchor, false);
-    else if (action === "merge") onMerge?.(entry, anchor);
-    else if (action === "rebase") onRebase?.(entry, anchor);
+    else if (action === "merge") onMerge?.(entry, opener);
+    else if (action === "rebase") onRebase?.(entry, opener);
     else if (action === "createBranch") startCreate(entry.oid, anchor);
     else if (action === "rename" && entry.kind === "local") setOverlay({ kind: "rename", anchor, entry, name: entry.name, error: null });
     else if (action === "delete" && entry.kind === "local") startDelete(entry);
@@ -436,14 +480,14 @@ export function useBranchActions(options: BranchActionsOptions) {
     else if (action === "addWorktree") {
       const { selection } = addWorktreeOf(entry);
       if (selection !== undefined) setPanel(null);
-      if (selection !== undefined) onAddWorktree?.(selection, anchor);
+      if (selection !== undefined) onAddWorktree?.(selection, opener);
     }
   }
 
-  function openPanel(kind: "upstream" | "merged", entry: BranchEntry, opener: Element | null) {
+  function openPanel(kind: "upstream" | "merged", entry: BranchEntry, anchor: Element | null) {
     if (blockedReason !== null) return onNotice(blockedReason);
     onPanel?.();
-    setPanel((p) => ({ kind, entry, opener, opened: (p?.opened ?? 0) + 1 }));
+    setPanel((p) => ({ kind, entry, opener: anchor === null ? null : focusOf(anchor), opened: (p?.opened ?? 0) + 1 }));
   }
 
   const panelProps =
@@ -459,7 +503,8 @@ export function useBranchActions(options: BranchActionsOptions) {
           onOperation,
           onEnded: (response: BridgeResponse) => workbench.ended("runWorkbench", response),
           opener: panel.opener,
-          onClose: () => setPanel(null),
+          // A run can end after another panel opened, also in another repository.
+          onClose: () => setPanel((open) => (open === panel ? null : open)),
         };
   const panelNode =
     panelProps === null ? null : panel?.kind === "upstream" ? (
@@ -480,7 +525,7 @@ export function useBranchActions(options: BranchActionsOptions) {
       danger,
       onSelect: () => {
         // Base UI returns the menu focus after the new panel or popover took it, so these items keep the focus where they put it.
-        handoff.current = r[action] === null && (action === "merge" || action === "rebase" || action === "createBranch" || action === "addWorktree" || action === "rename" || (action === "switch" && entry.kind === "remote"));
+        handoff.current = r[action] === null && (action === "merge" || action === "rebase" || action === "createBranch" || action === "rename" || action === "addWorktree" || (action === "switch" && entry.kind === "remote"));
         setMenu(null);
         act(entry, action, menu?.anchor ?? null);
       },
@@ -511,9 +556,11 @@ export function useBranchActions(options: BranchActionsOptions) {
       const name = head === null || head.state === "detached" ? null : branchName(head.target);
       create.push({ label: CMP.branch(name), icon: GitCompareIcon, reason, onSelect: () => (setMenu(null), reason === null && onCompare({ left: { kind: "head" }, right: { kind: "branch", ref: entry.ref } })) });
     }
-    // Feature 011 plan D1: group 2 of a remote-tracking branch ends with X1.
+    // 011 plan D1: X1 follows Add worktree; 017 plan D1: G20 follows X1.
     if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem], ...(shown.length === 0 ? [] : [shown])];
-    const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), copyItem]];
+    // A name that is not valid UTF-8 cannot go into a request, so it gets no item.
+    const pull: ActionItem[] = pullRequests === undefined || entry.invalidUtf8 ? [] : [{ label: CREATE_PULL_REQUEST, icon: GitPullRequestIcon, reason: pullRequests.reasonOf(entry.name), onSelect: () => (setMenu(null), pullRequests.open(entry.name)) }];
+    const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), ...pull, copyItem]];
     // 002 FR-049 change: the item stays on the current branch.
     if (entry.current) groups.push([showBranchHistoryItem(() => (setMenu(null), onShowBranchHistory())), ...shown]);
     else if (shown.length > 0) groups.push(shown);
@@ -523,9 +570,9 @@ export function useBranchActions(options: BranchActionsOptions) {
   const overlays = (
     <>
       {menu === null ? null : (
-        <BranchMenu label={T.menu(menu.entry.name)} groups={(copy) => menuGroups(entryOf(menu.ref) ?? menu.entry, copy)} anchor={menu.anchor} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />
+        <BranchMenu label={T.menu(menu.entry.name)} groups={(copy) => menuGroups(entryOf(menu.ref) ?? menu.entry, copy)} anchor={menu.anchor} back={menu.back} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />
       )}
-      {overlay?.kind === "switch" ? <SwitchConfirm overlay={overlay} unborn={head?.state === "unborn"} onChange={setOverlay} onConfirm={() => confirmSwitch(overlay)} onCancel={() => setOverlay(null)} /> : null}
+      {overlay?.kind === "switch" ? <SwitchConfirm overlay={overlay} back={back} unborn={head?.state === "unborn"} onChange={setOverlay} onConfirm={() => confirmSwitch(overlay)} onCancel={() => setOverlay(null)} /> : null}
       {overlay?.kind === "remote" ? (
         <ConfirmPopover
           open
@@ -534,6 +581,7 @@ export function useBranchActions(options: BranchActionsOptions) {
           confirmLabel={overlay.mode === "track" ? T.createSwitch : T.switch}
           onConfirm={overlay.mode === "track" && overlay.name === "" ? undefined : () => confirmRemote(overlay)}
           onCancel={() => setOverlay(null)}
+          finalFocus={back}
         >
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">{T.switchTitle(overlay.entry.name)}</legend>
@@ -575,7 +623,7 @@ export function useBranchActions(options: BranchActionsOptions) {
           title={overlay.kind === "create" ? T.createTitle(overlay.start) : T.renameTitle(overlay.entry.name)}
           confirmLabel={overlay.kind === "create" ? T.create : T.renameButton}
           initialFocus={field}
-          finalFocus={overlay.kind === "create" && overlay.commit ? listFocus(overlay.anchor) : undefined}
+          finalFocus={back}
           onConfirm={overlay.name === "" ? undefined : () => confirmName(overlay)}
           onCancel={() => setOverlay(null)}
         >
@@ -589,7 +637,7 @@ export function useBranchActions(options: BranchActionsOptions) {
             value={overlay.name}
             onChange={(event) => setOverlay({ ...overlay, name: event.target.value, error: null })}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && overlay.name !== "") {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && overlay.name !== "") {
                 event.preventDefault();
                 confirmName(overlay);
               }
@@ -604,21 +652,40 @@ export function useBranchActions(options: BranchActionsOptions) {
           {overlay.error === null ? null : <p role="alert">{overlay.error}</p>}
         </ConfirmPopover>
       ) : null}
+      {overlay?.kind === "replace" ? (
+        <ReplaceConfirm
+          title={T.createTitle(overlay.start)}
+          name={overlay.name}
+          plan={overlay.plan}
+          button={T.create}
+          finalFocus={back}
+          onConfirm={() => {
+            void once(() => {
+              setOverlay(null);
+              return run(overlay.token, "create-branch", overlay.name);
+            });
+          }}
+          onCancel={() => setOverlay(null)}
+        />
+      ) : null}
       {overlay?.kind === "delete" ? (
         <DeleteConfirm
           overlay={overlay}
           onCancel={() => setOverlay(null)}
           onCheck={(checked) => checkRemote(overlay, checked)}
           onConfirm={(token) => {
-            setOverlay(null);
             const remote = overlay.remote;
             // Data-model §7: a checked box sends `sync` with the sync token, never `runWorkbench`.
             if (remote?.checked) {
+              setOverlay(null);
               onRefusal(null);
               if (remote.plan !== null && remote.token !== null) sync?.startReviewed("delete-remote-branch", remote.plan, remote.token);
               return;
             }
-            void once(() => run(token, "delete-branch", overlay.entry.name));
+            void once(() => {
+              setOverlay(null);
+              return run(token, "delete-branch", overlay.entry.name);
+            });
           }}
         />
       ) : null}
@@ -650,7 +717,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     openMenu,
     /** Reads the branches again, such as when the list opens. */
     refresh: () => workbench.readBranches(),
-    /** A sidebar row or a history label by its 002 kind and short name. Without entries, it states why it does nothing. After a failed read with no newer read pending, it also reads the branches again. A ref outside the newest `readBranches` result does nothing. */
+    /** A sidebar row or a history label by its 002 kind and short name. Without entries, it states why it does nothing. After a failed read with no newer read pending, it also reads the branches again. The same holds for a ref outside the newest entries, such as a row of an older ref list. */
     onRef(kind: "branch" | "remote", name: string, action: "menu" | "confirm" | ScopedAction, anchor: HTMLElement, byKey = false) {
       if (entries === null) {
         if (failure === null || workbench.branchesPending()) return onNotice(T.branchesLoading);
@@ -658,7 +725,11 @@ export function useBranchActions(options: BranchActionsOptions) {
         return onNotice(failure);
       }
       const entry = entryOf(`${kind === "branch" ? "refs/heads/" : "refs/remotes/"}${name}`);
-      if (entry === null) return;
+      if (entry === null) {
+        if (workbench.branchesPending()) return onNotice(T.branchesLoading);
+        workbench.readBranches();
+        return onNotice(T.notListed(name));
+      }
       if (action === "menu") openMenu(entry, anchor, byKey);
       else if (action === "confirm") startSwitch(entry, anchor, true);
       else act(entry, action, anchor);
@@ -675,9 +746,9 @@ export function useBranchActions(options: BranchActionsOptions) {
 }
 
 /** The menu reads the copy helper inside the `CopyFailed` provider of the window. */
-function BranchMenu({ label, groups, anchor, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionItem[][]; anchor: Element; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
+function BranchMenu({ label, groups, anchor, back, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionItem[][]; anchor: Element; back: ReturnType<typeof backTo>; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
   const copy = useCopy();
-  return <ActionMenu label={label} groups={groups(copy)} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor as HTMLElement))} onOpenChange={(next) => void (next || onClose())} />;
+  return <ActionMenu label={label} groups={groups(copy)} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : back())} onOpenChange={(next) => void (next || onClose())} />;
 }
 
 function outcomeText(action: string, display: string, response: BridgeResponse, detached: boolean): ReactNode {
@@ -686,7 +757,7 @@ function outcomeText(action: string, display: string, response: BridgeResponse, 
   const remedy = isObject(r.remedy) ? r.remedy : null;
   const lead =
     response.state !== "succeeded"
-      ? OUTCOME.failed(ACTION_NAMES[action] ?? action, response.code ?? response.state)
+      ? OUTCOME.failed(ACTION_NAMES[action] ?? action, response)
       : action === "switch"
         ? detached
           ? OUTCOME.detached(display)
@@ -709,16 +780,13 @@ function outcomeText(action: string, display: string, response: BridgeResponse, 
   );
 }
 
-// Feature 010 plan.md D1: a commit row under `aria-activedescendant` is no focus target, so its list takes the focus.
-const listFocus = (anchor: Element | null) => () => anchor?.closest<HTMLElement>('[role="listbox"]') ?? true;
-
 const CHOICES: { value: Choice; label: string }[] = [
   { value: "keep", label: T.keep },
   { value: "stash", label: T.stash },
   { value: "discard", label: T.discard },
 ];
 
-function SwitchConfirm({ overlay: o, unborn, onChange, onConfirm, onCancel }: { overlay: Extract<Overlay, { kind: "switch" }>; unborn: boolean; onChange(o: Overlay): void; onConfirm(): void; onCancel(): void }) {
+function SwitchConfirm({ overlay: o, back, unborn, onChange, onConfirm, onCancel }: { overlay: Extract<Overlay, { kind: "switch" }>; back: ReturnType<typeof backTo>; unborn: boolean; onChange(o: Overlay): void; onConfirm(): void; onCancel(): void }) {
   const plan = o.plan;
   const ready = o.error === null && (o.heldBy !== null || plan !== null);
   const notes: Record<Choice, string> = { keep: T.keepNote(o.display), stash: T.stashNote, discard: T.discardNote };
@@ -729,7 +797,7 @@ function SwitchConfirm({ overlay: o, unborn, onChange, onConfirm, onCancel }: { 
       title={o.commit ? CHECKOUT_TITLE(o.display) : T.switchTitle(o.display)}
       confirmLabel={o.heldBy !== null ? T.open(o.heldBy) : o.commit ? (o.choice === "discard" ? CHECKOUT_DISCARD_BUTTON : CHECKOUT_BUTTON) : o.choice === "discard" ? T.discardSwitch : T.switch}
       danger={o.heldBy === null && o.choice === "discard"}
-      finalFocus={o.commit ? listFocus(o.anchor) : undefined}
+      finalFocus={back}
       onConfirm={ready ? onConfirm : undefined}
       onCancel={onCancel}
     >
@@ -738,6 +806,8 @@ function SwitchConfirm({ overlay: o, unborn, onChange, onConfirm, onCancel }: { 
       {o.error !== null ? <p role="alert">{o.error}</p> : null}
       {o.error === null && o.heldBy === null && plan === null ? <p className="text-muted-text">Loading…</p> : null}
       {plan?.unreachable ? <p>{T.unreachable(plan.unreachable)}</p> : null}
+      {plan?.ignoredReplaced !== undefined ? <p>{T.ignoredReplaced(plan.ignoredReplaced, o.display)}</p> : null}
+      {plan?.laterUnchecked ? <p>{UNCHECKED}</p> : null}
       {plan !== null && plan.trackedChanges > 0 ? (
         <>
           <fieldset className="flex flex-col gap-2">

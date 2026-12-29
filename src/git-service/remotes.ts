@@ -5,9 +5,10 @@
 // Only Git's own `remote`, `config`, and `update-ref` commands write. No raw URL leaves this module: every shown URL passes `redactUrlUserInfo`.
 
 import { createHash } from "node:crypto";
+import { nestedNames, samePath } from "../contracts/remote-names";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MAX_REMOTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
-import { redactUrlUserInfo } from "../contracts/submodules";
+import { hasUrlPassword, hasUrlUserInfo, redactUrlUserInfo } from "../contracts/submodules";
 import type { ErrorCode, RemoteSource } from "../contracts/errors";
 import { isRefName } from "./commands";
 import { createCollector, RunnerRefusal } from "./git-runner";
@@ -16,6 +17,8 @@ import { readWorktrees, unavailable, type Refused } from "./ref-facts";
 import { worktreeKey } from "./registration";
 import { plans, pruneApplyArgs, pruneInput } from "./remotes-prune";
 import { keyParts, parseConfigListing, urlHelper, type ConfigEntry } from "./trust";
+import { ignoreCase } from "./status";
+import { refKey } from "./sync-review";
 import { conclude, killed, registerWorkbenchAction, type StepEnd, type WorkbenchRun } from "./workbench-review";
 import { locate } from "./worktrees";
 
@@ -38,6 +41,7 @@ export const localFileArgs = (): string[] => read("config", "list", "--local", "
 // The entries of the files of each scope itself, without included files. `editable.source` compares each origin with them.
 // Probe on Git 2.56: `--global --no-includes` lists only one global file and `--worktree` prints scope `local`, so no scope option is given.
 export const scopeFileArgs = (): string[] => read("config", "list", "--no-includes", "--show-scope", "--show-origin", "-z");
+export const refFormatArgs = (): string[] => read("rev-parse", "--show-ref-format");
 export const remoteNamesArgs = (): string[] => read("remote");
 export const trackingRefsArgs = (): string[] => read("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/remotes/");
 // remote.c `valid_remote_name` checks this string with `check_refname_format` (research.md R2).
@@ -72,28 +76,15 @@ export function remoteChangeArgs(remote: string | null, change: RemoteChange): s
 
 // ---- URL facts (research.md R5) ----
 
-// The user information of each `scheme://` authority, by the authority rule of `redactUrlUserInfo` (Git `transport_anonymize_url`).
-export function userInfos(url: string): string[] {
-  const found: string[] = [];
-  for (let at = url.indexOf("://"); at >= 0; at = url.indexOf("://", at + 1)) {
-    const start = at + 3;
-    const slash = url.indexOf("/", start);
-    const authority = slash < 0 ? url.slice(start) : url.slice(start, slash);
-    const userEnd = authority.lastIndexOf("@");
-    if (userEnd >= 0) found.push(authority.slice(0, userEnd));
-  }
-  return found;
-}
-
-// Spec FR-011. RFC 3986 section 3.2.1: a `:` in the user information starts the password.
+// Spec FR-011.
 export function urlRefusal(url: string): "invalid-url" | "credentials-in-url" | null {
   if (url.length === 0 || /[\0\r\n]/.test(url)) return "invalid-url";
-  return userInfos(url).some((info) => info.includes(":")) ? "credentials-in-url" : null;
+  return hasUrlPassword(url) ? "credentials-in-url" : null;
 }
 
 export function shownUrl(url: string): { text: string; hasUserInfo: boolean; helper: string | null } {
   const helper = urlHelper(url);
-  return { text: helper === null ? redactUrlUserInfo(url) : "", hasUserInfo: userInfos(url).length > 0, helper };
+  return { text: helper === null ? redactUrlUserInfo(url) : "", hasUserInfo: hasUrlUserInfo(url), helper };
 }
 
 // ---- Refspecs (research.md R1) ----
@@ -189,7 +180,7 @@ export function parseTrackingRefs(bytes: Uint8Array): TrackingRef[] | null {
 async function configRead(ctx: ObserveContext, args: string[]): Promise<Fact<ConfigEntry[]>> {
   const out = await readBytes(ctx, args, TRUST_INPUT_BYTES);
   if (!("value" in out)) return out;
-  const entries = parseConfigListing(out.value, false);
+  const entries = parseConfigListing(out.value, false, ctx.workspace.repositoryId);
   return entries === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: entries };
 }
 
@@ -330,9 +321,19 @@ export function renameBlocked(s: RemotesState, name: string): boolean {
   return entriesOf(s, name).some((e) => variableOf(e) === "fetch" && (e.value === null || !e.value.includes(`:refs/remotes/${name}/`)));
 }
 
-// Spec FR-012: N = M + "/" + text or M = N + "/" + text.
-export function overlaps(names: readonly string[], name: string, except?: string): boolean {
-  return names.some((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`)));
+// Spec FR-012: N = M + "/" + text or M = N + "/" + text. For Rename, M can also be the remote itself.
+// builtin/remote.c `mv` renames the config section first. A ref name conflict then leaves half a rename.
+export function overlaps(names: readonly string[], name: string): boolean {
+  return names.some((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`));
+}
+
+// Spec FR-012: the names and refs that share a path with the new name. The `files` backend stores and locks a ref at its path.
+// `from` is null for Add. Git's Rename stops halfway at a ref conflict, or it adopts the refs without a message. Git's Add keeps leftover refs, so Add checks no ref.
+function pathConflict(s: RemotesState, refFormat: string, from: string | null, to: string): "remote-name-case" | "remote-refs-exist" | "remote-name-overlap" | null {
+  const same = refFormat === "files" && ignoreCase(s.entries) ? samePath : (a: string, b: string) => a === b;
+  if (from !== null && same(from, to)) return "remote-name-case";
+  if (from !== null && s.refs.some((r) => nestedNames(r.ref.slice("refs/remotes/".length), to, same))) return "remote-refs-exist";
+  return s.names.some((m) => m !== from && nestedNames(m, to, same)) ? "remote-name-overlap" : null;
 }
 
 const pushDefaults = (s: RemotesState) => s.entries.filter(isPushDefault);
@@ -393,14 +394,20 @@ interface ChangeBound {
 
 const stale = (): Refused => ({ refused: "STALE_REVIEW", result: { reason: "stale-remote" } });
 
-async function nameRefusal(ctx: ObserveContext, s: RemotesState, name: string, except?: string): Promise<Fact<null> | Refused> {
+// `from`: the renamed remote. Null for Add.
+async function nameRefusal(ctx: ObserveContext, s: RemotesState, from: string | null, name: string): Promise<Fact<null> | Refused> {
   if (s.names.includes(name)) return unavailable("remote-exists");
-  if (overlaps(s.names, name, except)) return unavailable("remote-name-overlap");
+  if (overlaps(s.names, name)) return unavailable("remote-name-overlap");
   const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   const step = await stepOf(ctx, remoteNameCheckArgs(name), out);
   if (!("exit" in step)) return step;
   // git-check-ref-format(1): exit 0 only for an acceptable name. `isRefName` keeps the argv rule of `commands.ts`.
-  return step.exit.exitCode === 0 && isRefName(`refs/remotes/${name}/test`) ? { value: null } : unavailable("invalid-remote-name");
+  if (step.exit.exitCode !== 0 || !isRefName(`refs/remotes/${name}/test`)) return unavailable("invalid-remote-name");
+  // `git refs migrate` can change the format after the registration.
+  const format = await readBytes(ctx, refFormatArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+  if (!("value" in format)) return format;
+  const conflict = pathConflict(s, Buffer.from(format.value).toString("latin1").trim(), from, name);
+  return conflict === null ? { value: null } : unavailable(conflict);
 }
 
 // The review data and the refusals of spec FR-008 to FR-016 and FR-023.
@@ -417,7 +424,7 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
   const target = c.kind === "add" ? c.name : p.remote!;
   const facts = { upstreamOf: upstreamOf(s, target), otherPushDefault: [] as string[], pushDefault: false };
   if (c.kind === "add") {
-    const checked = await nameRefusal(ctx, s, c.name);
+    const checked = await nameRefusal(ctx, s, null, c.name);
     if (!("value" in checked)) return checked;
   } else {
     if (!s.names.includes(target)) return unavailable("remote-missing");
@@ -429,7 +436,7 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
     if ((c.kind === "set-push-url" || c.kind === "clear-push-url") && own.filter((e) => variableOf(e) === "pushurl").length > 1) return unavailable("multiple-values");
     if (c.kind === "rename") {
       if (renameBlocked(s, target)) return unavailable("custom-fetch-refspec");
-      const checked = await nameRefusal(ctx, s, c.name, target);
+      const checked = await nameRefusal(ctx, s, target, c.name);
       if (!("value" in checked)) return checked;
     }
     const local = localPushDefaults(s);
@@ -443,12 +450,14 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
       .filter((e) => e.value === target && !inLocalFile(s, e))
       .map((e) => e.scope);
   }
+  // transport.c `transport_get`: `remote.<name>.vcs` names the helper for every URL of the remote. remote.c `handle_config`: the last value counts.
+  const vcs = entriesOf(s, target).findLast((e) => variableOf(e) === "vcs")?.value;
   const bound: ChangeBound = { names: s.names, config: configToken(s, target), refs: refsToken(s, target) };
   const plan = {
     kind: c.kind,
     remote: target,
     ...(c.kind === "rename" ? { name: c.name } : {}),
-    ...("url" in c ? { url: shownUrl(c.url) } : {}),
+    ...("url" in c ? { url: vcs ? { ...shownUrl(c.url), text: "", helper: redactUrlUserInfo(vcs) } : shownUrl(c.url) } : {}),
     trackingCount: c.kind === "add" ? 0 : trackingOf(s, target).length,
     ...facts,
   };
@@ -539,7 +548,7 @@ registerWorkbenchAction<"remote-change", ChangeBound>("remote-change", {
   async run(r, p, b) {
     const payload = p as ChangePayload;
     const c = payload.change;
-    const end = await r.step(remoteChangeArgs(payload.remote ?? null, c), "config", { hideStallCommand: "url" in c && userInfos(c.url).length > 0 });
+    const end = await r.step(remoteChangeArgs(payload.remote ?? null, c), "config");
     await settleChange(r, payload, b, end);
   },
 });
@@ -571,10 +580,12 @@ registerWorkbenchAction<"remote-prune", PruneBound>("remote-prune", {
     const view = viewOf(after.value);
     const code = end.exit?.exitCode;
     const exited = code !== null && code !== undefined;
-    // git-update-ref(1): without a lock on every ref with its old object ID, Git changes none. So after an exit, only exit 0 deletes.
-    const deleted = exited && code !== 0 ? 0 : plan.candidates.filter((c) => !now.has(c.ref)).length;
+    // A nonzero exit can follow some deletions: refs/files-backend.c `files_transaction_finish` stops at the first loose ref that it cannot unlink.
+    // `deleted` then counts each missing ref that had its old object ID in the read before the run.
+    // Limit: it includes a ref that another program deletes between that read and Git's lock. Git gives no documented signal for its own deletions.
+    const deleted = plan.candidates.filter((c) => !now.has(c.ref) && (code === 0 || r.before.refs.oids.get(refKey(c.ref)) === c.oldOid)).length;
     // The re-read shows a candidate that moved or went after the check (spec FR-021).
-    if (exited && code !== 0 && plan.candidates.some((c) => now.get(c.ref) !== c.oldOid)) {
+    if (exited && code !== 0 && deleted === 0 && plan.candidates.some((c) => now.get(c.ref) !== c.oldOid)) {
       return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action, deleted, view, reason: "prune-stale" });
     }
     conclude(r, { done: code === 0, intended: deleted === plan.candidates.length, changed: deleted > 0, canceled: settled.canceled, failed: code === 0 ? null : { ...end, outputTail: redactUrlUserInfo(end.outputTail) } }, { action, deleted, view });

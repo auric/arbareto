@@ -13,6 +13,7 @@ printOrigin("../../src/git-service/sync-commands.ts", import.meta.dir);
 // Contract Δ3, Δ10, and plan.md D2 to D11: the argv vectors of `workbench-commands.ts` (T007).
 
 const L = "--no-lazy-fetch";
+const TODO = ["-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8"];
 const R = [L, "--no-optional-locks", "--literal-pathspecs"];
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -40,16 +41,16 @@ const READS: [string, string[], string[]][] = [
   ["delete unmerged count", wb.unmergedCountArgs(A, "topic", "sha1"), [...R, "rev-list", "--count", A, "--not", "--exclude=topic", "--branches", "--tags", "--remotes"]],
   ["delete reflog exists", wb.headReflogExistsArgs(), [...R, "reflog", "exists", "HEAD"]],
   ["delete HEAD reflog", wb.headReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "-n", "10000", "HEAD", "--"]],
-  ["merge counts", wb.mergeCountsArgs(A, "sha1"), [...R, "rev-list", "--left-right", "--count", `HEAD...${A}`]],
+  ["merge and reset counts", wb.mergeCountsArgs(A, "sha1"), [...R, "rev-list", "--left-right", "--count", `HEAD...${A}`, "--"]],
   ["merge fast-forward check", wb.headIsAncestorArgs(A, "sha1"), [...R, "merge-base", "--is-ancestor", "HEAD", A]],
   ["merge message preview", wb.mergeMessageArgs(), [...R, "fmt-merge-msg"]],
-  ["rebase moved count", wb.movedCountArgs(A, false, "sha1"), [...R, "rev-list", "--count", "--right-only", "--cherry-pick", "--no-merges", `${A}...HEAD`]],
-  ["rebase moved count with rebase.rebaseMerges", wb.movedCountArgs(A, true, "sha1"), [...R, "rev-list", "--count", "--right-only", "--cherry-pick", `${A}...HEAD`]],
-  ["rebase rewritten count", wb.rewrittenCountArgs(A, "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`]],
-  ["rebase held count", wb.heldCountArgs(A, "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`, "--not", "--remotes"]],
-  ["rebase force note count", wb.forceNoteCountArgs(A, "refs/remotes/origin/topic", "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`, "--not", "refs/remotes/origin/topic"]],
-  ["rebase walk of the moved branches", wb.rebaseWalkArgs(A, false, "sha1"), [...R, "rev-list", "--right-only", "--cherry-mark", "--no-merges", "--parents", `${A}...HEAD`]],
-  ["rebase walk with rebase.rebaseMerges", wb.rebaseWalkArgs(S, true, "sha256"), [...R, "rev-list", "--right-only", "--cherry-mark", "--parents", `${S}...HEAD`]],
+  ["rebase moved count", wb.movedCountArgs(A, false, "sha1"), [...R, "rev-list", "--count", "--right-only", "--cherry-pick", "--no-merges", `${A}...HEAD`, "--"]],
+  ["rebase moved count with rebase.rebaseMerges", wb.movedCountArgs(A, true, "sha1"), [...R, "rev-list", "--count", "--right-only", "--cherry-pick", `${A}...HEAD`, "--"]],
+  ["rebase rewritten count", wb.rewrittenCountArgs(A, "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`, "--"]],
+  ["rebase held count", wb.heldCountArgs(A, "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`, "--not", "--remotes", "--"]],
+  ["rebase force note count", wb.forceNoteCountArgs(A, "refs/remotes/origin/topic", "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`, "--not", "refs/remotes/origin/topic", "--"]],
+  ["rebase walk of the moved branches", wb.rebaseWalkArgs(A, false, "sha1"), [...R, "rev-list", "--right-only", "--cherry-mark", "--no-merges", "--parents", `${A}...HEAD`, "--"]],
+  ["rebase walk with rebase.rebaseMerges", wb.rebaseWalkArgs(S, true, "sha256"), [...R, "rev-list", "--right-only", "--cherry-mark", "--parents", `${S}...HEAD`, "--"]],
   ["delete local configuration keys", wb.localConfigArgs(), [...R, "config", "list", "--local", "--no-includes", "--show-scope", "--show-origin", "-z"]],
   ["readGitSettings global file entries", wb.configFileArgs("global"), [...R, "config", "list", "--global", "--no-includes", "--show-scope", "--show-origin", "-z"]],
   ["choose-side and mergetool stages", wb.stagesArgs(["uu.txt"]), [...R, "ls-files", "-z", "--stage", "--", "uu.txt"]],
@@ -58,6 +59,9 @@ const READS: [string, string[], string[]][] = [
   ["worktree-remove trust listing of that worktree (plan.md O-20)", wb.worktreeConfigListArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "config", "list", "--show-scope", "--show-origin", "-z"]],
   ["worktree-remove hooks folder of that worktree", wb.worktreeHooksPathArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "rev-parse", "--git-path", "hooks"]],
   ["worktree-remove index of that worktree", wb.worktreeIndexArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "ls-files", "-z", "--stage"]],
+  ["worktree-remove own refs of that worktree", commands.inWorktree("D:\\src\\wt", wb.ownRefsArgs()), [...R, "-C", "D:\\src\\wt", "for-each-ref", "--format=%(objectname)", "refs/bisect/", "refs/rewritten/", "refs/worktree/"]],
+  ["worktree-remove merge autostash of that worktree", commands.inWorktree("D:\\src\\wt", wb.mergeAutostashArgs()), [...R, "-C", "D:\\src\\wt", "rev-parse", "--verify", "-q", "MERGE_AUTOSTASH"]],
+  ["worktree-remove commits that only that worktree holds", wb.onlyTheseCountArgs(), [...R, "rev-list", "--count", "--ignore-missing", "--single-worktree", "--stdin", "--not", "--all"]],
   ["worktree-remove folders of that worktree", wb.worktreeLayoutArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir"]],
   ["amend message", wb.commitObjectArgs(A, "sha1"), [...R, "cat-file", "commit", A]],
   ["amend upstream", wb.upstreamOfArgs("refs/heads/main"), [...R, "for-each-ref", "--format=%(upstream)", "refs/heads/main"]],
@@ -72,14 +76,18 @@ const merge = (flags: string[]) => [L, "merge", "--no-autostash", "--no-edit", .
 const STEPS: [string, string[], string[]][] = [
   ["switch keep", wb.switchArgs("topic"), [L, "checkout", "--no-guess", "--no-recurse-submodules", "topic", "--"]],
   ["switch track", wb.trackArgs("topic", "refs/remotes/origin/topic"), [L, "checkout", "--no-guess", "--no-recurse-submodules", "-b", "topic", "--track=direct", "refs/remotes/origin/topic", "--"]],
-  ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", A, "--"]],
+  ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", `${A}^{commit}`, "--"]],
+  ["switch keep, guarded", wb.switchArgs("topic", true), [L, "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "topic", "--"]],
+  ["switch track, guarded", wb.trackArgs("topic", "refs/remotes/origin/topic", true), [L, "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", "topic", "--track=direct", "refs/remotes/origin/topic", "--"]],
+  ["switch detach, guarded", wb.detachArgs(A, "sha1", true), [L, "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "--detach", `${A}^{commit}`, "--"]],
   ["stash push", wb.stashPushArgs("topic"), [L, "stash", "push", "--quiet", "-m", "Arbareto: switch to topic"]],
   ["stash apply", wb.stashApplyArgs(S, "sha256"), [L, "stash", "apply", "--index", S]],
   ["stash drop", wb.stashDropArgs(2), [L, "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]],
-  ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
+  ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", `${A}^{commit}`, "--"]],
   // Feature 015 T083 (research.md R18 G3): Create branch from stash checks out the raw tree of H.
-  ["create and switch without replace refs", wb.createSwitchArgs("fresh", A, "sha1", true), [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
-  ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", A]],
+  ["guarded create and switch", wb.createSwitchArgs("fresh", A, "sha1", false, true), [L, "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", "fresh", `${A}^{commit}`, "--"]],
+  ["create and switch without replace refs", wb.createSwitchArgs("fresh", A, "sha1", true), [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", "fresh", `${A}^{commit}`, "--"]],
+  ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", `${A}^{commit}`]],
   ["rename", wb.renameArgs("old/name", "new/name"), [L, "branch", "-m", "--end-of-options", "old/name", "new/name"]],
   ["rename from @ (F29)", wb.renameArgs("@", "from-at"), [L, "branch", "-m", "--end-of-options", "@", "from-at"]],
   ["delete ref", wb.deleteRefArgs("topic", A, "sha1"), [L, "update-ref", "--no-deref", "-d", "refs/heads/topic", A]],
@@ -90,14 +98,14 @@ const STEPS: [string, string[], string[]][] = [
   ["merge commit --no-commit", wb.mergeArgs("refs/heads/topic", { result: "merge", noFastForward: true, noCommit: true, message: MESSAGE }), merge(["--no-ff", "--no-commit"])],
   ["merge squash", wb.mergeArgs("refs/heads/topic", { result: "squash" }), [L, "merge", "--no-autostash", "--no-edit", "--squash", "--end-of-options", "refs/heads/topic"]],
   ["merge a remote-tracking branch", wb.mergeArgs("refs/remotes/origin/topic", { result: "squash" }), [L, "merge", "--no-autostash", "--no-edit", "--squash", "--end-of-options", "refs/remotes/origin/topic"]],
-  ["rebase", wb.rebaseOntoArgs("refs/heads/up", false, false), [L, "rebase", "--no-autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
-  ["rebase autostash", wb.rebaseOntoArgs("refs/heads/up", true, false), [L, "rebase", "--autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
-  ["rebase autosquash", wb.rebaseOntoArgs("refs/heads/up", false, true), [L, "rebase", "--no-autostash", "--autosquash", "--end-of-options", "refs/heads/up"]],
-  ["rebase both", wb.rebaseOntoArgs("refs/remotes/origin/up", true, true), [L, "rebase", "--autostash", "--autosquash", "--end-of-options", "refs/remotes/origin/up"]],
+  ["rebase", wb.rebaseOntoArgs("refs/heads/up", false, false), [L, ...TODO, "rebase", "--no-autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
+  ["rebase autostash", wb.rebaseOntoArgs("refs/heads/up", true, false), [L, ...TODO, "rebase", "--autostash", "--no-autosquash", "--end-of-options", "refs/heads/up"]],
+  ["rebase autosquash", wb.rebaseOntoArgs("refs/heads/up", false, true), [L, ...TODO, "rebase", "--no-autostash", "--autosquash", "--end-of-options", "refs/heads/up"]],
+  ["rebase both", wb.rebaseOntoArgs("refs/remotes/origin/up", true, true), [L, ...TODO, "rebase", "--autostash", "--autosquash", "--end-of-options", "refs/remotes/origin/up"]],
   ["choose ours", wb.chooseSideArgs("ours", "uu.txt"), [L, "--literal-pathspecs", "checkout", "--no-recurse-submodules", "--ours", "--", "uu.txt"]],
   ["choose theirs", wb.chooseSideArgs("theirs", "a[b].txt"), [L, "--literal-pathspecs", "checkout", "--no-recurse-submodules", "--theirs", "--", "a[b].txt"]],
   ["mergetool", wb.mergetoolArgs("fixture", "uu.txt"), [L, "--literal-pathspecs", "mergetool", "--tool=fixture", "--no-prompt", "--", "uu.txt"]],
-  ["worktree add a new branch", wb.worktreeAddNewArgs("wt-new", "D:\\src\\wt new", A, "sha1"), [L, "worktree", "add", "-b", "wt-new", "--", "D:\\src\\wt new", A]],
+  ["worktree add a new branch", wb.worktreeAddNewArgs("wt-new", "D:\\src\\wt new", A, "sha1"), [L, "worktree", "add", "-b", "wt-new", "--", "D:\\src\\wt new", `${A}^{commit}`]],
   ["worktree add a tracking branch", wb.worktreeAddTrackArgs("team/x", "D:\\src\\wt", "refs/remotes/team/a/team/x"), [L, "worktree", "add", "--track", "-b", "team/x", "--", "D:\\src\\wt", "refs/remotes/team/a/team/x"]],
   ["worktree add an existing branch", wb.worktreeAddExistingArgs("D:\\src\\wt", "merged"), [L, "worktree", "add", "--", "D:\\src\\wt", "merged"]],
   ["worktree remove", wb.worktreeRemoveArgs("D:\\src\\wt", false), [L, "worktree", "remove", "--", "D:\\src\\wt"]],
@@ -131,7 +139,7 @@ describe("workbench argv vectors", () => {
 
   test("every checkout step has --no-recurse-submodules", () => {
     const checkouts = STEPS.filter(([, args]) => args.includes("checkout"));
-    expect(checkouts.length).toBe(7);
+    expect(checkouts.length).toBe(11);
     for (const [, args] of checkouts) expect(args).toContain("--no-recurse-submodules");
   });
 
@@ -188,7 +196,7 @@ describe("merge and rebase argv (plan.md D5, D6, research.md R21 F12, F15, F30)"
 
 describe("names stay after --end-of-options or --", () => {
   test("branch names that start with '-'", () => {
-    expect(wb.createArgs("-x", A, "sha1").slice(-3)).toEqual(["--end-of-options", "-x", A]);
+    expect(wb.createArgs("-x", A, "sha1").slice(-3)).toEqual(["--end-of-options", "-x", `${A}^{commit}`]);
     expect(wb.renameArgs("-x", "-y").slice(-3)).toEqual(["--end-of-options", "-x", "-y"]);
     expect(wb.trackArgs("-x", "refs/remotes/origin/-x").slice(4, 6)).toEqual(["-b", "-x"]);
   });
@@ -264,6 +272,7 @@ describe("refused inputs", () => {
     throws(() => wb.worktreeRemoveArgs("", false));
     throws(() => wb.worktreeStatusArgs(""));
     for (const args of [wb.worktreeConfigListArgs, wb.worktreeHooksPathArgs, wb.worktreeLayoutArgs, wb.worktreeIndexArgs]) for (const path of ["", "a\0b"]) throws(() => args(path));
+    for (const path of ["", "a\0b"]) throws(() => commands.inWorktree(path, wb.ownRefsArgs()));
     throws(() => wb.configSetArgs("local", "", "x"));
     throws(() => wb.configSetArgs("local", "user.name", "a\0b"));
     throws(() => wb.stashPushArgs(""));
@@ -288,8 +297,6 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
   const COMMIT_READS: [string, string[], string[]][] = [
     ["reset Hard in-the-way candidates (P15, P17)", wb.resetCandidatesArgs(A, "sha1"), [...R, "diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, "--"]],
     ["in-the-way assume-unchanged entries (P19)", wb.assumedArgs(), [...R, "ls-files", "-z", "-v"]],
-    ["reset commits that leave", wb.rewrittenCountArgs(A, "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`]],
-    ["reset commits that arrive", wb.gainCountArgs(A, "sha1"), [...R, "rev-list", "--count", `HEAD..${A}`]],
     ["reset reflog-only count", wb.reflogOnlyCountArgs(A, "main", "sha1"), [...R, "rev-list", "--count", "HEAD", "--not", A, "--exclude=main", "--branches", "--tags", "--remotes"]],
     ["reset reflog-only count of a slash branch", wb.reflogOnlyCountArgs(S, "team/x", "sha256"), [...R, "rev-list", "--count", "HEAD", "--not", S, "--exclude=team/x", "--branches", "--tags", "--remotes"]],
     ["reset Mixed and Hard index match", wb.indexMatchArgs(A, "sha1"), [...R, "diff-index", "--cached", "--quiet", A, "--"]],
@@ -298,6 +305,11 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["tag name check of a slash name", wb.tagNameCheckArgs("a/b"), [...R, "check-ref-format", "refs/tags/a/b"]],
     ["tag exists", commands.headRefExistsArgs("refs/tags/v1.0"), [...R, "show-ref", "--exists", "refs/tags/v1.0"]],
     ["cherry-pick already on the branch", wb.commitIsAncestorArgs(A, "sha1"), [...R, "merge-base", "--is-ancestor", A, "HEAD"]],
+    ["paths of later picks", wb.pickedPathsArgs(), [...R, "diff-tree", "--stdin", "--root", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty"]],
+    ["HEAD after an Abort", wb.ancestorArgs(A, B, "sha1"), [...R, "merge-base", "--is-ancestor", A, B]],
+    ["cherry-pick order of several commits", wb.independentArgs([A, B], "sha1"), [...R, "merge-base", "--independent", A, B]],
+    ["cherry-pick history of several commits", wb.pickGraphArgs([B, A], "sha1"), [...R, "rev-list", "--topo-order", "--parents", B, A, "--not", "HEAD", "--"]],
+    ["cherry-pick parents of several commits", wb.severalParentsArgs([B, A], "sha1"), [...R, "rev-list", "--no-walk=unsorted", "--parents", B, A, "--"]],
     ["cherry-pick and revert parents", wb.parentsArgs(A, "sha1"), [...R, "rev-list", "--parents", "-n", "1", A, "--"]],
   ];
   const COMMIT_STEPS: [string, string[], string[]][] = [
@@ -311,20 +323,36 @@ describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
     ["cherry-pick a merge with -m 2", wb.cherryPickArgs([A], 2, false, "sha1"), [L, "cherry-pick", "-m", "2", A]],
     ["revert", wb.revertCommitArgs(A, null, "sha1"), [L, "revert", "--no-edit", A]],
     ["revert a merge with -m 1", wb.revertCommitArgs(S, 1, "sha256"), [L, "revert", "--no-edit", "-m", "1", S]],
-    ["abort a cherry-pick", sc.abortArgs("cherry-picking"), [L, "cherry-pick", "--abort"]],
-    ["abort a revert", sc.abortArgs("reverting"), [L, "revert", "--abort"]],
+    ["abort a cherry-pick", sc.abortArgs("cherry-picking"), [L, "-c", "submodule.recurse=false", "cherry-pick", "--abort"]],
+    ["abort a revert", sc.abortArgs("reverting"), [L, "-c", "submodule.recurse=false", "revert", "--abort"]],
     ["continue a cherry-pick", sc.continueArgs("cherry-picking"), [L, "cherry-pick", "--continue"]],
     ["continue a revert", sc.continueArgs("reverting"), [L, "revert", "--continue"]],
-    ["abort a merge stays", sc.abortArgs("merging"), [L, "merge", "--abort"]],
+    ["abort a merge", sc.abortArgs("merging"), [L, "-c", "submodule.recurse=false", "merge", "--abort"]],
     ["continue a rebase stays", sc.continueArgs("rebasing"), [L, "rebase", "--continue"]],
     ["continue a merge stays", sc.continueArgs("merging"), [L, "commit", "--quiet"]],
   ];
+
+  test("the reads of several commits take PICK_COMMITS commits, and the order read also takes HEAD", () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => i.toString(16).padStart(40, "0"));
+    expect(wb.severalParentsArgs(ids(100), "sha1")).toHaveLength(R.length + 104);
+    expect(wb.independentArgs(ids(101), "sha1")).toHaveLength(R.length + 103);
+    expect(wb.pickGraphArgs(ids(100), "sha1")).toHaveLength(R.length + 106);
+    throws(() => wb.pickGraphArgs(ids(101), "sha1"));
+    throws(() => wb.severalParentsArgs(ids(101), "sha1"));
+    throws(() => wb.severalParentsArgs([], "sha1"));
+    throws(() => wb.independentArgs(ids(102), "sha1"));
+  });
 
   for (const [name, actual, expected] of [...COMMIT_READS, ...COMMIT_STEPS]) test(name, () => expect(actual).toEqual(expected));
 
   test("every array starts with --no-lazy-fetch, and every read has --no-optional-locks and --literal-pathspecs", () => {
     for (const [, args] of [...COMMIT_READS, ...COMMIT_STEPS]) expect(args[0]).toBe(L);
     for (const [, args] of COMMIT_READS) expect(args.slice(0, 3)).toEqual(R);
+  });
+
+  // gitglossary(7): the global literal option turns off `icase`, so each path carries `literal` itself.
+  test("the read of a name in any case keeps each path literal", () => {
+    expect(wb.anyCaseArgs(["a.txt", ":b"], "-t", "--cached", "--others")).toEqual([L, "--no-optional-locks", "ls-files", "-z", "-t", "--cached", "--others", "--", ":(icase,literal)a.txt", ":(icase,literal):b"]);
   });
 
   // Research.md R4: cherry-pick and revert pass no `--`, and no option changes Git's own message, signing, or empty-commit rule.

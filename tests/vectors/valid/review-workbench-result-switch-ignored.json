@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"switch\",\"plan\":{\"target\":{\"local\":\"refs/heads/target\"},\"trackedChanges\":0,\"unreachable\":null,\"heldBy\":null,\"choice\":\"discard\",\"inTheWay\":null,\"trackedDigest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ignoredReplaced\":2},\"workbenchToken\":\"6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b\"}"
+}

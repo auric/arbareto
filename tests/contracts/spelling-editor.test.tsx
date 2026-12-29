@@ -5,10 +5,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { commitReviewed, contractChecked } from "./bridge-contract";
+import { NO_SESSION } from "./commit-options-fake";
 import { click, itemLabel, menuItem } from "./sync-fake";
 import type { WordList, WordListState } from "../../src/frontend/spelling/word-list";
 
@@ -217,7 +219,7 @@ async function mount(setup: Setup = {}, extra: Record<string, unknown> = {}) {
   const notices: string[] = [];
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const props = { bridge: trayBridge, target: TARGET, snapshotId: crypto.randomUUID(), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, spelling: { store, engine }, ...extra };
+  const props = { bridge: trayBridge, target: TARGET, snapshotId: crypto.randomUUID(), worktreeKey: KEY, drafts, head: HEAD, staged: 1, status: null, requestTrust: async () => true, spelling: { store, engine }, session: NO_SESSION, ...extra };
   await act(async () => root.render(<CommitTray {...(props as unknown as Parameters<typeof CommitTray>[0])} />));
   const unmount = async () => {
     await act(async () => root.unmount());
@@ -901,7 +903,7 @@ describe("dictionary bytes (T058, T061, plan.md D9)", () => {
     const big = dicOf(Array.from({ length: 120_000 }, (_, i) => `слово${i}`));
     const t = await mount({ languages: ["uk"], files: { uk: { "index.aff": UKRAINIAN["index.aff"], "index.dic": big } } });
     await t.type("привіт");
-    await until(() => t.store.state().languages.get("uk") !== "loading", 5_000);
+    await until(() => t.store.state().languages.get("uk") !== "loading", READ_DEADLINE_MS);
     expect(t.store.state().languages.get("uk")).toBe("loaded");
     const size = Buffer.byteLength(big, "utf8");
     expect(size).toBeGreaterThan(1_048_576);
@@ -917,7 +919,7 @@ describe("dictionary bytes (T058, T061, plan.md D9)", () => {
     const big = dicOf(Array.from({ length: 120_000 }, (_, i) => `слово${i}`));
     const t = await mount({ languages: ["uk"], files: { uk: { "index.aff": UKRAINIAN["index.aff"], "index.dic": big } } });
     await t.type("привіт");
-    await until(() => t.store.state().languages.get("uk") !== "loading", 5_000);
+    await until(() => t.store.state().languages.get("uk") !== "loading", READ_DEADLINE_MS);
     expect(t.store.state().languages.get("uk")).toBe("loaded");
     const posted = t.worker("uk")!.posted.filter((m) => m.type === "chunk").map((m) => m.data);
     expect(posted.length).toBe(3);

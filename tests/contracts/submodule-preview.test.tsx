@@ -81,7 +81,7 @@ async function setup({ entries, change: read, work: readWork }: Setup) {
 }
 // Porcelain v2 `1` record modes mH, mI, mW: the index side holds the gitlink.
 const GITLINK = ["160000", "160000", "160000"];
-const LIB = () => entry("unstaged", "lib", { submodule: "SC..", xy: ".M", modes: GITLINK });
+const LIB = () => entry("unstaged", "lib", { submodule: "SC..", xy: ".M", modes: GITLINK, oids: [OLD, OLD] });
 
 describe("Commit view preview layout (T109 case 1, FR-069 to FR-071, FR-074)", () => {
   test("an unstaged submodule row shows the heading, the tag, Open submodule, Commit, Change, Working tree, and the list with and <n> more", async () => {
@@ -896,5 +896,136 @@ describe("T123 page cycle (FR-075, plan D19 \"Page cycle\", \"Rows across snapsh
     expect(workingTree("dep1")).toBe("modified content");
     await reads.next();
     expect(workingTree("dep1")).toBe("modified content");
+  });
+});
+
+describe("Submodule notice of a moved submodule (004 T188, 001 FR-053)", () => {
+  // `recorded`: the index object ID that the relation is for. The `LIB` record has `OLD`.
+  const related = (relation: string, recorded = OLD) => ({ ...checked("lib", false, false), relation, recorded });
+  const unchecked = (fields: object) => ({ pathBytes: b64("lib"), path: "lib", state: "unchecked", ...fields });
+  const noticeCount = () => /Count: (\d+)\./.exec(document.querySelector('[data-slot="submodule-notice"]')?.textContent ?? "")?.[1] ?? null;
+  const refresh = async () => {
+    await pressKey(document.body, "F5");
+    await settle();
+  };
+  // `paths`: the counted submodules of the workspace read. `lib` is the moved one.
+  async function mount(script: ((args: unknown[]) => unknown)[], paths = ["lib"], entries: World["entries"] = [LIB()], snapshotId?: string) {
+    const reads = slow((args) => script.shift()!(args));
+    const world = createWorld({ entries });
+    world.answers.readComparison = submoduleComparison;
+    world.answers.listRecentRepositories = recent;
+    world.answers.readSubmoduleWork = reads.answer;
+    world.answers.readWorkspace = () => succeeded({ ...snapshot(world), ...(snapshotId === undefined ? {} : { snapshotId }), submoduleNotice: { count: paths.length, paths, filter: "applied" } });
+    const double = await openCommitView(workbench, world);
+    const pages = () => double.calls.filter((c) => c.operation === "readSubmoduleWork").map((c) => (c.args[1] as { page: number }).page);
+    return { reads, world, pages };
+  }
+
+  test("a submodule that is only ahead never shows the notice, before and after the answer and in the next cycle", async () => {
+    const { reads } = await mount([work({ entries: [related("ahead")] }), work({ entries: [related("ahead")] })]);
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+    expect(text(item("Changes", "lib"))).toContain("lib");
+    await refresh();
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+  });
+
+  test.each([
+    ["not-ahead", () => related("not-ahead")],
+    ["unknown", () => related("unknown")],
+    ["unknown with a program setting", () => unchecked({ reason: "programs", relation: "unknown", recorded: OLD })],
+    ["not-located, without a relation", () => ({ pathBytes: b64("lib"), path: "lib", state: "not-located" })],
+  ])("%s counts after the answer, and the notice stays while the next cycle runs", async (_, make) => {
+    const { reads } = await mount([work({ entries: [make()] }), work({ entries: [make()] })]);
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+    await refresh();
+    expect(noticeCount()).toBe("1");
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a not-located submodule stays counted over two snapshots, and the focused button keeps the focus", async () => {
+    const gone = { pathBytes: b64("lib"), path: "lib", state: "not-located" };
+    const { reads } = await mount([work({ entries: [gone] }), work({ entries: [gone] }), work({ entries: [gone] })]);
+    await reads.next();
+    const button = document.querySelector<HTMLElement>('[data-slot="submodule-notice"] button')!;
+    button.focus();
+    for (let i = 0; i < 2; i++) {
+      await refresh();
+      expect({ count: noticeCount(), focus: document.activeElement === button }).toEqual({ count: "1", focus: true });
+      await reads.next();
+      expect({ count: noticeCount(), focus: document.activeElement === button }).toEqual({ count: "1", focus: true });
+    }
+  });
+
+  test("ahead, then behind with the same snapshotId: a full read during the running page queues one more cycle", async () => {
+    const { reads, pages } = await mount([work({ entries: [related("ahead")] }), work({ entries: [related("not-ahead")] })], ["lib"], [LIB()], fixtureId(0x5a8));
+    // Git answers the running page, then the submodule moves back. Two equal full reads end before the answer arrives.
+    await refresh();
+    await refresh();
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+    expect(pages()).toEqual([0, 0]);
+  });
+
+  test("a queued cycle of the same snapshotId starts after the last page of the running cycle", async () => {
+    const first = work({ entries: [checked("dep", false, false)], next: 1 });
+    const { reads, pages } = await mount([first, work({ entries: [related("ahead")] }), first, work({ entries: [related("not-ahead")] })], ["lib"], [LIB()], fixtureId(0x5a8));
+    await refresh();
+    for (let i = 0; i < 4; i++) await reads.next();
+    expect(pages()).toEqual([0, 1, 0, 1]);
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("ahead, then another recorded commit in a new snapshot: the old answer hides nothing", async () => {
+    const { reads, world } = await mount([work({ entries: [related("ahead")] }), work({ entries: [related("not-ahead", NEW)] })]);
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+    world.entries = [entry("unstaged", "lib", { submodule: "SC..", xy: ".M", modes: GITLINK, oids: [NEW, NEW] })];
+    await refresh();
+    expect(noticeCount()).toBe("1");
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a failed work read counts the moved submodule", async () => {
+    const { reads } = await mount([() => rejected("TRUST_REQUIRED")]);
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("an uninitialized submodule shows the notice at once, and an ahead one beside it never counts", async () => {
+    const { reads } = await mount([work({ entries: [related("ahead")] })], ["lib", "solo"]);
+    expect(noticeCount()).toBe("1");
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a deleted submodule folder shows the notice at once", async () => {
+    await mount([work({ entries: [] })], ["lib"], [entry("unstaged", "lib", { submodule: "SC..", xy: ".D", modes: ["160000", "160000", "000000"] })]);
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a moved submodule that the notice does not name takes nothing from the count", async () => {
+    const { reads } = await mount([work({ entries: [related("ahead")] })], ["solo"]);
+    expect(noticeCount()).toBe("1");
+    await reads.next();
+    expect(noticeCount()).toBe("1");
+  });
+
+  test("a moved submodule on a later page counts only when its page or the cycle end gives no proof", async () => {
+    const { reads } = await mount([work({ entries: [checked("dep", false, false)], next: 1 }), work({ entries: [related("not-ahead")] })]);
+    await reads.next();
+    expect(noticeCount()).toBeNull();
+    await reads.next();
+    expect(noticeCount()).toBe("1");
   });
 });

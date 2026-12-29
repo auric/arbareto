@@ -19,12 +19,13 @@ import { FIXED_IDENTITY, fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } fr
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import type { GitHost } from "../git/remote-fixtures";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslExec, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { ensurePerfFixture, PERF_CACHE_ROOT, PERF_M, type CachedPerfFixture } from "./perf-fixtures";
 import { copyRd, ensureRd, RD_BRANCHES, RD_COMBINED_RUNS, RD_NAMES, RD_ONLY_COMMITS, RD_REMOTE, RD_REMOTE_RUNS, RD_RUNS, type CachedRd } from "./remote-delete-fixture";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, type Element } from "./uia";
@@ -378,21 +379,21 @@ async function inputs(c: Cdp, label: string): Promise<Inputs> {
 }
 
 describe.skipIf(process.platform !== "win32")("T020 packaged remote branch delete budgets", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
+  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, `readAppFolder` gives the rule.
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -500,7 +501,7 @@ describe.skipIf(process.platform !== "win32")("T020 packaged remote branch delet
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A failed start stops its app, so the next case can start one.
     try {
-      await uia(app.pid, "Select Git", ControlType.Button, invoke);
+      await selectGit(app.pid);
       await uia(app.pid, "Use this Git", undefined, invoke);
       const c = await connectPage(port, MAX_WAIT_MS);
       sockets.add(c);

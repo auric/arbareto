@@ -79,7 +79,7 @@ describe("probe P3: OpenSSH prompts in a background fetch", () => {
         expect(end.payload.failures?.map((f) => f.remote).toSorted()).toEqual(["keyed", "origin"]);
         for (const f of end.payload.failures!) {
           expect(f.exitCode).toBeDefined();
-          expect(f.exitCode).not.toBe(0);
+          expect(f.exitCode).toBeGreaterThan(0);
         }
         await apps.end(s);
       } finally {

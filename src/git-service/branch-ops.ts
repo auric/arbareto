@@ -6,14 +6,15 @@
 
 import { branchNameRefusal } from "../contracts/branch-name";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
-import { headRefExistsArgs, isObjectId, isRefName } from "./commands";
+import { EMPTY_TREE, headRefExistsArgs, isObjectId, isRefName } from "./commands";
 import { createCollector } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
-import { deleteFacts, heldElsewhere, readWorktrees, refTarget, unavailable, unresolvedRefusal, type DeleteFacts, type Refused } from "./ref-facts";
+import { asks, ignoredPlan, keepCheck, NONE_IGNORED, type Ignored } from "./in-the-way";
+import { deleteFacts, fileCheck, heldElsewhere, listedElsewhere, operationRefusal, readWorktrees, refTarget, unavailable, unresolvedRefusal, type DeleteFacts, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
-import { refKey } from "./sync-review";
+import { copyRefs, dropRef, refKey, type RefListing } from "./sync-review";
 import { branchNameCheckArgs, createArgs, createSwitchArgs, deleteRefArgs, removeBranchSectionArgs, renameArgs } from "./workbench-commands";
 import { killed, registerWorkbenchAction, conclude, type StepEnd, type WorkbenchRun } from "./workbench-review";
 
@@ -55,7 +56,7 @@ export async function newName(ctx: ObserveContext, name: string): Promise<Fact<n
 }
 
 // Contract Δ3 `runWorkbench` step 4 for a ref action. `expect` holds the refs and HEAD that the action intends.
-export async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: Map<string, string>; head: Head }): Promise<void> {
+export async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: RefListing; head: Head }): Promise<void> {
   const settled = await r.reconcile(ends);
   if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
   const o = await observe(r.q, killed(ends));
@@ -78,21 +79,25 @@ export async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], e
 
 // ---- Create branch here ----
 
-registerWorkbenchAction("create-branch", {
+registerWorkbenchAction<"create-branch", { absent: true; ignoredReplaced: Ignored }>("create-branch", {
   precheck: (p, w) => nameRefusal(p.name) ?? (isObjectId(p.start, w.objectFormat) ? null : { refused: "INVALID_REQUEST" }),
-  async observe(ctx, p) {
+  async observe(ctx, p, { head }) {
     const fresh = await newName(ctx, p.name);
     if (!("value" in fresh)) return fresh;
+    // FR-015: the checkout of the new branch keeps the changes, as Switch with Keep does.
+    const way = p.switchTo ? await keepCheck(ctx, head.state === "unborn" ? EMPTY_TREE[ctx.workspace.objectFormat] : head.oid, p.start, "guard") : { value: NONE_IGNORED };
+    if (!("value" in way)) return way;
     // Data-model §2: the name, the start object ID, and the absent target ref.
-    return { bound: { absent: true }, plan: { name: p.name, start: p.start, switchTo: p.switchTo } };
+    return { bound: { absent: true, ignoredReplaced: way.value }, plan: { name: p.name, start: p.start, switchTo: p.switchTo, ...ignoredPlan(way.value) } };
   },
   started: () => "create-branch",
-  async run(r, p) {
+  async run(r, p, b) {
     const of = r.ctx.workspace.objectFormat;
     const ref = `${HEADS}${p.name}`;
     // git-branch(1) `branch.autoSetupMerge`: an object ID start point gets no upstream.
-    const end = await r.step(p.switchTo ? createSwitchArgs(p.name, p.start, of) : createArgs(p.name, p.start, of), "branch");
-    const refs = new Map(r.before.refs).set(refKey(ref), p.start);
+    const end = await r.step(p.switchTo ? createSwitchArgs(p.name, p.start, of, false, !asks(b.ignoredReplaced)) : createArgs(p.name, p.start, of), "branch");
+    const refs = copyRefs(r.before.refs);
+    refs.oids.set(refKey(ref), p.start);
     await settle(r, "create-branch", [end], { refs, head: p.switchTo ? { state: "branch", target: ref, oid: p.start } : r.common.head });
   },
 });
@@ -112,14 +117,21 @@ registerWorkbenchAction("rename-branch", {
     if (!("value" in worktrees)) return worktrees;
     const unknown = unresolvedRefusal(worktrees.value.records);
     if (unknown !== null) return unknown;
+    // builtin/branch.c `reject_rebase_or_bisect_branch`. A branch that another worktree has checked out stays free, because Git moves that HEAD too.
+    const used = operationRefusal(worktrees.value.records, p.ref, "checkout");
+    if (used !== null) return used;
+    const named = listedElsewhere(worktrees.value.records, p.ref);
+    if (named !== null) return named;
+    const file = await fileCheck(ctx, p.ref);
+    if (!("value" in file)) return file;
     return { bound: { oid: oid.value }, plan: { ref: p.ref, oid: oid.value, name: p.name } };
   },
   started: () => "rename-branch",
   async run(r, p, b: { oid: string }) {
     const end = await r.step(renameArgs(short(p.ref), p.name), "branch");
-    const refs = new Map(r.before.refs);
-    refs.delete(refKey(p.ref));
-    refs.set(refKey(`${HEADS}${p.name}`), b.oid);
+    const refs = copyRefs(r.before.refs);
+    dropRef(refs, refKey(p.ref));
+    refs.oids.set(refKey(`${HEADS}${p.name}`), b.oid);
     // builtin/branch.c `copy_or_rename_branch` moves the HEAD of each worktree that holds the branch.
     const h = r.common.head;
     await settle(r, "rename-branch", [end], { refs, head: h.state !== "detached" && h.target === p.ref ? { ...h, target: `${HEADS}${p.name}` } : h });
@@ -155,8 +167,8 @@ registerWorkbenchAction("delete-branch", {
   started: () => "delete-branch",
   async run(r, p, b: DeleteBound) {
     const ends = await deleteSteps(r, p.ref, b);
-    const refs = new Map(r.before.refs);
-    refs.delete(refKey(p.ref));
+    const refs = copyRefs(r.before.refs);
+    dropRef(refs, refKey(p.ref));
     await settle(r, "delete-branch", ends, { refs, head: r.common.head });
   },
 });

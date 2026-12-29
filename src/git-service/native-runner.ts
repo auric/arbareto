@@ -29,6 +29,8 @@ import {
   SaveCloseReply,
   SaveOpenReply,
   SaveWriteReply,
+  OpenFolderReply,
+  OpenTerminalReply,
   ShadowReply as ShadowReplySchema,
   ShellOpenReply,
   StartedReply as StartedReplySchema,
@@ -36,8 +38,9 @@ import {
   TerminalReply as TerminalReplySchema,
   WslDistrosReply,
   WslFilesReply,
+  decodedBytes,
 } from "../contracts/channel";
-import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, READ_DEADLINE_MS, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
+import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, READ_DEADLINE_MS, TRUST_DIGEST_FILE_BYTES, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
 import { isChannelPath, isIdentifier } from "../contracts/operations";
 import { isObject } from "../contracts/strict-json";
 import {
@@ -124,6 +127,8 @@ function factFits(request: FileFactsRequest, fact: FileFact, components: number)
   if (fact.kind === "error") return fact.component <= components;
   if (fact.kind !== "file") return true;
   if ((fact.bytes !== undefined) !== (request.content === true && fact.digest !== undefined)) return false;
+  // Feature 026 contract Δ2: only a `large` request takes more than 1 MiB. The reply schema holds the larger bound.
+  if (fact.bytes !== undefined && request.large !== true && decodedBytes(fact.bytes) > TRUST_DIGEST_FILE_BYTES) return false;
   // Feature 008 contract Δ6: `detail` adds `links` to each file fact, and only `detail` does. A `stream` digest has no bound.
   if ((fact.links !== undefined) !== (request.detail === true) || (request.stream === true && fact.bound !== undefined)) return false;
   return request.digest ? fact.digest !== undefined || fact.bound !== undefined : fact.digest === undefined && fact.bound === undefined;
@@ -302,16 +307,15 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
   return {
     async run(call) {
       checkCall(call);
-      // Feature 023 plan.md D13: the shell has no `rebase` policy yet. A fallback to `integrate` would start the user's sequence editor.
-      if (call.rebasePlan !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase policy");
       const input = call.input?.length ? call.input : undefined;
       const streamed = input && input.length > INLINE_PROCESS_INPUT_BYTES ? input : undefined;
-      const { context, operationId, environmentPolicy, transaction, script, limits } = call;
+      const { context, operationId, environmentPolicy, transaction, script, planId, limits } = call;
       const body = {
         type: "run",
         operationId,
         ...context,
         ...(script ? { script } : {}),
+        ...(planId === undefined ? {} : { planId }),
         arguments: [...call.arguments],
         ...(streamed ? { inputBytes: streamed.length } : input ? { input: input.toBase64() } : {}),
         environmentPolicy,
@@ -578,6 +582,27 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
       checkSyncRequest("shellOpen", request);
       return ask("process", { type: "shellOpen", ...request }, (r) => {
         const reply = ShellOpenReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // Feature 018 contract Δ2.
+    async openTerminal(request) {
+      checkSyncRequest("openTerminal", request);
+      return ask("process", { type: "openTerminal", ...request }, (r) => {
+        const reply = OpenTerminalReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    async openFolder(request) {
+      checkSyncRequest("openFolder", request);
+      return ask("process", { type: "openFolder", ...request }, (r) => {
+        const reply = OpenFolderReply.safeParse(r);
         if (!reply.success) return undefined;
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;

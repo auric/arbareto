@@ -32,7 +32,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   1. HEAD (`unborn`, `detached`).
   2. `indexState` (`CONFLICTED`).
   3. `cat-file --batch-command` `info <oid>^{commit}` (`UNKNOWN_TARGET`).
-  4. `rev-list --count <target>..HEAD` and `rev-list --count HEAD..<target>`.
+  4. `rev-list --left-right --count HEAD...<target> --`: the commits that leave, a TAB, and the commits that arrive. Changed (2026-12-22, T026): one process replaces two. The numbers of this list give the order of the refusals, and a deadline decides first. Reads 4 and 5 start after reads 2 and 3 end, and they run beside `trackedStatus`. At most 4 review reads run at once. Read 7 starts after all other reads end.
   5. `rev-list --count HEAD --not <target> --exclude=<branch> --branches --tags --remotes`.
   6. The force note, then `trackedStatus`.
   7. Hard only: `diff-index --cached -R -z --no-renames --name-status <target> --` and the 004 in-the-way facts (`limit`, `UNTRACKED_IN_WAY`). Note (2026-11-06): the read is `diff-index -R -z --no-renames --name-status <target> --`, without `--cached`, so it compares the target with the working files (plan D4 read 7, research R2 P17). For each ignored folder in the way, `ls-files -z --others --ignored --exclude-standard -- <folders>` runs. A record that ends with `/` and has a `.git` file or folder gives `UNTRACKED_IN_WAY` with that folder path (P18). Note (2026-11-06): `ls-files -z -v` runs at the same time as the listing. Each entry with the tag `h` (assume-unchanged) is a candidate path, as a listed `M` path (P19). A record with another tag than `H`, `S`, `M`, `h`, `s`, or `m` gives `MALFORMED_GIT_OUTPUT`. Changed (2026-12-05, 004 T182): the listing uses `--raw` in place of `--name-status`. A folder at a path where the target records a gitlink is not in the way (plan D4 read 7). Changed (2026-12-05, 004 T182): the listing also passes `--ignore-submodules=dirty`, because a `submodule.<name>.ignore` value dropped the gitlink record (004 research R4).
@@ -51,11 +51,13 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   5. The mainline rule (`mainline-needed`, `not-merge`, `INVALID_REQUEST`).
   6. Cherry-pick only: `merge-base --is-ancestor <oid> HEAD`. 0 gives `already-on-branch`. 1 passes. Another exit gives `GIT_FAILED`.
   7. `trackedChanges()` (`dirty-tree`).
+  8. Amended (2026-12-22, 017 T035 to T038): the in-the-way check of Reset Hard for the paths that the first commit or the revert writes (`limit`, `UNTRACKED_IN_WAY`). The plan holds `ignoredReplaced`, 1 or more, only when Git replaces ignored files.
 - Plans: `ResetPlan`, `CreateTagPlan`, `CherryPickPlan`, and `RevertCommitPlan` (data-model §3).
 
 ### `runWorkbench` (004 Δ3)
 
 - Every action: the frame's full observation again. A difference gives `STALE_REVIEW`. Then the step. Then a fresh `observe` and the outcome mapping of data-model §4.
+  - Accepted (2026-12-23, T026): Mixed and Hard run the index comparison (`diff-index --cached --quiet <target> --`) beside the other reads after the reset. A deadline of this comparison closes the reads that still run. Then the outcome is `unknown`, and the result names no head, no refs, and no tracked changes. Before, a run with another ref change gave `failed-with-effects` there, because it did not start the comparison. This case never reports a false success.
 - Steps:
   - `reset`: `[L, "reset", "--quiet", "--no-recurse-submodules", "--<mode>", oid, "--"]`.
   - `create-tag` lightweight: `[L, "tag", "--end-of-options", name, oid]`.
@@ -76,6 +78,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - A `.git/sequencer` marker refuses Abort and Continue with `sequence`. The fact comes from the status reader marker facts.
 - Continue refuses with `CONFLICTED` while unmerged > 0, and with `nothing-to-commit` when `diff-index --cached --quiet HEAD --` gives exit 0.
 - An Abort or a Continue that ends with the stop still in place gives `integration: { state: "stopped", operation, unmerged }` with `operation` `cherry-picking` or `reverting`. Only the actions `abort` and `continue` carry a pick stop in `integration`. A pull or an integrate stops only in a merge or a rebase.
+- Amended (2026-12-22, 017 T035 to T038): `abort` binds and returns `discards` and `ignoredReplaced`. An untracked file in the way gives `UNTRACKED_IN_WAY`. A stopped `abort` carries `outputTail` (017 contract Δ4).
 - A pick state with an unreadable sequencer fact refuses Abort and Continue with `unknown-operation`.
 - The Abort phase is `sync-cherry-pick` or `sync-revert`. The outcome follows the 003 rule of `runConflictAction` (`sync-integrate.ts:347-351`).
 

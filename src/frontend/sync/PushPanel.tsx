@@ -3,12 +3,13 @@
 
 import { Cancel01Icon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import type { SyncPlan } from "../../contracts/envelope";
 import { IconButton } from "../components/icon-button";
 import { Button } from "../components/ui/button";
 import { branchName } from "../history/HistoryView";
+import { labelColumns } from "../layout/fonts";
 
 // Feature 003 spec FR-014 and FR-016, plan.md D4 step 0, contract Δ3 `reviewSync` (`needsDestination`), and the approved "Push panel" mockup.
 
@@ -23,28 +24,39 @@ export type PushPanelProps = {
   /** The explicit start. It sends `reviewSync {action: "push", destination}`. */
   onPush(choice: PushChoice): void;
   onCancel(): void;
+  /** Runs after a close when the opener left and no element has the focus. */
+  onFocusLost?(): void;
 };
 
 /**
  * The docked push panel. Plan.md D4 step 1: without a prefill, the remote is `origin` when `git remote` lists it, as git-push(1) documents.
  * Otherwise the user chooses.
  */
-export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
+export function PushPanel({ branch, plan, onPush, onCancel, onFocusLost }: PushPanelProps) {
   const ids = { heading: useId(), branch: useId(), full: useId(), note: useId(), reason: useId() };
   const [remote, setRemote] = useState<string | null>(plan.prefill?.remote ?? (plan.remotes.includes("origin") ? "origin" : null));
   const [name, setName] = useState(plan.prefill?.ref.startsWith("refs/heads/") ? branchName(plan.prefill.ref) : branch);
   const [upstream, setUpstream] = useState(plan.setUpstream);
   const reason = remote === null ? "Choose a remote." : name.trim() === "" ? "Enter the remote branch name." : null;
   const section = useRef<HTMLElement>(null);
+  const lost = useRef(onFocusLost);
+  lost.current = onFocusLost;
+  const opener = useRef<Element | null>(null);
   // Focus moves into the panel at open and back to the opener at close.
   useLayoutEffect(() => {
-    const opener = document.activeElement;
+    opener.current = document.activeElement;
     const radios = [...(section.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])];
     (radios.find((r) => r.checked) ?? radios[0])?.focus();
-    return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
   }, []);
+  // The panel can close by itself, so a focus outside it stays. The passive cleanup runs after the commit workspace shows again.
+  useEffect(
+    () => () => {
+      const gone = () => document.activeElement === null || document.activeElement === document.body || !document.activeElement.isConnected;
+      if (gone() && opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+      if (gone()) lost.current?.();
+    },
+    [],
+  );
   return (
     <section
       ref={section}
@@ -52,7 +64,7 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
       aria-labelledby={ids.heading}
       className="flex h-full min-h-0 flex-col"
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         onCancel();
       }}
@@ -70,8 +82,8 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
         }}
       >
         <p className="text-muted-text">{plan.setUpstream ? "This branch has no upstream. Choose where the push goes." : "Git's push configuration names no single destination for this branch. Choose one."}</p>
-        <fieldset className="grid items-start gap-x-3 gap-y-1" style={{ gridTemplateColumns: "110px minmax(0, 1fr)" }}>
-          <legend className="float-left w-[110px]">Remote</legend>
+        <fieldset className="grid items-start gap-x-3 gap-y-1" style={{ gridTemplateColumns: labelColumns(110) }}>
+          <legend className="float-left">Remote</legend>
           <div className="flex flex-col gap-1">
             {plan.remotes.map((r) => (
               <label key={r} className="flex items-center gap-2">
@@ -81,7 +93,7 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
             ))}
           </div>
         </fieldset>
-        <div className="grid items-center gap-3" style={{ gridTemplateColumns: "110px minmax(0, 1fr)" }}>
+        <div className="grid items-center gap-3" style={{ gridTemplateColumns: labelColumns(110) }}>
           <label htmlFor={ids.branch}>Remote branch</label>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <input
@@ -108,11 +120,11 @@ export function PushPanel({ branch, plan, onPush, onCancel }: PushPanelProps) {
           </span>
         </div>
         <div className="flex items-center gap-2" style={{ paddingLeft: 122 }}>
-          <Button type="submit" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : ids.reason}>
-            Push
-          </Button>
           <Button type="button" variant="outline" onClick={onCancel}>
             Cancel
+          </Button>
+          <Button type="submit" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : ids.reason}>
+            Push
           </Button>
           {reason === null ? null : (
             <span id={ids.reason} className="text-muted-text">

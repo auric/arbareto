@@ -138,6 +138,110 @@ async function progress(run: { args: unknown[] }, phase: string) {
   await settle();
 }
 
+describe("a review that ends after another repository opened (001 plan.md Closing)", () => {
+  const away = async (name: string) => {
+    const world = deleteWorld();
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    await del(name);
+    const review = double.pending("reviewSync") ?? double.pending("reviewWorkbench");
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    return { double, review, before: text(document.body) };
+  };
+
+  test("the delete question of a remote branch does not open there", async () => {
+    const { review, before } = await away("origin/feature");
+    await answer(review, reviewed(plan(3)));
+    expect(alertDialog() === null).toBe(true);
+    expect(text(document.body)).toBe(before);
+  });
+
+  test("the trust question of the review does not open there", async () => {
+    const { double, review, before } = await away("origin/feature");
+    await answer(review, { requestId: fixtureId(0x5ff), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(double.count("approveTrust")).toBe(0);
+    expect(text(document.body)).toBe(before);
+  });
+
+  test("the trust question of a merged-branches review does not open there", async () => {
+    const world = deleteWorld();
+    delete world.answers.reviewWorkbench;
+    const double = await mountWorkbench(workbench, world);
+    await contextMenu(await sidebarRow("origin/feature"));
+    await click(openMenuItems().find((i) => itemLabel(i).startsWith("Delete branches merged into"))!);
+    const review = double.pending("reviewWorkbench");
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    await answer(review, { requestId: fixtureId(0x5ff), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(double.count("approveTrust")).toBe(0);
+  });
+
+  test("an upstream change that ends closes no upstream panel there", async () => {
+    const world = deleteWorld();
+    const plan = { branch: "refs/heads/feature", upstream: "", remote: null, merge: null, remoteMissing: false, chosen: null };
+    world.answers.reviewWorkbench = () => succeeded({ action: "set-upstream", plan, workbenchToken: TOKEN });
+    const double = await mountWorkbench(workbench, world);
+    const panel = () => document.querySelector('[data-slot="upstream-panel"]') !== null;
+    const openPanel = async () => {
+      await contextMenu(await sidebarRow("feature"));
+      await click(openMenuItems().find((i) => itemLabel(i) === "Set upstream…")!);
+      await settle();
+    };
+    await openPanel();
+    await click(button("Set upstream (Ctrl+Enter)"));
+    const run = double.pending("runWorkbench")!;
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    await openPanel();
+    expect(panel()).toBe(true);
+    await answer(run, succeeded({ action: "set-upstream", branch: "refs/heads/feature", upstream: "refs/remotes/origin/feature" }));
+    expect(panel()).toBe(true);
+  });
+
+  test("a merge that ends closes no Merge panel there", async () => {
+    const world = deleteWorld();
+    const source = { ref: "refs/remotes/origin/feature", oid: oid(2) };
+    const facts = { ahead: 2, behind: 2, fastForward: false, mergeFf: { value: "true", source: "default" } };
+    world.answers.reviewWorkbench = () => succeeded({ action: "merge", plan: { source, result: "merge", noFastForward: false, noCommit: false, preview: "Merge\n", message: null, facts }, workbenchToken: TOKEN });
+    const double = await mountWorkbench(workbench, world);
+    const panel = () => document.querySelector('[data-slot="integrate-panel"]') !== null;
+    const openPanel = async () => {
+      await contextMenu(await sidebarRow("origin/feature"));
+      await click(openMenuItems().find((i) => itemLabel(i).startsWith("Merge into current"))!);
+      await settle();
+    };
+    await openPanel();
+    await click(button("Merge (Ctrl+Enter)"));
+    const run = double.pending("runWorkbench");
+    expect(run === undefined).toBe(false);
+    await press(window, "o", { ctrlKey: true });
+    await answer(double.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    await settle();
+    await openPanel();
+    expect(panel()).toBe(true);
+    const head = { state: "branch", target: "refs/heads/main", oid: oid(1) };
+    await answer(run, succeeded({ action: "merge", head, refs: [], operationState: "normal", unmerged: 0, stash: null }));
+    expect(panel()).toBe(true);
+  });
+
+  test("the delete question of a local branch does not open there", async () => {
+    const { review, before } = await away("feature");
+    await answer(review, succeeded({ action: "delete-branch", plan: { ref: "refs/heads/feature", oid: oid(4), onlyHere: 0, reflogKeeps: true, heldBy: null, current: false }, workbenchToken: TOKEN }));
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]') === null).toBe(true);
+    expect(text(document.body)).toBe(before);
+  });
+
+  test("the refusal of the review does not show there", async () => {
+    const { review, before } = await away("origin/feature");
+    await answer(review, refused("SYNC_UNAVAILABLE", { reason: "remote-helper" }));
+    expect(text(document.body)).toBe(before);
+  });
+});
+
 describe("entry points (plan D1, FR-001)", () => {
   test("the remote-tracking menu holds X1 in group 2 before the 017 G20 item, in the danger style, with the trash icon and the key text Del", async () => {
     await mountWorkbench(workbench, deleteWorld());
@@ -365,6 +469,7 @@ describe("refusals (plan D4, FR-004, SC-011)", () => {
     ["X14 default-unknown", "SYNC_UNAVAILABLE", { reason: "default-unknown", remote: "origin" }, X14],
     ["X13 with the remote of the refusal", "SYNC_UNAVAILABLE", { reason: "default-branch", remote: "fork" }, "origin/feature is the default branch of fork. Arbareto does not delete the default branch of a remote."],
     ["X14 with the remote of the refusal", "SYNC_UNAVAILABLE", { reason: "default-unknown", remote: "fork" }, "Arbareto cannot tell the default branch of fork. Fetch fork, or run git remote set-head fork --auto, then try again."],
+    ["X14 with a remote name that a shell reads", "SYNC_UNAVAILABLE", { reason: "default-unknown", remote: "x&calc&" }, "Arbareto cannot tell the default branch of x&calc&. Fetch x&calc&, then try again."],
     ["X15 no-remote-branch", "SYNC_UNAVAILABLE", { reason: "no-remote-branch" }, "No fetch refspec of exactly one remote maps origin/feature to a remote branch, so Arbareto cannot name it."],
     ["X16 not-upstream", "SYNC_UNAVAILABLE", { reason: "not-upstream" }, "origin/feature is no longer the upstream of feature. Close this dialog, then try again."],
     ["X31 remote-helper", "SYNC_UNAVAILABLE", { reason: "remote-helper" }, X31],

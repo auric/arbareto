@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "terminal": {
+      "type": "string",
+      "enum": [
+        "windowsTerminal",
+        "pwsh",
+        "windowsPowerShell",
+        "gitBash"
+      ]
+    },
+    "fonts": {
+      "type": "object",
+      "properties": {
+        "uiSize": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 20
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "codeSize": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 20
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "codeFont": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "uiSize",
+        "codeSize",
+        "codeFont"
+      ],
+      "additionalProperties": false,
+      "title": "SetFontsPayload"
+    },
+    "updateCheck": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "terminal",
+    "fonts",
+    "updateCheck"
+  ],
+  "additionalProperties": false,
+  "title": "ToolSettings"
+}

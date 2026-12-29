@@ -18,10 +18,10 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { languageFixture } from "../support/language-fixture";
 import type { CatalogEntry } from "../../src/contracts/dictionaries";
-import { MOD, type Cdp } from "./cdp";
+import { assertTextScale, MOD, stillPicture, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke, type KeyEvent as InputEvent } from "./inject";
-import { appEnv, COMMIT_VIEW, powershellJson } from "./installed-app";
+import { appEnv, COMMIT_VIEW, HOOK_LIMIT_MS, powershellJson, windowsTextSize } from "./installed-app";
 import {
   ACTION_WAIT_MS,
   browserVersion,
@@ -135,14 +135,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
 
 // The text contrast in each element, measured in a CDP screenshot at device pixels (T179 `measure`).
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -265,10 +265,8 @@ async function scrollToLine(c: Cdp, field: Element, line: number, word: string):
   expect({ word, line, top, inside }).toEqual({ word, line, top, inside: true });
 }
 const within1 = (a: Rect, b: Rect) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1 && Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1;
-
-// Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
-const textScale = () => (powershellJson(`$v = (Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Accessibility' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v })`) as number);
+// Research.md R12 N4: a right-to-left edge is the sum of two character offsets, and Chromium rounds each offset to a whole device pixel.
+const rtlEdges = (a: Rect, b: Rect) => [a.x - b.x, a.y - b.y, a.x + a.width - b.x - b.width, a.y + a.height - b.y - b.height].every((d) => Math.abs(d) < 2);
 
 // Get-WinUserLanguageList: an `InputMethodTips` entry with LANGID 0411 is a Japanese input method.
 const japaneseIme = () => (powershellJson(`ConvertTo-Json -Compress -InputObject @(Get-WinUserLanguageList | ForEach-Object { $_.InputMethodTips } | Where-Object { $_ -like '0411:*' }).Count`) as number) > 0;
@@ -278,7 +276,7 @@ const installed = p.installed;
 const reason = p.reason;
 
 describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const sessions = new Set<Session>();
   afterAll(() => {
     for (const s of sessions) {
@@ -286,7 +284,7 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
       s.app.stop();
     }
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -457,9 +455,33 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
     caseTimeout(40),
   );
 
+  // T439: Tab from the message field reaches the Commit button, and the browser scrolls the whole button into view. CommitTray.tsx keeps a disabled Commit focusable.
+  // Each ancestor whose overflow is not `visible` clips the button, and so does the window. A scroll offset can round by less than 1 px.
+  // At the end, the focus and every scroll offset have their old values, as the N4 steps need.
+  async function commitButtonInView(c: Cdp, scale: number): Promise<void> {
+    const button = `document.querySelector('[data-section=composer] button[aria-keyshortcuts="Control+Enter"]')`;
+    const active = `document.activeElement === ${button}`;
+    await c.evaluate(`(() => { window.__t439Focus = document.activeElement; window.__t439Scroll = []; for (let e = ${button}.parentElement; e !== null; e = e.parentElement) window.__t439Scroll.push([e, e.scrollLeft, e.scrollTop]); ${FIELD}.focus({ preventScroll: true }); return true; })()`);
+    let tabs = 0;
+    for (; tabs < 12 && !(await c.evaluate<boolean>(active)); tabs++) await press(c, "Tab");
+    const focused = await c.evaluate<boolean>(active);
+    await settle(c);
+    type Edges = { left: number; top: number; right: number; bottom: number };
+    const { rect, clips } = await c.evaluate<{ rect: Edges; clips: (Edges & { name: string })[] }>(
+      `(() => { const r = ${button}.getBoundingClientRect(); const clips = [{ name: 'window', left: 0, top: 0, right: innerWidth, bottom: innerHeight }];
+        for (let e = ${button}.parentElement; e !== null && e !== document.body; e = e.parentElement) { const st = getComputedStyle(e); if (st.overflowX === 'visible' && st.overflowY === 'visible') continue; const b = e.getBoundingClientRect(); const left = b.left + e.clientLeft; const top = b.top + e.clientTop; clips.push({ name: e.dataset.section ?? e.dataset.slot ?? e.tagName, left, top, right: left + e.clientWidth, bottom: top + e.clientHeight }); }
+        return { rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, clips }; })()`,
+    );
+    const cut = clips.filter((v) => rect.left < v.left - 1 || rect.top < v.top - 1 || rect.right > v.right + 1 || rect.bottom > v.bottom + 1).map((v) => v.name);
+    console.log(`RECORD T439 ${scale}% Commit button: focused=${focused} tabs=${tabs} rect=${js(rect)} clips=${js(clips)} cut=${js(cut)}`);
+    expect({ scale, focused, composer: clips.some((v) => v.name === "composer"), cut }).toEqual({ scale, focused: true, composer: true, cut: [] });
+    await c.evaluate(`(() => { document.activeElement.blur(); window.__t439Focus.focus({ preventScroll: true }); delete window.__t439Focus; for (const [e, left, top] of window.__t439Scroll) { e.scrollLeft = left; e.scrollTop = top; } delete window.__t439Scroll; return true; })()`);
+    await settle(c);
+  }
+
   // N4 on the current text scale. With `fa`, the text adds a Persian line (spec SC-009).
   async function n4(fa: CatalogEntry | null): Promise<void> {
-    const scale = textScale();
+    const scale = windowsTextSize();
     console.log(`OBSERVATION ${TASK}: N4 text scale ${scale}%`);
     const persian = fa === null ? null : languageFixture(cachedText(fa, "index.aff"), cachedText(fa, "index.dic"));
     const persianLine = persian === null ? null : `${persian.positives[0]} ${persian.negatives[0]} ${persian.positives[1]}`;
@@ -469,11 +491,21 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
       setSpelling(profile, { enabled: true, languages: ["en", "fa"] });
     });
     try {
+      await assertTextScale(s.c, `${TASK} N4${fa === null ? "" : " Persian"} ${scale}%`, scale);
       await toCommitView(s);
       const text = persianLine === null ? N4_TEXT : `${N4_TEXT}
 ${persianLine}`;
       const marks = persianLine === null ? N4_MARKS : [...N4_MARKS, persian!.negatives[0]!];
       await marked(s, text, marks);
+      // T439: the message field keeps two lines, and the composer shows the whole field at scroll 0. Chromium clips the UIA rects to that box, so N4 needs both.
+      const box = await s.c.evaluate<{ client: number; line: string; field: { x: number; y: number; right: number; bottom: number }; composer: { x: number; y: number; right: number; bottom: number } }>(
+        `(() => { const f = ${FIELD}; const p = f.closest('[data-section=composer]'); p.scrollTop = 0; const r = f.getBoundingClientRect(); const b = p.getBoundingClientRect(); const x = b.left + p.clientLeft; const y = b.top + p.clientTop; return { client: f.clientHeight, line: getComputedStyle(f).lineHeight, field: { x: r.left, y: r.top, right: r.right, bottom: r.bottom }, composer: { x, y, right: x + p.clientWidth, bottom: y + p.clientHeight } }; })()`,
+      );
+      const least = Math.floor(2 * Number.parseFloat(box.line) + 8);
+      console.log(`RECORD T439 ${scale}%: field clientHeight=${box.client} least=${least} lineHeight=${box.line} field=${js(box.field)} composer=${js(box.composer)}`);
+      const inside = box.field.x >= box.composer.x && box.field.y >= box.composer.y && box.field.right <= box.composer.right && box.field.bottom <= box.composer.bottom;
+      expect({ scale, twoLines: box.client >= least, inside }).toEqual({ scale, twoLines: true, inside: true });
+      await commitButtonInView(s.c, scale);
       await physical(async () => {
         const field = await find(s.app.pid, MESSAGE, MAX_WAIT_MS, ControlType.Edit);
         try {
@@ -486,8 +518,9 @@ ${persianLine}`;
               const r = textRects(field, word);
               return r !== null && r.length > 0 && r;
             });
+            const near = word === persian?.negatives[0] ? rtlEdges : within1;
             console.log(`OBSERVATION ${TASK}: N4 scale=${scale} word=${word} uia=${js(ranges)} mirror=${js(rect)}`);
-            expect({ word, one: ranges.length === 1, within: ranges.length === 1 && within1(ranges[0]!, rect) }).toEqual({ word, one: true, within: true });
+            expect({ word, one: ranges.length === 1, within: ranges.length === 1 && near(ranges[0]!, rect) }).toEqual({ word, one: true, within: true });
           }
         } finally {
           field.release();
@@ -501,7 +534,7 @@ ${persianLine}`;
   test.skipIf(reason !== null)(
     "N4, Q13: at the current text scale, the UIA TextPattern rect of each marked word equals its mirror span rect within 1 device pixel",
     async () => {
-      const scale = textScale();
+      const scale = windowsTextSize();
       for (const other of SCALES.filter((v) => v !== scale)) console.log(`SKIP ${TASK} N4 at ${other}%: missing capability text-scale-${other} (unverified; set Settings > Accessibility > Text size to ${other}% and run again)`);
       await n4(null);
     },
@@ -511,7 +544,7 @@ ${persianLine}`;
   const { entry: fa, skip: faCache } = cachedEntry("fa");
   const faSkip = reason ?? faCache;
   if (faSkip !== null) console.log(`SKIP ${TASK} N4 Persian line: ${faSkip} (unverified)`);
-  test.skipIf(faSkip !== null)("N4, Q13, SC-009: at the current text scale, each mark of a Persian line has the UIA TextPattern rect of its mirror span within 1 device pixel", () => n4(fa), caseTimeout(30));
+  test.skipIf(faSkip !== null)("N4, Q13, SC-009: at the current text scale, each English mark beside a Persian line has the UIA TextPattern rect of its mirror span within 1 device pixel, and each edge of the Persian mark differs by less than 2", () => n4(fa), caseTimeout(30));
 
   // Research.md R12 N5: the composition must come from the Japanese IME. No harness of tests/windows switches the input method of the app window.
   const imeSkip = reason ?? (japaneseIme() ? "ime-driver: no test harness drives a Japanese IME composition" : "japanese-ime: no Japanese input method in Get-WinUserLanguageList");

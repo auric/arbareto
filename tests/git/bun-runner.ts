@@ -5,13 +5,14 @@
 // It does not reproduce the shell console flags or Jobs. T024 and T027 cover them.
 // T206 adds the contract §11 WSL process requests. T212 takes their types from the zod frames of `src/contracts/channel.ts`.
 
-import { chmodSync, chownSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, opendirSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, chownSync, closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, opendirSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Subprocess } from "bun";
 import policyFile from "../../src/contracts/git-environment.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
 import rebaseEditor from "../../src/contracts/rebase-editor.json";
+import { decodeStrictJson, isObject } from "../../src/contracts/strict-json";
 import { GIT_PROCESS_DEADLINE_MS, IGNORE_TARGET_BYTES, NATIVE_CHUNK_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
 import { NATIVE } from "../../src/contracts/native-path";
 import { isIdentifier } from "../../src/contracts/operations";
@@ -54,6 +55,8 @@ import {
   type KeyFilesRequest,
   type FileMoveResult,
   type SaveCloseRequest,
+  type OpenFolderReply,
+  type OpenTerminalReply,
   type SaveOpenRequest,
   type SaveWriteRequest,
   type ShellOpenRequest,
@@ -99,6 +102,7 @@ import {
   WSL_EXE,
   WSL_FILES_TEXT,
   wslExec,
+  perlText,
   wslFilesInput,
   wslFilesResults,
   type FactEntry,
@@ -128,14 +132,8 @@ printOrigin("../../src/git-service/git-runner.ts", import.meta.dir);
 const POLL_MS = 10;
 const DISPOSE_WAIT_MS = 10_000;
 
-type Policy = { remove: string[]; removePrefixes: string[]; set: Record<string, string>; indexFileVariable: string | null };
+type Policy = { remove: string[]; removePrefixes: string[]; set: Record<string, string>; indexFileVariable: string | null; planVariable?: string };
 const POLICIES: Record<string, Policy> = policyFile.policies;
-// Feature 023 plan.md D13: the shell `rebase` policy, until `git-environment.json` holds it (open integration task).
-const REBASE_POLICY: Policy = {
-  ...POLICIES.integrate!,
-  remove: [...POLICIES.integrate!.remove, "GIT_SEQUENCE_EDITOR", "ARBARETO_REBASE_PLAN"],
-  set: { ...POLICIES.integrate!.set, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" message', GIT_SEQUENCE_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" todo' },
-};
 const REBASE_PROGRAM = `${rebaseEditor.program.join("\n")}\n`;
 
 // The handshake records. A test can put a version 1 record here (feature 004 plan.md O-5).
@@ -145,6 +143,9 @@ export interface TrustStore {
 
 // Pass one store to a second runner to simulate a new service session.
 export const createTrustStore = (): TrustStore => ({ records: [] });
+
+// Feature 023: the state folder of a test in the owned distro folder. Its name proves that a space and a non-ASCII letter work.
+export const WSL_STATE_HOME = (folder: string) => `${folder}/home/state ї`;
 
 export interface BunRunnerOptions {
   git: string;
@@ -164,14 +165,14 @@ export interface BunRunnerOptions {
 
 // ---- Contract §11 process requests. The shell side is `src-tauri/src/wsl.rs`. ----
 
-const WSL_TEXTS = { wrapper: wslProcess.wrapper.join("\n"), anchor: wslProcess.anchor.join("\n"), probe: wslProcess.probe.join("\n"), matchingProbe: wslProcess.matchingProbe.join("\n"), submoduleWork: wslProcess.submoduleWork.join("\n") };
+const WSL_TEXTS = { wrapper: wslProcess.wrapper.join("\n"), anchor: wslProcess.anchor.join("\n"), probe: wslProcess.probe.join("\n"), matchingProbe: wslProcess.matchingProbe.join("\n"), submoduleWork: wslProcess.submoduleWork.join("\n"), grepProbe: wslProcess.grepProbe.join("\n") };
 // Feature 002 contract Δ6, feature 005 contract Δ6: the wrapper mode of each fixed script (`src-tauri/src/wsl.rs`).
-const SCRIPT_MODES = { matchingProbe: "search", submoduleWork: "read" } as const;
+const SCRIPT_MODES = { matchingProbe: "search", submoduleWork: "read", grepProbe: "search" } as const;
 // Contract §5: a WSL distro start probe has at most 60 seconds.
 const WSL_START_CAP_MS = 60_000;
 const WSL_PREFIX = /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\/]+)(?:[\\/](.*))?$/i;
 
-export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool" | "difftool" | "background";
+export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool" | "difftool" | "background" | "rebase";
 
 // The approved Linux Git of one distro (data-model §1). The shell takes it from its own parse of the probe output.
 export interface WslInstallation {
@@ -240,6 +241,7 @@ const WSL_PROBE_FACTS = ["pathenv", "osid", "version", "gitfs", "gitfile", "scop
 const WSL_FLOOR = [2n, 55n, 0n];
 // Contract §11 "Process launch": the wrapper writes this byte to stdout inside a started scope, before the program starts.
 const STARTED = 0x53;
+const UNBOUND = 0x55;
 // Mirrors `src-tauri/src/wsl.rs` `started`: the stdout of a wrapped process after its start byte. Null: the scope did not start.
 const started = (bytes: Uint8Array): Uint8Array | null => (bytes[0] === STARTED ? bytes.subarray(1) : null);
 // gaps.md W3 and W4: the fixed programs of the identity and `fileFacts` probes.
@@ -447,10 +449,11 @@ function identityLine(guid: string, line: string | undefined): WslIdentityReply 
 
 // Mirrors the `src-tauri/src/wsl.rs` record checks of gaps.md W3. A failed check gives every entry `error` 0 `other-error`.
 const FILE_BOUND = 1_048_576n;
+const LARGE_BOUND = 4_194_304n;
 const TOTAL_BOUND = 8_388_608n;
 const LINK_BYTES = 4_095;
-// The read options of one WSL `fileFacts` request: feature 008 `detail` and `stream`, and feature 005 `content`.
-type WslFactRead = FactRead & { content?: boolean };
+// The read options of one WSL `fileFacts` request: feature 008 `detail` and `stream`, feature 005 `content`, and feature 026 `large`.
+type WslFactRead = FactRead & { content?: boolean; large?: boolean };
 // `wsl.rs` `detail_record`: `mode`, `uid`, and `gid` are 32-bit values, and `links` is from 1 to 2^53 - 1.
 const U32_MAX = 0xffff_ffffn;
 
@@ -493,7 +496,7 @@ function checkFacts(records: FactRecord[], entries: readonly FactEntry[], digest
       else if (record.content instanceof Uint8Array) {
         if (read.stream) return null;
         total += BigInt(record.content.length);
-        if (BigInt(record.content.length) > FILE_BOUND || total > TOTAL_BOUND) return null;
+        if (BigInt(record.content.length) > (read.large ? LARGE_BOUND : FILE_BOUND) || total > TOTAL_BOUND) return null;
         facts.push({ ...base, digest: new Bun.CryptoHasher("sha256").update(record.content).digest("hex"), ...(read.content ? { bytes: Buffer.from(record.content).toString("base64") } : {}) });
       } else if (record.content === "sha256") {
         if (!read.stream || record.sha256 === undefined) return null;
@@ -646,6 +649,8 @@ export function createBunRunner(options: BunRunnerOptions) {
   const contexts = new Map<string, Context>();
   const gits = new Map<string, string>();
   const repositories = new Map<string, { worktreeRoot: string; gitDirectory: string; commonDirectory: string; gitInstallationId: string }>();
+  // Contract §6 "Repository binding": the identity of each registered Git directory, read at `register`.
+  const gitIdentities = new Map<string, IdentityReply>();
   const issued = new Set<string>();
   const inactive = new Set<string>();
   const running = new Map<string, Set<Subprocess>>();
@@ -706,6 +711,8 @@ export function createBunRunner(options: BunRunnerOptions) {
     identities: new Map<string, IdentityReply>(),
     // Rejections by path. An identity call with one of these paths rejects with the error.
     identityErrors: new Map<string, Error>(),
+    // The volume has no Recycle Bin, and the user answers Yes to the permanent-delete question of Windows (005 FR-028).
+    noRecycleBin: false,
     // File IDs by path, such as all zeros or all ones, that replace the `FileIdInfo` result.
     fileIds: new Map<string, Uint8Array>(),
     // WSL seams (T207, T209): a probe result, a running list, identity probe results by UNC path, and the WSL Git confirmation result.
@@ -762,6 +769,9 @@ export function createBunRunner(options: BunRunnerOptions) {
     cancelWaitMs: null as number | null,
     // Feature 008 T075: a failure NTSTATUS in place of the on-disk name query of each Windows `fileFacts` request with `detail`.
     exactNameStatus: null as number | null,
+    // Feature 018 contract Δ2: the `openTerminal` and `openFolder` replies. The double starts nothing.
+    openTerminal: { result: "started" } as OpenTerminalReply,
+    openFolder: { result: "started" } as OpenFolderReply,
     // Feature 013 contract Δ4: the `shellOpen` reply. The double opens nothing. Undefined gives `opened`.
     shellOpen: null as ((request: ShellOpenRequest) => ShellOpenResult | undefined | Promise<ShellOpenResult | undefined>) | null,
     // Feature 013 contract Δ4: the reply to a Save as frame. The double writes nothing. Undefined gives `ready`, `written`,
@@ -820,10 +830,11 @@ export function createBunRunner(options: BunRunnerOptions) {
     return code === "EBUSY" ? "sharing-violation" : code === "EACCES" || code === "EPERM" ? "access-denied" : code === "EIO" ? "io-error" : "other-error";
   };
 
+  type DeleteRoot = "worktreeRoot" | "gitDirectory";
   // `file_delete.rs` `check_entry`: the target fact against the review fact. A link on the way, a folder, and a special file are not regular.
-  function deleteCheck(roots: Roots, names: string[], expected: FileDeleteExpected): DeleteEntryReply | null {
+  function deleteCheck(roots: Roots, root: DeleteRoot, names: string[], expected: FileDeleteExpected): DeleteEntryReply | null {
     const digest = expected.kind === "file" && expected.digest !== undefined;
-    const fact = readFileFacts(roots, digest, [{ root: "worktreeRoot", path: names }]).facts[0]!;
+    const fact = readFileFacts(roots, digest, [{ root, path: names }]).facts[0]!;
     if (fact.kind === "absent") return { result: "absent" };
     if (fact.kind === "error") return { result: "error", code: fact.code };
     if (fact.kind === "link") {
@@ -841,6 +852,11 @@ export function createBunRunner(options: BunRunnerOptions) {
   function deleteEntry(path: string, mode: "recycle" | "permanent"): DeleteEntryReply {
     try {
       const st = lstatSync(path);
+      if (mode === "recycle" && inject.noRecycleBin) {
+        chmodSync(path, 0o666);
+        unlinkSync(path);
+        return { result: "deleted" };
+      }
       if (mode === "recycle") {
         mkdirSync(recycleBin, { recursive: true });
         const recycledPath = join(recycleBin, `${crypto.randomUUID()}-${basename(path)}`);
@@ -864,8 +880,8 @@ export function createBunRunner(options: BunRunnerOptions) {
   }
 
   // `file_delete.rs` folder phase: a folder through its held handle, deepest first. A folder that is not empty stays.
-  function removeFolder(roots: Roots, names: string[], path: string): DeleteFolderReply {
-    const fact = readFileFacts(roots, false, [{ root: "worktreeRoot", path: names }]).facts[0]!;
+  function removeFolder(roots: Roots, root: DeleteRoot, names: string[], path: string): DeleteFolderReply {
+    const fact = readFileFacts(roots, false, [{ root, path: names }]).facts[0]!;
     if (fact.kind === "absent") return { result: "absent" };
     if (fact.kind === "error") return { result: "error", code: fact.code };
     if (fact.kind !== "directory") return { result: "not-regular" };
@@ -1179,6 +1195,28 @@ export function createBunRunner(options: BunRunnerOptions) {
     throw unknownTarget();
   }
 
+  const unbound = () => new RunnerRefusal("REPOSITORY_UNAVAILABLE", "repository binding");
+
+  // Mirrors `git_holder` of `src-tauri/src/bootstrap.rs`: the folder whose `.git` gives Git the registered Git directory for the cwd `root`.
+  function gitHolder(root: string, expected: IdentityReply): string {
+    let holder = root;
+    let dot = join(holder, ".git");
+    for (; !existsSync(dot); dot = join(holder, ".git")) {
+      const above = dirname(holder);
+      if (above === holder) throw unbound();
+      holder = above;
+    }
+    let found = dot;
+    if (statSync(dot).isFile()) {
+      const target = /^gitdir: ([^]*?)[\r\n]*$/.exec(readFileSync(dot, "utf8"))?.[1];
+      if (!target) throw unbound();
+      found = isAbsolute(target) ? target : join(holder, target);
+    }
+    const now = readIdentity(found);
+    if ("code" in now || "code" in expected || !sameIdentity(now, expected)) throw unbound();
+    return holder;
+  }
+
   // Contract §6 "Context rules": the first `operationId` of a `bootstrapId` owns it.
   // Mirrors `own` of `src-tauri/src/process_requests.rs`: a clone context and its peer have one owner.
   function own(id: string, operationId: string): void {
@@ -1284,10 +1322,10 @@ export function createBunRunner(options: BunRunnerOptions) {
   function wslEnvironment(): Record<string, string> {
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(options.environment)) {
-      if (!["WSL_UTF8", "WSLENV", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "XDG_CONFIG_HOME", "LOCPATH"].includes(name.toUpperCase())) env[name] = value;
+      if (!["WSL_UTF8", "WSLENV", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "LOCPATH"].includes(name.toUpperCase())) env[name] = value;
     }
     const forwarded: Record<string, string> = {
-      ...(options.wslGlobalConfig ? { GIT_CONFIG_GLOBAL: options.wslGlobalConfig, GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: `${options.wslGlobalConfig.slice(0, -"/.gitconfig".length)}/.config` } : {}),
+      ...(options.wslGlobalConfig ? { GIT_CONFIG_GLOBAL: options.wslGlobalConfig, GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: `${options.wslGlobalConfig.slice(0, -"/.gitconfig".length)}/.config`, XDG_STATE_HOME: WSL_STATE_HOME(options.wslGlobalConfig.slice(0, -"/home/.gitconfig".length)) } : {}),
       ...(options.wslLocalePath ? { LOCPATH: options.wslLocalePath } : {}),
     };
     return { ...env, ...forwarded, WSL_UTF8: "1", WSLENV: Object.keys(forwarded).join(":") };
@@ -1295,12 +1333,12 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   const wslHead = (distro: string) => ["--distribution", distro, "--cd", "/", "--exec", "/bin/sh", "-c"];
 
-  function wslWrapped(inst: WslInstallation, operationId: string, mode: WslMode, index: string, program: string, args: readonly string[]): string[] {
+  function wslWrapped(inst: WslInstallation, operationId: string, mode: WslMode, index: string, program: string, args: readonly string[], bind: readonly string[] = []): string[] {
     const n = (wslUnits.get(operationId)?.n ?? 0) + 1;
     wslUnits.set(operationId, { inst, n });
     OWN_SCOPE_OPERATIONS.add(operationId);
     const unit = `arbareto-${operationId}-${n}.scope`;
-    return [...wslHead(inst.distro), WSL_TEXTS.wrapper, "sh", unit, mode, index, inst.systemdRun, inst.systemctl, inst.setsid, inst.noexpand ? "1" : "", program, ...args];
+    return [...wslHead(inst.distro), WSL_TEXTS.wrapper, "sh", ...bind, unit, mode, index, inst.systemdRun, inst.systemctl, inst.setsid, inst.noexpand ? "1" : "", program, ...args];
   }
 
   // Starts the anchor of a WSL mutation or submodule update before its first Git process, in the operation's process set.
@@ -1395,7 +1433,7 @@ export function createBunRunner(options: BunRunnerOptions) {
   }
 
   // gaps.md W3: the fixed Perl probe through the wrapper in `probe` mode. The three roots go as Linux paths.
-  // The first argument holds the read bits of `wsl.rs` `file_facts_command`: `digest` 1, `detail` 2, `stream` 4. A stream gets the sha256sum path.
+  // The first argument holds the read bits of `wsl.rs` `file_facts_command`: `digest` 1, `detail` 2, `stream` 4, `large` 8. A stream gets the sha256sum path.
   // With `index`, the probe also gets the sha256sum path and the shared hash, and gives the index result (contract §6 "Index digest in a read").
   // The shell runs a size pass before a stream for the size-rule deadline. The double has no such deadline, so it runs the digest pass only.
   function wslFileFacts(operationId: string, inst: WslInstallation, roots: Roots, digest: boolean, files: FileFactsRequest["files"], index?: { sharedIndex?: string }, read: WslFactRead = {}): { facts: FileFact[]; index?: WslIndexResult } {
@@ -1404,7 +1442,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     const linux = linuxRoots(inst, roots);
     if (linux === null) return { facts: mapFacts(null, entries, digest), ...(index ? { index: failed } : {}) };
     const extra = read.stream ? [inst.sha256sum] : index ? [inst.sha256sum, ...(index.sharedIndex === undefined ? [] : [index.sharedIndex])] : [];
-    const bits = (digest ? 1 : 0) | (read.detail ? 2 : 0) | (read.stream ? 4 : 0);
+    const bits = (digest ? 1 : 0) | (read.detail ? 2 : 0) | (read.stream ? 4 : 0) | (read.large ? 8 : 0);
     const args = ["-e", FACTS_TEXT, "--", String(bits), ...linux, ...extra];
     const result = wslExec(wslWrapped(inst, operationId, "probe", "", WSL_PERL, args), { env: wslEnvironment(), input: factsInput(entries) });
     const out = result.exitCode === 0 ? started(result.bytes) : null;
@@ -1419,7 +1457,14 @@ export function createBunRunner(options: BunRunnerOptions) {
   function wslFilesWalk(operationId: string, inst: WslInstallation, roots: Roots, request: WslFilesCall): WslFileResult[] {
     const linux = linuxRoots(inst, roots);
     if (linux === null) return wslFilesResults(null, new Uint8Array(), request);
-    const args = ["-e", WSL_FILES_TEXT, "--", request.mode, ...linux, inst.git, inst.sha256sum];
+    // Feature 023 contract Δ6: the plan modes have their own text and read no root.
+    const plan = request.mode === "rebasePlan" || request.mode === "rebasePlanRemove";
+    // Feature 020 contract Δ6: `template` has its own text too. It gets the worktree root, Git, and the expected path.
+    const args = plan
+      ? ["-e", perlText("rebasePlan"), "--", request.mode]
+      : request.mode === "template"
+        ? ["-e", perlText("template"), "--", linux[0]!, inst.git, request.expected]
+        : ["-e", WSL_FILES_TEXT, "--", request.mode, ...linux, inst.git, inst.sha256sum];
     const result = wslExec(wslWrapped(inst, operationId, "probe", "", WSL_PERL, args), { env: wslEnvironment(), input: wslFilesInput(request) });
     const out = started(result.bytes);
     return wslFilesResults(out === null ? null : result.exitCode, out ?? result.bytes, request);
@@ -1552,20 +1597,28 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   // Mirrors `src-tauri/src/git_env.rs` `child_environment`. Windows variable names ignore case.
   function environment(call: GitCall): Record<string, string> {
-    if (call.rebasePlan !== undefined) return { ...policyEnvironment(call, REBASE_POLICY), ARBARETO_REBASE_PLAN: rebasePlanFolder(call.rebasePlan) };
-    const env = policyEnvironment(call, Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined);
-    for (const key of Object.keys(env)) if (key.toUpperCase() === "ARBARETO_REBASE_PLAN") delete env[key];
+    const policy = Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined;
+    const env = policyEnvironment(call, policy);
+    if (policy?.planVariable !== undefined) env[policy.planVariable] = rebasePlanFolder(call);
     return env;
   }
 
-  // Feature 023 plan.md D13: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it. The shell replaces `editor.sh` from its embedded copy.
-  function rebasePlanFolder(planId: string): string {
+  // Mirrors `src-tauri/src/rebase_plan.rs` `hold` and, without the program, `check`: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it, and its `meta.json` must name
+  // the plan and the Git directory of the registered repository. The shell replaces `editor.sh` from its embedded copy.
+  function rebasePlanFolder(call: GitCall, program = true): string {
+    const planId = call.planId!;
     const folder = join(rebasePlans, planId);
     for (const part of [rebasePlans, folder]) {
       const st = lstatSync(part, { throwIfNoEntry: false });
       if (st === undefined || !st.isDirectory() || st.isSymbolicLink()) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan folder");
     }
-    writeFileSync(join(folder, "editor.sh"), REBASE_PROGRAM);
+    const context = call.context as { repositoryId: string };
+    const file = join(folder, "meta.json");
+    // The strict decoder of the shell. So a run test also proves that the shell can read the file of the service.
+    const decoded = existsSync(file) ? decodeStrictJson(readFileSync(file)) : null;
+    const meta = decoded?.ok && isObject(decoded.value) ? decoded.value : {};
+    if (meta.planId !== planId || meta.gitDirectory !== repositories.get(context.repositoryId)?.gitDirectory) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan repository");
+    if (program) writeFileSync(join(folder, "editor.sh"), REBASE_PROGRAM);
     return folder.replaceAll("\\", "/");
   }
 
@@ -1817,16 +1870,15 @@ export function createBunRunner(options: BunRunnerOptions) {
     samples.set(call, sample);
     call.signal.addEventListener("abort", kill, { once: true });
     // Mirrors `src-tauri/src/process_requests.rs` `read_stream`: the first stdout chunk of a wrapped run loses its start byte.
-    let first: boolean | undefined;
+    let first: number | undefined;
     const streams = [
       drain(
         pipes[0],
         (chunk) => {
           let data = chunk;
           if (wrapped && first === undefined) {
-            const rest = started(chunk);
-            first = rest !== null;
-            data = rest ?? chunk;
+            first = chunk[0];
+            if (first === STARTED || first === UNBOUND) data = chunk.subarray(1);
           }
           if (data.length === 0) return;
           touch();
@@ -1862,7 +1914,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     scan(call.operationId);
     // Mirrors `src-tauri/src/process_requests.rs` `watch`: a wrapped process that ended by itself without the start byte did not start in its scope.
     const exitCode = killed || stopped ? null : proc.exitCode;
-    if (wrapped && first !== true && exitCode !== null && expired === undefined) throw new RunnerRefusal("PROCESS_OWNERSHIP_FAILED", "no start byte");
+    if (wrapped && first !== STARTED && exitCode !== null && expired === undefined) throw first === UNBOUND ? unbound() : new RunnerRefusal("PROCESS_OWNERSHIP_FAILED", "no start byte");
     return {
       exitCode,
       // Contract §6: a closed Job gives no count.
@@ -1923,12 +1975,16 @@ export function createBunRunner(options: BunRunnerOptions) {
       }
       if (commandLineUnits(target.program, call.arguments) > WINDOWS_COMMAND_LINE_UNITS) throw new RunnerRefusal("INVALID_REQUEST", "command line");
       if (call.context.contextKind === "repositoryDiscovery") revalidate(call.context.bootstrapId);
+      if ("repositoryId" in call.context) {
+        const holder = gitHolder(target.cwd, gitIdentities.get(call.context.repositoryId)!);
+        if (dirname(holder) !== holder) env.GIT_CEILING_DIRECTORIES = dirname(holder);
+      }
       // Feature 004 contract Δ6: the admitted `worktree add` run consumes its binding.
       if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
       return execute(call, [target.program, ...call.arguments], target.cwd, env, recorded);
     }
-    // Feature 023 plan.md D11: the WSL plan route is not built.
-    if (call.rebasePlan !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan needs a Windows Git");
+    // Feature 023 plan.md D11: the Windows record must name the repository. The wrapper derives the folder of the program in the distro.
+    if (call.planId !== undefined) rebasePlanFolder(call, false);
     // Contract §11 "Process launch": `--no-lazy-fetch` stays first, and `-C` takes the Linux directory.
     // Feature 002 contract Δ6: a script run gets `/bin/sh`, the script text, and the approved Git from the shell. `checkCall` checked its arguments.
     const run = inject.wslRun?.(call);
@@ -1938,11 +1994,15 @@ export function createBunRunner(options: BunRunnerOptions) {
     if (!dir || index === undefined) throw new RunnerRefusal("INVALID_REQUEST", "WSL path");
     // Feature 005 `src-tauri/src/wsl.rs:535` `shadow_command`: mode `read`, `--git-dir=.git` after `-C`, and the wrapper index `<dir>/.git/<index>`.
     const shadowIndex = call.context.contextKind === "ignorePreview" ? `${dir}/.git/${call.context.shadowIndex === "exclude" ? "exclude.index" : "index"}` : null;
+    const identity = "repositoryId" in call.context ? gitIdentities.get(call.context.repositoryId) : undefined;
+    const bind = identity !== undefined && "inode" in identity ? ["bind", WSL_STAT, dir, `${identity.inode} ef53:${identity.fileSystemId}`] : [];
     const args = call.script
       ? wslWrapped(inst, call.operationId, SCRIPT_MODES[call.script], "", "/bin/sh", ["-c", WSL_TEXTS[call.script], "sh", inst.git, ...call.arguments])
       : shadowIndex !== null
         ? wslWrapped(inst, call.operationId, "read", shadowIndex, inst.git, ["--no-lazy-fetch", "-C", dir, "--git-dir=.git", ...call.arguments.slice(1)])
-        : wslWrapped(inst, call.operationId, call.environmentPolicy, index, inst.git, ["--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)]);
+        : call.planId !== undefined
+          ? wslWrapped(inst, call.operationId, "rebase", "", call.planId, [inst.git, "--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)], bind)
+          : wslWrapped(inst, call.operationId, call.environmentPolicy, index, inst.git, ["--no-lazy-fetch", "-C", dir, ...call.arguments.slice(1)], bind);
     if (commandLineUnits(WSL_EXE, args) > WINDOWS_COMMAND_LINE_UNITS) throw new RunnerRefusal("INVALID_REQUEST", "command line");
     if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
     const anchor = call.environmentPolicy === "mutation" || call.environmentPolicy === "network" ? wslAnchor(call.operationId, inst) : null;
@@ -2058,7 +2118,7 @@ export function createBunRunner(options: BunRunnerOptions) {
         signal,
         () => {
           if (wsl) {
-            const read = { detail: request.detail === true, stream: request.stream === true, content: request.content === true };
+            const read = { detail: request.detail === true, stream: request.stream === true, content: request.content === true, large: request.large === true };
             const { facts } = wslFileFacts(operationId, wsl, roots, request.digest, request.files, undefined, read);
             fileFactCalls.push({ operationId, repositoryId, digest: request.digest, files, facts, bytesRead: facts.map(() => 0) });
             return facts;
@@ -2105,12 +2165,17 @@ export function createBunRunner(options: BunRunnerOptions) {
         const wsl = wslGits.get(gitInstallationId);
         const prefix = `\\\\wsl.localhost\\${facts?.distro}\\`;
         if (!facts || !wsl || wsl.guid !== facts.guid || ![worktreeRoot, gitDirectory, commonDirectory].every((p) => p.startsWith(prefix))) throw new RunnerRefusal("INVALID_REQUEST", "WSL register");
-        const [now] = wslIdentities(request.operationId, wsl, [bound.path]);
-        if (!sameIdentity(now, facts.identity)) {
+        const [now, git] = wslIdentities(request.operationId, wsl, [bound.path, gitDirectory]);
+        if (!sameIdentity(now, facts.identity) || "code" in git!) {
           contexts.delete(request.bootstrapId);
           wslBound.delete(request.bootstrapId);
           throw unknownTarget();
         }
+        gitIdentities.set(request.repositoryId, git!);
+      } else {
+        const git = readIdentity(gitDirectory);
+        if ("code" in git) throw unbound();
+        gitIdentities.set(request.repositoryId, git);
       }
       contexts.delete(request.bootstrapId);
       wslBound.delete(request.bootstrapId);
@@ -2136,6 +2201,7 @@ export function createBunRunner(options: BunRunnerOptions) {
       frames.push({ type: "release", ...target });
       if ("repositoryId" in target) {
         repositories.delete(target.repositoryId);
+        gitIdentities.delete(target.repositoryId);
         // Feature 004 contract Δ6: the release of a repository ends its `worktreeAdd` contexts.
         for (const [id, context] of contexts) if (context.kind === "worktreeAdd" && context.repositoryId === target.repositoryId) contexts.delete(id);
       } else {
@@ -2288,16 +2354,26 @@ export function createBunRunner(options: BunRunnerOptions) {
       frames.push({ type: "fileDelete", ...structuredClone(request) });
       if (inactive.has(request.operationId)) throw unknownTarget();
       // process_requests.rs (feature 012 contract Δ6): `delete-files`, or `revert-files` for `permanent`.
-      const gate = (action: string | undefined) => action === "delete-files" || (action === "revert-files" && request.mode === "permanent");
+      // `file_delete.rs` `admit` (feature 025 contract Δ6): `submodule-leftovers` with a `tree`, and no other marker with one.
+      const { tree } = request;
+      const gate = (action: string | undefined) => (tree !== undefined ? action === "submodule-leftovers" : action === "delete-files" || (action === "revert-files" && request.mode === "permanent"));
       if (![...markers.values()].some((m) => m.operationId === request.operationId && m.kind === "workbench" && gate(m.action))) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete action");
       const repository = repositories.get(request.repositoryId);
       if (repository === undefined) throw unknownTarget();
-      const namesOf = (path: string) => below(repository.worktreeRoot, path) ?? invalidRequest("fileDelete path");
+      const root: DeleteRoot = tree?.root === "gitDirectory" ? "gitDirectory" : "worktreeRoot";
+      const namesOf = (path: string) => below(repository[root], path) ?? invalidRequest("fileDelete path");
       const entries = request.entries.map((e) => ({ names: namesOf(e.path), path: e.path, expected: e.expected }));
       const folders = request.folders.map((path) => ({ names: namesOf(path), path }));
       const shallowest = folders.reduce<(typeof folders)[number] | null>((top, f) => (top === null || f.names.length < top.names.length ? f : top), null);
       if (shallowest !== null && !folders.every((f) => shallowest.names.every((name, i) => f.names[i] === name))) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete folders");
       const wsl = wslGits.get(repository.gitInstallationId);
+      const top = tree === undefined ? null : namesOf(tree.path);
+      if (tree !== undefined && top !== null) {
+        const allowed = root === "gitDirectory" ? top[0] === "modules" && top.length > 1 : !top.some((n) => n.toLowerCase() === ".git");
+        const inside = (names: string[], least: number) => names.length >= least && top.every((name, i) => names[i] === name);
+        const fits = wsl === undefined ? request.mode === "recycle" && "fileId" in tree.identity : request.mode === "permanent" && "distroGuid" in tree.identity;
+        if (!allowed || !fits || !entries.every((e) => inside(e.names, top.length + 1)) || !folders.every((f) => inside(f.names, top.length))) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete tree");
+      }
       // :1327: a Windows Git never deletes below a WSL root.
       if (wsl === undefined && wslParts(repository.worktreeRoot) !== null) throw new RunnerRefusal("INVALID_REQUEST", "Windows Git in a WSL repository");
       // :1332: a WSL workspace has no Recycle Bin. `file_delete::MAX_PATH`: a `recycle` path of 260 or more UTF-16 units.
@@ -2309,14 +2385,15 @@ export function createBunRunner(options: BunRunnerOptions) {
         const linux = linuxRoots(wsl, roots) ?? invalidRequest("WSL roots");
         // `src-tauri/src/wsl.rs:1602` `delete_command`: the entry count, each entry with root 0, its components, and its review fact, then the folders.
         // process_requests.rs:1378: a file gives its size, `lastWrite`, and digest or `-`; a link gives its target, or an empty one.
-        const tokens = [String(entries.length)];
+        // Feature 025 contract Δ6: the depth and the inode of the tree folder, or `0` and `-`.
+        const tokens = [String(entries.length), ...(top !== null && tree !== undefined && "inode" in tree.identity ? [String(top.length), tree.identity.inode] : ["0", "-"])];
         for (const { names, expected } of entries) {
-          tokens.push("0", String(names.length), ...names);
+          tokens.push(root === "gitDirectory" ? "1" : "0", String(names.length), ...names);
           if (expected.kind === "file") tokens.push("file", String(expected.size), BigInt(expected.lastWrite).toString(), expected.digest ?? "-");
           else tokens.push("link", expected.target ?? "");
         }
         tokens.push(String(folders.length));
-        for (const { names } of folders) tokens.push("0", String(names.length), ...names);
+        for (const { names } of folders) tokens.push(root === "gitDirectory" ? "1" : "0", String(names.length), ...names);
         const command = wslFilesCommand(wsl, request.operationId, "delete", linux, tokens);
         const ended = await walk(signal, (stopped) => wslRun(request.operationId, command, stopped, null), "fileDelete");
         // :1414: the process unlinks inside the walk, so a stop or the deadline replies `interrupted`, as a broken output does.
@@ -2325,10 +2402,17 @@ export function createBunRunner(options: BunRunnerOptions) {
       const reply = await walk(
         signal,
         (): FileDeleteReply => {
+          // `file_delete.rs` `open_tree`: the tree folder opens without a link on its way, and its identity decides before any entry.
+          if (tree !== undefined) {
+            const fact = readFileFacts(roots, false, [{ root, path: top! }]).facts[0]!;
+            const [entry, folder]: [DeleteEntryReply, DeleteFolderReply] | [null, null] =
+              fact.kind === "absent" ? [{ result: "absent" }, { result: "absent" }] : fact.kind !== "directory" ? [{ result: "not-regular" }, { result: "not-regular" }] : Bun.deepEquals(identityOfWindows(tree.path), tree.identity) ? [null, null] : [{ result: "stale" }, { result: "kept" }];
+            if (entry !== null) return { entries: entries.map(() => entry), folders: folders.map(() => folder) };
+          }
           // The checks come first. The delete runs only for the entries that passed (plan.md D7).
-          const checked = entries.map((e) => deleteCheck(roots, e.names, e.expected));
+          const checked = entries.map((e) => deleteCheck(roots, root, e.names, e.expected));
           const results: DeleteEntryReply[] = entries.map((e, i) => checked[i] ?? deleteEntry(e.path, request.mode));
-          return { entries: results, folders: folders.map((f) => removeFolder(roots, f.names, f.path)) };
+          return { entries: results, folders: folders.map((f) => removeFolder(roots, root, f.names, f.path)) };
         },
         "fileDelete",
       );
@@ -2483,6 +2567,20 @@ export function createBunRunner(options: BunRunnerOptions) {
       frames.push({ type: "shellOpen", ...request });
       if (inactive.has(request.operationId)) throw unknownTarget();
       return (await inject.shellOpen?.(request)) ?? { result: "opened" };
+    },
+
+    // Feature 018 contract Δ2, as `process_requests.rs` `open_terminal` and `open_folder`: only a registered worktree root.
+    async openTerminal(request) {
+      checkSyncRequest("openTerminal", request);
+      frames.push({ type: "openTerminal", ...request });
+      if (![...repositories.values()].some((r) => NATIVE.path.normalize(r.worktreeRoot) === request.folder)) throw unknownTarget();
+      return inject.openTerminal;
+    },
+    async openFolder(request) {
+      checkSyncRequest("openFolder", request);
+      frames.push({ type: "openFolder", ...request });
+      if (![...repositories.values()].some((r) => NATIVE.path.normalize(r.worktreeRoot) === request.folder)) throw unknownTarget();
+      return inject.openFolder;
     },
 
     // Feature 013 contract Δ4 `fileMove`, under a `started` `rename-file` marker, with both paths below the worktree root.

@@ -139,8 +139,8 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - HIGH: data-model §3 reused the comparison `support` field for the block, which would hide the diff. The view is now a separate field.
   - HIGH (review before report): the "Show entire file" boundary counted file lines, not printed lines (R3 corrected); the private-index refresh runs a `post-index-change` hook and fails on unmerged entries (P4; spec FR-035 refusals added); a whitespace-only rename or mode change prints a record with no hunk (P1; FR-012 signal corrected); the 014 interplay was undecided (FR-036a added).
   - MEDIUM fixed: FR-006 log checks in T014 and T021; FR-031 placement before the destructive items; Refresh re-resolves branches (FR-033, T027).
-  - Second pass: no CRITICAL or HIGH finding. Open MEDIUM: the B5 fixture name waits for T003; the budget values wait for the user.
-- 2026-12-10, T006 to T008, Git 2.56.0.windows.2 only, disposable repositories in local scratch, owned `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`. The Git 2.55 (`Ubuntu-26.04`) part of T006 and T007 stays open.
+  - Second pass: no CRITICAL or HIGH finding. Open MEDIUM: the B5 fixture name waits for T003; the user approved the budget values on 2026-12-11.
+- 2026-12-10, T006 to T008, Git 2.56.0.windows.2 only, disposable repositories in local scratch, owned `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`. The Git 2.55 (`Ubuntu-26.04`) part of T006 and T007 stayed open until the record of 2026-12-25.
   - OBSERVATION T006 P1: a whitespace-only modification prints 0 bytes, exit 0, under `--ignore-space-change` and `--ignore-all-space` for `diff-files`, `diff-index --cached`, `diff-tree`, and `diff --no-index` of two files. `--ignore-space-at-eol` and no mode print one hunk.
   - OBSERVATION T006 P1: a whitespace-only rename prints `similarity index 97%`, `rename from`, `rename to`, and no hunk. A whitespace-only mode change prints `old mode 100644`, `new mode 100755`, and no hunk. Exit 0 in both modes.
   - OBSERVATION T006 P1: the numstat read without view arguments prints `1 1 w.txt` for the whitespace-only file.
@@ -191,7 +191,55 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - OBSERVATION C2 a dirty submodule only, and untracked files only: step 1 prints nothing.
 - 2026-12-11, main-session decisions for T022:
   - 1. One file that Git cannot compare (a FIFO, an unreadable or a locked file) does not fail the listing. On a non-zero exit of step 2 or step 3, the read splits the path batch in halves and runs each half again, down to single paths. A single path that still exits non-zero stays listed without a check ("every unknown stays listed"). The read runs at most 2n - 1 steps for n paths. A step 1 failure stays `GIT_FAILED`. Deadline and Cancel stop the read as before. The rule uses exit codes only, so it also works on WSL.
-  - 2. Unmerged entries: the `CONFLICTED` refusal from the status snapshot stays. Git lists an unmerged path as `M` with the zero ID, not as a `U` record (spec.md Clarifications and edge cases corrected).
+  - 2. Unmerged entries: the `CONFLICTED` refusal from the status snapshot stays. Git lists an unmerged path as `M` with the zero ID, not as a `U` record (spec.md Clarifications and edge cases corrected). Corrected 2026-12-25: the listing can also hold `A` (T008 record below).
   - 3. `core.fsmonitor=true`: the read starts the fsmonitor daemon, as the status read does. The read does not refuse.
   - 4. LF in a path: the step 3 header is C-quoted, and the section name parse (`sectionNames`) unquotes it.
   - 5. Gitlink: a mode 160000 record is never a step 2 candidate. In the 005 submodule request, a zero working ID gives `new: "head"`, and another ID gives `new: <id>`.
+- 2026-12-20, B1 to B7 not verified in 0.1.8: 016 shipped in 0.1.8 (merge 70ab2f0e), but `tests/windows/diff-options-perf.test.ts` does not exist. No B1 to B7 run and no waiver exist for 016. The 0.1.8 release record lists perf waivers only for 001, 008, 010, and 012 to 015. T032 has Target 0.1.9 (user decision 2026-12-20). The WSL check (T033, T036) is also not verified in 0.1.8. Update 2026-12-24: the perf file exists (262164e5). It has no run against an app.
+- 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/016-019-020.md; the late commit e0bb7500 also in local scratch review-0118/026-late.md.
+  - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 016 files (merge 70ab2f0e, post-merge 5ec477c7, late gate fix e0bb7500). Static review, no runs.
+  - Verdict: ship. Counts for 016: must-fix 0, should-fix 0, nit 0, suspicions 2 (T039 from review-0118/016-019-020.md, T040 from review-0118/026-late.md). The late commit e0bb7500 (toolbar in the diff header, first-diff worker wait) has no finding.
+  - Verify-fixed, early review 2026-12-10: should-fix 1 (word diff, last line without LF) fixed; should-fix 2 (two numstat copies) fixed; nit 3 (`CommitFile` words refine) fixed; nits 4 to 6 are documents only and were not checked. Gap G5 no longer blocks: the working-tree compare ships on the repository index.
+  - Not read: the test bodies, the regenerated JSON schemas, the `Workbench.tsx` wiring, `ComparisonPane.tsx` after line 120, `WordRows.tsx`, `comparison.ts`, `CommitDetails.tsx`, the 016 contract documents, and the src-tauri Rust bodies. T034 stays open (Target: 0.1.9).
+- 2026-12-20, follow-up review (orchestrator default 2026-12-20). Report in local scratch review-0118/followup-A.md.
+  - Scope: the 016 parts that the first review did not read: `WordRows.tsx`, all of `ComparisonPane.tsx`, the `comparison.ts` diff and its v0.1.8 lines 480-640, the `CommitDetails.tsx` diff (it holds only a 024 change), and the 016 `Workbench.tsx` wiring. Static review, no runs.
+  - Verdict: ship stays (already shipped); S1 is a 0.1.9 first item. Counts for 016: must-fix 0, should-fix 1 (S1, T041), nit 0, suspicions 0.
+  - Checked with no defect: `view` is part of `RetainedComparison`, so a default-view comparison is never reused for a word view. `whitespaceOnly` uses the numstat `lines`. The word path reads only `hunks[].bytes`. `WordRows.tsx` marks use text and screen-reader words, not color alone. Swap shows only for two commits, and Close moves focus first.
+  - Still not read: the test bodies, the regenerated JSON schemas, the 016 contract documents, and the src-tauri Rust bodies. T034 stays open (Target: 0.1.9).
+- T009, code read 2026-12-24: the status read takes `trust.gate(…, "reads")` (`status.ts`). Class `reads` holds `filter.<driver>.clean`, `filter.<driver>.process`, and a command in `core.fsmonitor`. A boolean `core.fsmonitor` is no program (`trust.ts`).
+- 2026-12-25, T006 and T007 on Git 2.55.0 (`Ubuntu-26.04`), the same probe script, disposable repositories, owned `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`. No Git difference from 2.56.0.windows.2.
+  - T006 P1 confirmed: 0 bytes for a whitespace-only modification in the four read forms; one hunk with no mode and with `--ignore-space-at-eol`; the rename header without a hunk; the numstat `1 1 w.txt`; and both `--no-index` results.
+  - T006 P1 confirmed: a whitespace-only mode change prints `old mode 100644`, `new mode 100755`, an `index` line, and no hunk. The first run gave no header: `git add -A` read mode 100644 again from the Linux file. A run with `chmod +x` gave the header.
+  - T006 P3 confirmed: 2 hunks for `--unified=0`, and one hunk `@@ -1,40 +1,40 @@` for `--unified=20000`.
+  - T006 P8 confirmed: `git apply --cached --check` exits 1, 0 with `--unidiff-zero`, 1 for the `--ignore-space-change` patch, and 0 for the default patch.
+  - T006 confirmed: the default view and `--unified=3 --inter-hunk-context=0` print equal bytes.
+  - T007 P2 confirmed: the same word rows, first bytes, hunk counts, and `~` counts in the four read forms and with `-w`.
+  - T007 P2 CRLF confirmed: the CR stays in the segment text.
+  - T007 P5 confirmed: the attribute `wordRegex` applies without the explicit regex, and the explicit regex replaces it.
+- 2026-12-25, T008, probes of unmerged entries and of the `core.fsmonitor` run count with the forms of contract Δ3, on Git 2.56.0.windows.2 and Git 2.55.0 (`Ubuntu-26.04`). Both versions give equal results.
+  - OBSERVATION T008 unmerged, three stages (both sides changed): step 1 gives `M` with the zero working ID, step 2 gives `4 0`, and step 3 gives one section. No step prints an unmerged record.
+  - OBSERVATION T008 unmerged, changed in `HEAD` and deleted on the other side: step 1 gives `M` with the zero ID. Steps 2 and 3 print nothing, and porcelain lists no row.
+  - OBSERVATION T008 unmerged, deleted in `HEAD` and changed on the other side: step 1 gives `A` with mode 000000 and two zero IDs, step 2 gives `1 0`, and step 3 gives one section. So an unmerged path is not always `M`.
+  - OBSERVATION T008 unmerged: every step exits 0, and the index SHA-256 stays equal.
+  - OBSERVATION T008 `core.fsmonitor` command: the hook runs once for each `diff-index` process of steps 1, 2, and 3, also with 3 paths, and also when the index holds the fsmonitor extension. The hook gets version 2, and the index SHA-256 stays equal.
+- 2026-12-25, formal review of the 016 code on 9019e8c3 (T034). It read the parts that the two reviews of 2026-12-20 did not. Verdict: pass, nothing blocks the release.
+- 2026-12-25, T031, app copy `ca00c2d8…` of 0795ae82, Windows Sandbox build 26100.10251: 7 pass, 0 fail. The runs at 150% and 225% text gave 1 pass each.
+  - Windows contrast theme: unverified. The forced-colors case is the CDP emulation.
+- 2026-12-25, T036, WSL run of `tests/wsl` on c50c1e81, `Ubuntu-26.04`, Git 2.55.0: 44 files, 535 pass, 8 skip, 1 fail. `diff-options-wsl` (T033) gave 13 pass. The 005 file `inspection-wsl` gave 47 pass and 1 skip.
+- 2026-12-25, T036, the fail: Q11 of `workbench-wsl-branches` held an old expectation. 9f2c8ee7 repairs it, and the file then gave 12 pass, 0 fail. `src` did not change between the two commits.
+- 2026-12-25, T036, the 8 skips. `history-wsl`: no fixture of 200,000 commits, and no distro state for the empty `LOCPATH` case. `identity-order`: it needs two test distros. `inspection-wsl`: F15 long shadow paths, capability `windows-path-rules`. `registration`: 2 cases need a distro Git below 2.55. `revert-facts`: the distro has no ACL tools and no Git LFS.
+- 2026-12-25, T036, the run was not alone on the host. Six DOM test files of other worktrees ran beside it between 18:10 and 18:30. No Sandbox run started during it.
+- 2026-12-26, T032, quiet PC, app copy `381ff44a26b4…` of 7f713d73, medians of 10. B1 More context lines: cold 190.3 ms, warm 171.8 ms. B1 Ignore all whitespace: cold 197.1 ms, warm 176.2 ms. The budget is 150 ms, so B1 is missed.
+- 2026-12-26, T032, same run. B3 Word diff: cold 772 ms, warm 743.4 ms against 300 ms, so B3 is missed. B2 is met: cold 245.6 ms, warm 212.5 ms. B4 is met: cold 204.7 ms, warm 201.5 ms.
+- 2026-12-26, T032, same run. B5 is met: clean L cold 218 ms, warm 209.3 ms against 1,323.8 ms. Stat-dirty: cold 2,205.7 ms, warm 2,121.9 ms against 2,500 ms. B6 is met: the longest task took 92 ms. B7 did not run.
+- 2026-12-26, T035, app copy `381ff44a26b4…` of 7f713d73, Windows Sandbox build 26100.10251. The Sandbox times do not count as budgets. The next records name each file.
+- 2026-12-26, T035, 001 files. `app-start-packaged` 20 pass, `typed-text-packaged` 2 pass, `text-scale-packaged` 1 pass at 100%, 150%, and 225% text. No skip.
+- 2026-12-26, T035, 004 `workbench-packaged`: 6 pass without live input, and 17 pass with live input. The only skip is N5, because the Sandbox has another shell user. N5 is green on the host (1 pass).
+- 2026-12-26, T035, 004 `submodule-tree-packaged`, in parts. The fixtures, Q30, and both SC-018 cases: 4 pass, then the job reached its time limit. T164 (1) to (9): 7 pass. T164 (10) at 225% text: 1 pass. SC-019: 2 pass on the quiet PC.
+- 2026-12-26, T035, 004 `submodule-update-packaged`. The case with 20 submodules is green (1 pass) after a test repair (03e65329). The test did not open References in a narrow window. The case with 100 submodules has no result: no run reached its end.
+- 2026-12-26, T035, 005 `inspection-packaged`: 21 pass, 2 skip. Q11 needs the own shell user, and it is green on the host (1 pass). FR-028 needs a volume without a Recycle Bin.
+- 2026-12-26, T035, 008 `revert-packaged`: 7 pass, 5 skip. The 150% and 225% cases are green in their own runs. Not run: the full volume, the read-only volume, and WSL.
+- 2026-12-26, T035, 012 `history-revert-packaged`: 14 pass, 3 skip. The 150%, 225%, and contrast theme cases are green in their own runs.
+- 2026-12-26, T035, T031 file: 7 pass, 0 fail, 2 skip. The 150% and 225% cases are green in their own runs. The T032 file ran on the quiet PC (records above).
+- 2026-12-26, T035, T031 file, an earlier run gave 6 pass and 1 fail. The D4 case took no frame sample, so it had nothing to compare. The same case is green in the next Sandbox run and in two host runs. The cause of the empty sample is not known.
+- 2026-12-26, Real Windows contrast theme, app copy `381ff44a26b4…`, Windows Sandbox: 9 pass, 2 skip, 0 fail. The access cases of 016, 017, 018, 020, and 026 measured 70 texts, each at least 4.5:1. A test copy replaced the emulated schemes with the real theme. The two skips are the text sizes of 017.

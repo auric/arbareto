@@ -13,13 +13,20 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { scopedAction } from "../keyboard/shortcuts";
 import type { StatusOperation } from "../status/OperationStatus";
 import { PULL_ACTIONS } from "../sync/PullSplitButton";
+import type { Environment } from "../../contracts/envelope";
+import { APPEARANCE_PAGE, AppearancePage, type AppearanceBridge } from "./AppearancePage";
+import { AppChoice } from "./AppChoice";
 import { puttyUnavailableText } from "./ConnectTerminal";
 import { GIT_PAGES, GitPage, keyMatches, pageKeys, SaveRow, ScopePicker, useGitSettings, type GitBridge } from "./git/GitSettingsPage";
-import { TEXTS, type Scope } from "./git/texts";
+import { appFailedText, TEXTS, type Scope } from "./git/texts";
 import type { SpellingStore } from "../spelling/store";
 import { CloneFolderSettings, KeyFileSettings, SshClientSettings, syncSettingsOf, type Change, type KeyProposal, type SettingsBridge, type SyncSettings } from "./SettingsDialog";
 import { SpellingPage, type SpellingBridge } from "./SpellingPage";
 import { BACKGROUND_PAGE, BackgroundFetchPage, type BackgroundFetchBridge } from "./BackgroundFetchPage";
+import { TOOLS_PAGE } from "../tools/open-tools";
+import { ToolsPage, type ToolsBridge } from "./ToolsPage";
+import { UPDATES_PAGE, UpdatesPage, type UpdatesBridge } from "./UpdatesPage";
+import type { AskTrust } from "../trust/ask";
 import { RemotesPage, type RemotesBridge, type RemotesPageProps } from "./RemotesPage";
 import type { RemoteStart } from "./remote-texts";
 
@@ -27,16 +34,19 @@ import type { RemoteStart } from "./remote-texts";
 // Feature 006 plan.md D15: "Spelling" follows "Branch switch".
 
 // Feature 027 plan.md D7: "Background fetch" follows "SSH".
-const APP_PAGES = ["SSH", BACKGROUND_PAGE, "Clone", "Branch switch", "Spelling"];
+// Feature 018 plan.md, visible texts: "Appearance", "Tools", and "Updates" follow "Spelling".
+const APP_PAGES = ["SSH", BACKGROUND_PAGE, "Clone", "Branch switch", "Spelling", APPEARANCE_PAGE, TOOLS_PAGE, UPDATES_PAGE];
 // Feature 022 plan.md D2: "Remotes" follows the Git pages.
 const PAGES = [...GIT_PAGES.map((p) => p.name), "Remotes", ...APP_PAGES];
 
 export type SettingsViewProps = {
-  bridge: SettingsBridge & GitBridge & SpellingBridge & RemotesBridge & BackgroundFetchBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
+  bridge: SettingsBridge & GitBridge & SpellingBridge & RemotesBridge & BackgroundFetchBridge & ToolsBridge & AppearanceBridge & UpdatesBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
   /** The open repository and its generation, or null. Without it, the Git pages need an open repository (plan D15). */
   target: { repositoryId: string; repositoryGeneration: number } | null;
   /** The distro of a WSL workspace (`location.distro`), else null. The editor and tool presets are Windows commands (004 plan D15). On WSL, Global follows Git's `--global` rule (006 plan D13). */
   wslDistro: string | null;
+  /** The build channel. A `local` build has no update check (018 FR-031). */
+  channel?: Environment["buildIdentity"]["channel"];
   /** Feature 006 plan.md D15: the spelling store of the window session. */
   spelling: SpellingStore;
   /** The open repository: its `worktreeKey` and the `readTrust` key file proposals. Null without a repository. */
@@ -45,6 +55,8 @@ export type SettingsViewProps = {
   operationRunning: boolean;
   onOperation(op: StatusOperation): void;
   onEnded(response: BridgeResponse): void;
+  /** The trust question of the Workbench, for the page "Remotes" (022 research.md R6). */
+  askTrust: AskTrust;
   /** Each response that carries new app settings. */
   onSettings?(response: BridgeResponse): void;
   /** The page to open on, such as "Editor and tools" (spec FR-093). Without it, the view opens on its D15 first page. */
@@ -57,38 +69,16 @@ export type SettingsViewProps = {
   /** A new value shows `page` and clears the find query. */
   pageRequest?: number;
   onRemotesRead?: RemotesPageProps["onRemotesRead"];
+  /** The page that shows now, or null while the search finds none. */
+  onPage?(page: string | null): void;
   /** Returns to the earlier view without a write (FR-068). */
   onClose(): void;
 };
 
 type Read = { state: "loading" } | { state: "loaded"; value: SyncSettings } | { state: "failed"; text: string };
 
-/** An app setting radio group, such as the Pull button default (FR-066) and the switch choice (FR-068). */
-function AppChoice<T extends string>({ slot, heading, note, options, value, onChange }: { slot: string; heading: string; note: string; options: { value: T; label: string }[]; value: T; onChange(value: T): void }) {
-  const ids = { heading: useId(), note: useId() };
-  return (
-    <section data-slot={slot} aria-labelledby={ids.heading} className="flex flex-col gap-1 border-b border-divider pb-3">
-      <h3 id={ids.heading} className="font-semibold">
-        {heading}
-      </h3>
-      <p className="text-muted-text">{TEXTS.appSetting}</p>
-      <div role="radiogroup" aria-labelledby={ids.heading} aria-describedby={ids.note} className="flex flex-col gap-1">
-        {options.map((o) => (
-          <label key={o.value} className="flex items-center gap-2">
-            <input type="radio" name={slot} checked={value === o.value} onChange={() => onChange(o.value)} />
-            {o.label}
-          </label>
-        ))}
-      </div>
-      <p id={ids.note} className="text-muted-text">
-        {note}
-      </p>
-    </section>
-  );
-}
-
 /** The Settings view, a full view inside the main window (FR-068). It holds the Git configuration pages and the app pages. */
-export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onClose }: SettingsViewProps) {
+export function SettingsView({ bridge, target, wslDistro, channel, spelling, repository, operationRunning, onOperation, onEnded, askTrust, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onPage, onClose }: SettingsViewProps) {
   const heading = useId();
   const [page, setPage] = useState(initialPage ?? (target === null ? "SSH" : "User"));
   const [scope, setScope] = useState<Scope>("local");
@@ -138,7 +128,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
       const next = syncSettingsOf(response);
       if (next === null) {
         const refusal = response.state === "rejected" && response.code !== undefined ? refusals?.[response.code] : undefined;
-        setFailure(puttyUnavailableText(response) ?? refusal ?? (response.state === "succeeded" ? unknownFormText("The setting change") : `${TEXTS.appFailed}${response.code ?? response.state}.`));
+        setFailure(puttyUnavailableText(response) ?? refusal ?? (response.state === "succeeded" ? unknownFormText("The setting change") : appFailedText(response)));
         return null;
       }
       setFailure(null);
@@ -157,6 +147,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
   const values = git.read.state === "loaded" ? git.read.value.values : null;
   const shown = query === "" ? PAGES : GIT_PAGES.map((p) => p.name).filter((name) => pageKeys(name, values).some((key) => keyMatches(key, query)));
   const active = shown.includes(page) ? page : (shown[0] ?? null);
+  useEffect(() => onPage?.(active), [onPage, active]);
   function content(name: string): ReactNode {
     if (name === "SSH")
       return app((settings) => (
@@ -182,10 +173,14 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
         />
       ));
     if (name === "Spelling") return app(() => <SpellingPage bridge={bridge} store={spelling} change={change} />);
+    if (name === APPEARANCE_PAGE) return <AppearancePage bridge={bridge} />;
+    if (name === TOOLS_PAGE) return <ToolsPage bridge={bridge} />;
+    if (name === UPDATES_PAGE) return <UpdatesPage bridge={bridge} channel={channel} />;
     if (name === "Remotes")
       return (
         <RemotesPage
-          key={remoteRound}
+          // Another repository starts a new page, so it shows no form and no result of the last one.
+          key={`${repository?.worktreeKey ?? ""}:${remoteRound ?? ""}`}
           bridge={bridge}
           target={target}
           keyFiles={wslDistro === null && read.state === "loaded" ? read.value.remoteKeyFiles : null}
@@ -193,6 +188,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
           operationRunning={operationRunning}
           onOperation={onOperation}
           onEnded={onEnded}
+          askTrust={askTrust}
           onKeyFile={() => setPage("SSH")}
           start={remoteStart}
           onStarted={onRemoteStarted}
@@ -226,7 +222,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
       aria-labelledby={heading}
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
         if (scopedAction(event.nativeEvent, "settingsView") === "save") {
           event.preventDefault();
           if (scope === "local" || scope === "global") void git.save(scope);
@@ -242,12 +238,12 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
         <h2 id={heading} tabIndex={-1} className="shrink-0 font-semibold">
           {TEXTS.heading}
         </h2>
-        {target === null ? null : <ScopePicker scope={scope} onScope={setScope} files={git.read.state === "loaded" ? git.read.value.files : null} wslDistro={wslDistro} />}
+        {target === null || !GIT_PAGES.some((p) => p.name === active) ? null : <ScopePicker scope={scope} onScope={setScope} files={git.read.state === "loaded" ? git.read.value.files : null} wslDistro={wslDistro} />}
         <span className="flex-1" />
         <IconButton ref={closeButton} icon={Cancel01Icon} label={TEXTS.close} keys={{ aria: "Escape", text: "Esc" }} onClick={close} />
       </div>
       <Tabs orientation="vertical" value={active} onValueChange={(value) => setPage(String(value))} className="min-h-0 flex-1 gap-0">
-        <div data-section="pageList" tabIndex={-1} className="flex w-[calc(208px*var(--text-scale))] shrink-0 flex-col gap-1 overflow-y-auto border-r border-divider p-1">
+        <div data-section="pageList" tabIndex={-1} className="flex w-[max(calc(208px*var(--text-scale)),16em)] shrink-0 flex-col gap-1 overflow-y-auto border-r border-divider p-1">
           <div className="relative flex shrink-0 items-center">
             <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-2 size-(--icon-size) text-muted-text" />
             <Tooltip>

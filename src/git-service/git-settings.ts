@@ -10,16 +10,17 @@ import type { ProcessContext } from "../contracts/channel";
 import { CONFIG_EXIT_REASONS } from "../contracts/envelope";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, GIT_PROCESS_DEADLINE_MS, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { redactUrlUserInfo } from "../contracts/submodules";
+import { proxyHasUserInfo, redactProxy } from "../contracts/user-info";
 import { configGlobalPathArgs, configListArgs, configSystemPathArgs } from "./commands";
 import { parseConfigPaths } from "./git-installation";
-import { createCollector, RunnerRefusal, type GitExit, type GitRunner } from "./git-runner";
+import { createCollector, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
 import type { Fact, Failure, Stop } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { unavailable } from "./ref-facts";
 import type { Workspace } from "./registration";
 import { environmentValue, keyParts, parseConfigListing, type ConfigEntry, type ServiceEnvironment } from "./trust";
 import { configFileArgs, configSetArgs, configUnsetArgs } from "./workbench-commands";
-import { configReading, configView, proxyHasUserInfo, redactProxy, type ConfigView, type ConfigViewEntry } from "./workbench-parsers";
+import { configReading, configView, type ConfigView, type ConfigViewEntry } from "./workbench-parsers";
 import { conclude, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
 // Spec FR-060 in page order, as Git prints each key: section and variable in lowercase.
@@ -101,9 +102,8 @@ const isToolForm = (key: string): boolean => {
 };
 
 // One `read` process with bounded stdout.
-async function read(c: Runs, context: ProcessContext, args: string[], maxBytes: number): Promise<{ value: { exit: GitExit; bytes: Uint8Array; stderrBytes: number } } | Failure | Stop> {
+async function read(c: Runs, context: ProcessContext, args: string[], maxBytes: number, stderr: Collector = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM })): Promise<{ value: { exit: GitExit; bytes: Uint8Array; stderrBytes: number } } | Failure | Stop> {
   const stdout = createCollector({ maxBytes });
-  const stderr = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   let exit: GitExit;
   try {
     exit = await c.runner.run({ operationId: c.operationId, context, arguments: args, environmentPolicy: "read", limits: { deadlineMs: GIT_PROCESS_DEADLINE_MS }, stdout, stderr, signal: c.signal });
@@ -119,11 +119,11 @@ async function read(c: Runs, context: ProcessContext, args: string[], maxBytes: 
 }
 
 // The 001 configuration listing with the 001 trust input bound.
-async function listing(c: Runs, context: ProcessContext, args = configListArgs()): Promise<Fact<ConfigEntry[]>> {
-  const out = await read(c, context, args, TRUST_INPUT_BYTES);
+export async function listing(c: Runs, context: ProcessContext, args = configListArgs(), stderr?: Collector): Promise<Fact<ConfigEntry[]>> {
+  const out = await read(c, context, args, TRUST_INPUT_BYTES, stderr);
   if (!("value" in out)) return out;
   if (out.value.exit.exitCode !== 0) return { code: "GIT_FAILED" };
-  const entries = parseConfigListing(out.value.bytes, false);
+  const entries = parseConfigListing(out.value.bytes, false, "repositoryId" in context ? context.repositoryId : null);
   return entries === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: entries };
 }
 
@@ -174,7 +174,7 @@ async function scopeFiles(c: Runs, w: Repository, entries: readonly ConfigEntry[
   return { value: files };
 }
 
-// Feature 018 contract Δ6: an `http.proxy` value also redacts an authority without `://`.
+// Feature 018 contract Δ6: an `http.proxy` value redacts from the start of its authority up to the last mark that ends the user information.
 const shown = (text: string | null, key = ""): string | null => (text === null ? null : key === "http.proxy" ? redactProxy(text) : redactUrlUserInfo(text));
 const shownEntry =
   (key: string) =>
@@ -227,7 +227,7 @@ registerWorkbenchAction<"config-save", { changes: BoundChange[] }>("config-save"
       if (key === null || !(FIXED.has(key) || isToolForm(key))) return { refused: "INVALID_REQUEST" };
       const value = p.changes[i]!.value;
       if (value !== null && configReading(key, value) === null) return { refused: "INVALID_REQUEST" };
-      // Feature 018 spec FR-023: a new proxy value with URL user information. No Git process runs.
+      // Feature 018 spec FR-023: a new proxy value with user information. No Git process runs.
       if (key === "http.proxy" && proxyHasUserInfo(value)) return unavailable("credentials-in-value");
     }
     return null;

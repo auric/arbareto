@@ -19,9 +19,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUN_VERSION: "1.4.5"
-  BUN_ZIP_URL: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip"
-  BUN_ZIP_SHA256: "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30"
+  BUN_VERSION: "1.5.0"
+  BUN_ZIP_URL: "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64.zip"
+  BUN_ZIP_SHA256: "a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511"
   RUST_VERSION: "1.99.0"
   TAURI_CLI_VERSION: "2.13.0"
   TAURI_CLI_ZIP_URL: "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0/cargo-tauri-x86_64-pc-windows-msvc.zip"

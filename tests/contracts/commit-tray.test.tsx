@@ -8,6 +8,7 @@ import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { commitReviewed, contractChecked } from "./bridge-contract";
+import { NO_SESSION } from "./commit-options-fake";
 
 // tasks.md T239. plan.md "Task flow and command placement" (Compose a commit, Commit, Commit outcome) and "Keyboard and focus" (Message, Unavailable control).
 
@@ -70,6 +71,7 @@ async function mount(fields: Record<string, unknown> = {}) {
     status: null,
     requestTrust: () => new Promise<boolean>((resolve) => trustRequests.push(resolve)),
     onEnded: (response: BridgeResponse) => void ended.push(response),
+    session: NO_SESSION,
     ...fields,
   };
   await act(async () => root.render(<CommitTray {...(props as unknown as Parameters<typeof CommitTray>[0])} />));
@@ -143,7 +145,7 @@ describe("tray", () => {
 
   test("the reason kind places the Commit and push reason, also when both reasons share one text (tasks.md T113)", async () => {
     const shared = "The Staged list is empty.";
-    const push = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === "Commit and push")!;
+    const push = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === "Commit and push (Ctrl+Shift+Enter)")!;
     const both = await mount({ staged: 0, pushReason: shared, onPush: () => {} });
     await both.type("Message");
     expect(push(both.host).getAttribute("aria-describedby")).toBe(both.commit.getAttribute("aria-describedby"));
@@ -164,8 +166,8 @@ describe("tray", () => {
 });
 
 describe("commit flow", () => {
-  async function ready() {
-    const t = await mount();
+  async function ready(fields: Record<string, unknown> = {}) {
+    const t = await mount(fields);
     await t.type("Fix the parser");
     return t;
   }
@@ -229,6 +231,26 @@ describe("commit flow", () => {
     expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
   });
 
+  test("a branch switch while the Trust dialog is open commits nothing and shows the stale text", async () => {
+    const t = await ready();
+    await act(async () => t.commit.click());
+    await t.answer("readTrust", ok(report(true)));
+    await act(async () => t.trustRequests[0]!(true));
+    await flush();
+    await t.answer("reviewCommit", ok({ ...commitReviewed(TOKEN), head: { ...HEAD, target: "refs/heads/other" } }));
+    expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
+    expect(t.host.querySelector('[role="status"]')?.textContent).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    expect(t.field.value).toBe("Fix the parser");
+  });
+
+  test("the first commit does not go to another unborn branch than the shown one", async () => {
+    const t = await ready({ head: { state: "unborn", target: "refs/heads/main" } });
+    await act(async () => t.commit.click());
+    await t.answer("readTrust", ok(report(false)));
+    await t.answer("reviewCommit", ok({ ...commitReviewed(TOKEN), head: { state: "unborn", target: "refs/heads/other" } }));
+    expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
+  });
+
   test("a canceled Trust dialog sends no reviewCommit and returns focus to the message field", async () => {
     const t = await ready();
     await act(async () => t.commit.click());
@@ -247,13 +269,13 @@ describe("commit flow", () => {
     expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
   });
 
-  test("STALE_REVIEW shows the Stale selection text and requests a refresh, and the draft stays", async () => {
+  test("a STALE_REVIEW commit shows the stale text of the status bar and requests a refresh, and the draft stays", async () => {
     const t = await ready();
     await act(async () => t.commit.click());
     await runToCommit(t);
     const stale = { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW" } as BridgeResponse;
     await t.answer("commit", stale);
-    expect(t.host.textContent).toContain(STALE_TEXT);
+    expect(t.host.querySelector('[role="status"]')?.textContent).toBe("The repository changed before the action started. Arbareto changed nothing. Try again.");
     expect(t.ended).toEqual([stale]);
     expect(t.field.value).toBe("Fix the parser");
   });
@@ -269,19 +291,34 @@ describe("commit flow", () => {
     expect(document.activeElement).toBe(t.field);
   });
 
-  for (const [state, code] of [
-    ["rejected", "TRUST_REQUIRED"],
-    ["failed", "GIT_FAILED"],
+  const STALE_ACTION = "The repository changed before the action started. Arbareto changed nothing. Try again.";
+  for (const [state, code, shown] of [
+    ["rejected", "TRUST_REQUIRED", "Commit did not start. Review trust first."],
+    ["rejected", "TRUST_CHANGED", "Commit did not start. Review trust first."],
+    ["rejected", "UNKNOWN_TARGET", `Commit did not start. ${STALE_ACTION}`],
+    ["rejected", "BUSY", "Commit did not start. Git is busy or too slow. Try again."],
+    ["failed", "DEADLINE", "Commit did not start. Git is busy or too slow. Try again."],
+    ["failed", "OPERATION_IN_PROGRESS", "Commit did not start. Finish or abort the current operation first."],
+    ["failed", "GIT_UNAVAILABLE", "Commit did not start. Check Git in Settings."],
+    ["failed", "GIT_UNSUPPORTED", "Commit did not start. Check Git in Settings."],
+    ["failed", "REPOSITORY_UNAVAILABLE", "Commit did not start. Arbareto cannot read the repository."],
+    ["failed", "OUTPUT_LIMIT", "Commit did not start. The staged list is too large."],
+    ["failed", "GIT_FAILED", "Commit did not start. Git could not check the commit."],
+    ["failed", "MALFORMED_GIT_OUTPUT", "Commit did not start. Git could not check the commit."],
+    ["failed", "PROCESS_OWNERSHIP_FAILED", "Commit did not start. Git could not check the commit."],
+    ["failed", "REPOSITORY_CHANGED", STALE_ACTION],
+    ["failed", "COMMIT_ENCODING_UNSUPPORTED", "Commit did not start. Arbareto supports only commit messages in UTF-8."],
+    ["rejected", "INVALID_REQUEST", "Commit did not start: INVALID_REQUEST"],
   ] as const) {
-    test(`a ${state} reviewCommit with ${code} sends no commit, shows "Commit did not start: ${code}", and returns focus to the message field`, async () => {
+    test(`a ${state} reviewCommit with ${code} sends no commit, shows its text, and returns focus to the message field`, async () => {
       const t = await ready();
       await act(async () => t.commit.click());
       await t.answer("readTrust", ok(report(false)));
       await t.answer("reviewCommit", { requestId: crypto.randomUUID(), state, code } as BridgeResponse);
       expect(t.ops()).toEqual(["readTrust", "reviewCommit"]);
-      expect(t.host.querySelector('[role="status"]')?.textContent).toBe(`Commit did not start: ${code}`);
+      expect(t.host.querySelector('[role="status"]')?.textContent).toBe(shown);
       // B4-4: plan.md "Status and fallback texts": each code shows in the code font.
-      expect(t.host.querySelector('[role="status"] code')?.textContent).toBe(code);
+      expect(t.host.querySelector('[role="status"] code')?.textContent ?? null).toBe(shown.endsWith(code) ? code : null);
       expect(document.activeElement).toBe(t.field);
       expect(t.field.value).toBe("Fix the parser");
     });

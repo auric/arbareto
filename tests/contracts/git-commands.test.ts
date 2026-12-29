@@ -154,6 +154,8 @@ describe("read builders (contract §7)", () => {
 
   test("batchCommandArgs uses -Z framing, and the object check takes object IDs only on stdin", () => {
     expect(batchCommandArgs()).toEqual([...R, "cat-file", "--batch-command", "-Z"]);
+    // Feature 019 contract Δ5: a find read only.
+    expect(batchCommandArgs(true)).toEqual([...R, "cat-file", "--batch-command", "-Z", "--buffer"]);
     expect(objectCheckArgs()).toEqual([...R, "cat-file", "--batch-check"]);
     expect(objectCheckArgs.length).toBe(0);
   });
@@ -446,6 +448,10 @@ test("the T227 submodule review reads are exact for a worktree and for a kept Gi
     expect(commands.submoduleHeadRefArgs(location)).toEqual([...prefix, "for-each-ref", "--contains=HEAD", "--count=1", "--format=%(refname)"]);
     expect(commands.submoduleObjectCheckArgs(location)).toEqual([...prefix, "cat-file", "--batch-check"]);
     expect(commands.submoduleReachArgs(location, SHA1, "sha1")).toEqual([...prefix, "rev-list", "-n", "1", SHA1, "--not", "--all"]);
+    expect(commands.submoduleAncestorArgs(location, SHA1, "HEAD", "sha1")).toEqual([prefix[0], "--no-replace-objects", ...prefix.slice(1), "merge-base", "--is-ancestor", SHA1, "HEAD"]);
+    expect(commands.submoduleAncestorArgs(location, SHA1, SHA1, "sha1").at(-1)).toBe(SHA1);
+    expect(commands.submoduleShallowArgs(location)).toEqual([...prefix, "rev-parse", "--is-shallow-repository"]);
+    expect(commands.submoduleAddTargetArgs(location, "x")).toEqual([...prefix, "rev-parse", "--verify", "-q", "origin/x"]);
     expect(commands.submoduleTreeArgs(location, SHA256, "sha256")).toEqual([...prefix, "ls-tree", "-r", "-z", "--full-tree", SHA256]);
     expect(commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1")).toEqual([...prefix, "config", "--blob", `${SHA1}:.gitmodules`, "--no-includes", "--null", "--list"]);
     expect(commands.submoduleGitmodulesFileArgs(location)).toEqual([...prefix, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list"]);
@@ -454,6 +460,8 @@ test("the T227 submodule review reads are exact for a worktree and for a kept Gi
   for (const oid of ["HEAD", SHA256, "--all", ""]) {
     expect(() => commands.submoduleReachArgs({ worktree: "C:/repo/sub" }, oid, "sha1")).toThrow(TypeError);
     expect(() => commands.submoduleTreeArgs({ worktree: "C:/repo/sub" }, oid, "sha1")).toThrow(TypeError);
+    expect(() => commands.submoduleAncestorArgs({ worktree: "C:/repo/sub" }, oid, "HEAD", "sha1")).toThrow(TypeError);
+    if (oid !== "HEAD") expect(() => commands.submoduleAncestorArgs({ worktree: "C:/repo/sub" }, SHA1, oid, "sha1")).toThrow(TypeError);
     expect(() => commands.submoduleGitmodulesBlobArgs({ worktree: "C:/repo/sub" }, oid, "sha1")).toThrow(TypeError);
   }
   // git-check-ref-format(1) `--allow-onelevel` refuses each name except `-x`; the service refuses a leading `-`.
@@ -497,12 +505,12 @@ test("the T227 superproject submodule reads are exact", () => {
 test("the T227 submodule step arrays are exact", () => {
   const N = "--no-lazy-fetch";
   expect(commands.submoduleCloneArgs("C:/repo", "lib/a[1]")).toEqual([N, "-c", "fetch.recurseSubmodules=no", "-C", "C:/repo", "submodule", "update", "--init", "--progress", "--", ":(literal)lib/a[1]"]);
-  expect(commands.submoduleCheckoutArgs("C:/repo", "lib/a")).toEqual([N, "-C", "C:/repo", "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)lib/a"]);
+  expect(commands.submoduleCheckoutArgs("C:/repo", "lib/a")).toEqual([N, "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", "-C", "C:/repo", "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)lib/a"]);
   expect(commands.submoduleRegisterArgs("C:/repo", "lib/a")).toEqual([N, "-C", "C:/repo", "submodule", "init", "--", ":(literal)lib/a"]);
   // T231: a nested row runs its steps in the worktree of its parent submodule (contract §12 "Update protocol" step 5).
   const S = ["-C", "C:/repo/mid", "--git-dir=.git"];
   expect(commands.submoduleCloneArgs("C:/repo/mid", "leaf", true)).toEqual([N, "-c", "fetch.recurseSubmodules=no", ...S, "submodule", "update", "--init", "--progress", "--", ":(literal)leaf"]);
-  expect(commands.submoduleCheckoutArgs("C:/repo/mid", "leaf", true)).toEqual([N, ...S, "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)leaf"]);
+  expect(commands.submoduleCheckoutArgs("C:/repo/mid", "leaf", true)).toEqual([N, "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", ...S, "submodule", "update", "--init", "--no-fetch", "--progress", "--", ":(literal)leaf"]);
   expect(commands.submoduleRegisterArgs("C:/repo/mid", "leaf", true)).toEqual([N, ...S, "submodule", "init", "--", ":(literal)leaf"]);
   expect(commands.submoduleFetchArgs("C:/repo/lib/a")).toEqual([N, "-C", "C:/repo/lib/a", "--git-dir=.git", "fetch", "--progress", "--no-recurse-submodules"]);
   expect(commands.submoduleFallbackFetchArgs("C:/repo/lib/a", "origin", SHA256, "sha256")).toEqual([N, "-C", "C:/repo/lib/a", "--git-dir=.git", "fetch", "--progress", "--no-recurse-submodules", "--", "origin", SHA256]);
@@ -528,7 +536,10 @@ test("the submodule commands start with `--no-lazy-fetch`, list `.gitmodules` wi
     commands.submoduleHeadRefArgs(location),
     commands.submoduleObjectCheckArgs(location),
     commands.submoduleReachArgs(location, SHA1, "sha1"),
+    commands.submoduleAddTargetArgs(location, "x"),
     commands.submoduleTreeArgs(location, SHA1, "sha1"),
+    commands.submoduleAncestorArgs(location, SHA1, "HEAD", "sha1"),
+    commands.submoduleShallowArgs(location),
     commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1"),
     commands.remoteUrlArgs(location, "origin"),
     commands.gitlinkPatchArgs(["sub"]),
@@ -607,12 +618,21 @@ describe("history view arrays (feature 002 contract Δ3)", () => {
     expect(commands.probeScriptArgs(dir, tip, MATCHING_PROBE_GREPS)).toEqual([dir, tip, "16", ...SEARCH(...MATCHING_PROBE_GREPS[0]), ...SEARCH(...MATCHING_PROBE_GREPS[1])]);
   });
 
+  // Feature 019 contract Δ2 and Δ4 "WSL": the header and date probes take the same script form.
+  test("the WSL header and date probes pass the folder, the tip, the run length, and each exact field array", () => {
+    const dir = "/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa";
+    const tip = "0123456789abcdef0123456789abcdef01234567";
+    const [since, until] = [commands.historySearchArgs(null, null, { since: 5 }), commands.historySearchArgs(null, null, { until: 5 })];
+    expect(commands.probeFieldScriptArgs(dir, tip, [{ since: 5 }, { until: 5 }])).toEqual([dir, tip, String(since.length), ...since, ...until]);
+    expect(commands.probeFieldScriptArgs(dir, tip, [{ text: "fix", author: "є" }])).toEqual([dir, tip, "12", ...commands.historySearchArgs("fix", null, { author: "є" })]);
+    expect(() => commands.probeFieldScriptArgs(dir, tip, [{ author: "є" }, { text: "fix", author: "є" }])).toThrow(TypeError);
+  });
+
   test.each([
     [[["є"], ["Є", "І"]]],
     [[["є", "і"], ["Є"]]],
-    [[["є"]]],
-    [[["є"], ["Є"], ["і"]]],
-  ])("the WSL matching probe refuses the runs %j, whose search arrays differ in length or count", (greps) => {
+    [[]],
+  ])("the WSL matching probe refuses the runs %j, whose search arrays differ in length or are none", (greps) => {
     expect(() => commands.probeScriptArgs("/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa", "0123456789abcdef0123456789abcdef01234567", greps)).toThrow(TypeError);
   });
 

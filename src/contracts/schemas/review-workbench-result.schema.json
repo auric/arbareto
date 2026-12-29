@@ -81,6 +81,10 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
+                "trackedDigest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
                 "unreachable": {
                   "anyOf": [
                     {
@@ -105,11 +109,21 @@
                 },
                 "inTheWay": {
                   "type": "null"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
                 "target",
                 "trackedChanges",
+                "trackedDigest",
                 "unreachable",
                 "heldBy",
                 "choice",
@@ -153,6 +167,15 @@
                 },
                 "switchTo": {
                   "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -416,6 +439,15 @@
                   ],
                   "additionalProperties": false,
                   "title": "MergeFacts"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -836,6 +868,29 @@
                 },
                 "submodules": {
                   "type": "boolean"
+                },
+                "ownCommits": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "merging",
+                    "rebasing",
+                    "cherry-picking",
+                    "reverting",
+                    "sequencer-active",
+                    "unknown"
+                  ]
+                },
+                "bisect": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "unknown"
+                  ]
                 }
               },
               "required": [
@@ -2015,6 +2070,15 @@
                   "type": "string",
                   "minLength": 1,
                   "pattern": "^[^\\u0000]*$"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -2095,6 +2159,15 @@
                   "type": "string",
                   "minLength": 1,
                   "pattern": "^[^\\u0000]*$"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -2277,6 +2350,7 @@
                               "other-worktree",
                               "head-unresolved",
                               "config-in-include",
+                              "letter-case",
                               "invalid-name"
                             ]
                           },
@@ -2295,6 +2369,13 @@
                           {
                             "type": "null"
                           }
+                        ]
+                      },
+                      "operation": {
+                        "type": "string",
+                        "enum": [
+                          "rebase",
+                          "bisect"
                         ]
                       },
                       "checked": {
@@ -3250,6 +3331,15 @@
                 },
                 "localChanges": {
                   "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -3293,6 +3383,15 @@
                 },
                 "localChanges": {
                   "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -3376,6 +3475,15 @@
                 "start": {
                   "type": "string",
                   "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -3464,6 +3572,10 @@
                     "good",
                     "skip"
                   ]
+                },
+                "unreachable": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
                 }
               },
               "required": [
@@ -3496,7 +3608,12 @@
             },
             "plan": {
               "type": "object",
-              "properties": {},
+              "properties": {
+                "unreachable": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
               "additionalProperties": false,
               "title": "BisectNextPlan"
             },
@@ -3526,6 +3643,10 @@
               "properties": {
                 "stay": {
                   "type": "boolean"
+                },
+                "unreachable": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
                 }
               },
               "required": [
@@ -4185,13 +4306,17 @@
                     "minimum": 1,
                     "maximum": 3
                   }
+                },
+                "section": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "row",
                 "ignored",
                 "programs",
-                "steps"
+                "steps",
+                "section"
               ],
               "additionalProperties": false,
               "title": "SubmoduleRemovePlan"
@@ -4209,6 +4334,75 @@
           ],
           "additionalProperties": false,
           "title": "SubmoduleRemoveReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-leftovers"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "folders": {
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "folder",
+                          "stored-repository"
+                        ]
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
+                      },
+                      "fileCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "path",
+                      "fileCount"
+                    ],
+                    "additionalProperties": false,
+                    "title": "SubmoduleLeftoverFolder"
+                  }
+                },
+                "wsl": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "folders",
+                "wsl"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleLeftoversPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleLeftoversReviewed"
         },
         {
           "type": "object",
@@ -4679,6 +4873,8 @@
             "remote-missing",
             "remote-exists",
             "remote-name-overlap",
+            "remote-name-case",
+            "remote-refs-exist",
             "invalid-remote-name",
             "invalid-url",
             "credentials-in-url",
@@ -4691,6 +4887,7 @@
             "merge-in-selection",
             "no-remote-branch",
             "no-upstream",
+            "letter-case",
             "untracked-in-way",
             "not-empty",
             "file",
@@ -4733,6 +4930,13 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\u0000]*$"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "rebase",
+            "bisect"
+          ]
         },
         "ref": {
           "type": "string",
@@ -4876,6 +5080,15 @@
                   ],
                   "additionalProperties": false,
                   "title": "MergeFacts"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "laterUnchecked": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -5130,6 +5343,29 @@
                 },
                 "submodules": {
                   "type": "boolean"
+                },
+                "ownCommits": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "merging",
+                    "rebasing",
+                    "cherry-picking",
+                    "reverting",
+                    "sequencer-active",
+                    "unknown"
+                  ]
+                },
+                "bisect": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "unknown"
+                  ]
                 }
               },
               "required": [

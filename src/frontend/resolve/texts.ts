@@ -48,7 +48,7 @@ export const TEXTS = {
   } as Readonly<Record<string, string>>,
   // Spec FR-092: a change before the start asks for a refresh.
   stale: "The file or its index stages changed. Select Refresh (F5) and try again.",
-  trust: "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.",
+  trust: "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.",
   unavailable: (label: string) => `${label} is unavailable: `,
   // Plan.md "Required visible states", No file-action decision.
   comparisonPending: "Its comparison is still loading.",

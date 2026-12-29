@@ -10,6 +10,7 @@ import type { BridgeResponse } from "../bridge";
 import { Button } from "../components/ui/button";
 import { HELP_LINE } from "../changes/ChangesPane";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
+import { REPOSITORY_UNAVAILABLE_TEXT } from "../commit/texts";
 import { blockingText, WarningIcon } from "./NoticeBand";
 import { RecentList, type RecentListProps } from "./RepositorySwitcher";
 
@@ -65,6 +66,8 @@ export function codeText(text: string, code: string): ReactNode {
 
 /** Feature 004 plan.md D15 "Malformed result": a `succeeded` response whose result lacks a field that the renderer needs. */
 export const unknownFormText = (item: string) => `${item} did not complete: the result has an unknown form.`;
+/** 004 plan.md "App settings": `SETTINGS_NOT_SAVED` of an app setting. */
+export const SETTING_NOT_SAVED_TEXT = "Arbareto could not save the setting. The setting did not change.";
 /** The read form of the D15 "Malformed result" text. */
 export const unknownReadText = (item: string) => `${item} did not load: the result has an unknown form.`;
 
@@ -220,6 +223,7 @@ export function ErrorState({ code, result, onRefresh }: { code: ErrorCode; resul
         <ErrorIcon />
         <Code>{code}</Code>
       </p>
+      {code === "REPOSITORY_UNAVAILABLE" ? <p>{REPOSITORY_UNAVAILABLE_TEXT}</p> : null}
       {lockPath === undefined ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <Code>{lockPath}</Code>

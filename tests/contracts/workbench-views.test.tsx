@@ -23,6 +23,7 @@ printOrigin("../../src/frontend/components/segmented.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
+import { READ_DEADLINE_MS } from "../../src/contracts/limits";
 const { createRoot } = await import("react-dom/client");
 const workbench = await import("../../src/frontend/app/Workbench");
 const { createWorkbench } = await import("../../src/frontend/state/workbench");
@@ -143,6 +144,8 @@ describe("views (FR-033, FR-068, data-model §14)", () => {
     expect(item).toBeDefined();
     await click(item!);
     await closeMenus();
+    // The Settings view loads lazily.
+    for (const end = performance.now() + READ_DEADLINE_MS; document.querySelector('[data-section="pageContent"]') === null && performance.now() < end; ) await settle();
     const page = document.querySelector('[data-section="pageContent"]');
     expect(shown(page)).toBe(true);
     // WP22: the view heading sits in the scope bar, the first Settings section (plan D15 F6 order).
@@ -260,7 +263,7 @@ describe("constrained sidebar (plan.md D15 P2 regions, T112)", () => {
 
 describe("switcher popover (plan.md D15)", () => {
   const ITEMS = ["main", "feature/Login", "fix.x", "fixAx", "release"];
-  function Switcher({ onPick, startOpen = true }: { onPick(item: string): void; startOpen?: boolean }) {
+  function Switcher({ onPick, onEscape, startOpen = true }: { onPick(item: string): void; onEscape?: () => boolean; startOpen?: boolean }) {
     const [open, setOpen] = useState(startOpen);
     return (
       <SwitcherPopover
@@ -276,6 +279,7 @@ describe("switcher popover (plan.md D15)", () => {
         itemKey={(item) => item}
         itemText={(item) => item}
         renderItem={(item) => item}
+        onEscape={onEscape}
         onPick={(item) => {
           onPick(item);
           setOpen(false);
@@ -312,6 +316,16 @@ describe("switcher popover (plan.md D15)", () => {
     await press(filter(), "Escape");
     expect(document.querySelector('[role="listbox"]')).toBeNull();
     expect(accessibleName(document.activeElement!)).toBe("Branch main. Switch branch");
+  });
+
+  test("during an IME composition, Escape does not reach the caller or close the popover, and Enter picks nothing", async () => {
+    const log: string[] = [];
+    await render(<Switcher onPick={(item) => log.push(item)} onEscape={() => log.push("escape") > 0} />);
+    await press(filter(), "Escape", { isComposing: true });
+    expect(log).toEqual([]);
+    await press(filter(), "Enter", { isComposing: true });
+    expect(log).toEqual([]);
+    expect(filter()).not.toBeNull();
   });
 });
 
@@ -692,6 +706,14 @@ describe("docked panel (plan.md D15)", () => {
     await press(document.querySelector('input[aria-label="Message"]')!, "Enter", { ctrlKey: true, isComposing: true });
     expect(log).toEqual(["mount 1"]);
   });
+
+  test("Escape during an IME composition keeps the panel open", async () => {
+    await render(<Dock log={[]} />);
+    await click(button("Merge…"));
+    const field = document.querySelector('input[aria-label="Message"]')!;
+    await press(field, "Escape", { isComposing: true });
+    expect(field.isConnected).toBe(true);
+  });
 });
 
 describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => {
@@ -730,7 +752,7 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     });
   }
 
-  test("readBranches keeps only the newest response of the current repository generation", async () => {
+  test("readBranches keeps only the newest response, and reads once more after an answer of an older generation", async () => {
     const pending: ((response: unknown) => void)[] = [];
     let target = { repositoryId: fixtureId(1), repositoryGeneration: 1 };
     const store = createWorkbench({
@@ -752,10 +774,17 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     pending[2]!(succeeded({ entries: [entry("stale")] }));
     await settle();
     expect(store.getState().branches?.entries?.map((e) => e.name)).toEqual(["new"]);
-    store.readBranches();
-    pending[3]!({ requestId: fixtureId(0x5ff), state: "failed", code: "GIT_FAILED" });
+    expect([pending.length, store.branchesPending()]).toEqual([4, true]);
+    // The second answer shows, also when the generation moved again. Without it, the branches stay "still loading".
+    target = { repositoryId: fixtureId(1), repositoryGeneration: 3 };
+    pending[3]!(succeeded({ entries: [entry("again")] }, { repositoryGeneration: 2 }));
     await settle();
-    expect(store.getState().branches).toEqual({ repositoryId: fixtureId(1), repositoryGeneration: 2, entries: null, code: "GIT_FAILED" });
+    expect(store.getState().branches?.entries?.map((e) => e.name)).toEqual(["again"]);
+    expect([pending.length, store.branchesPending()]).toEqual([4, false]);
+    store.readBranches();
+    pending[4]!({ requestId: fixtureId(0x5ff), state: "failed", code: "GIT_FAILED" });
+    await settle();
+    expect(store.getState().branches).toEqual({ repositoryId: fixtureId(1), repositoryGeneration: 3, entries: null, code: "GIT_FAILED" });
   });
 
   // Feature 022 plan.md D14: the sidebar `listRemotes` read, with the `readBranches` rules.

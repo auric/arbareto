@@ -7,6 +7,8 @@
 import { isUtf8 } from "node:buffer";
 import { FETCH_FLAGS } from "../contracts/envelope";
 import { SYNC_FETCH_LISTED_REFS } from "../contracts/limits";
+import type { PATH_RULES } from "../contracts/native-path";
+import { redactUrlUserInfo } from "../contracts/submodules";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { type ConfigEntry, parseMaybeBool } from "./trust";
 
@@ -103,7 +105,7 @@ function pushLine(flag: string, rest: string): PushLine | null {
   const tail = rest.slice(end);
   if (tail !== "" && !(tail.startsWith(" (") && tail.endsWith(")"))) return null;
   const status = flag === "!" ? REFUSED.get(rest.slice(0, end)) : PUSHED.get(flag);
-  return status === undefined ? null : { status, reasonText: tail === "" ? null : tail.slice(2, -1) };
+  return status === undefined ? null : { status, reasonText: tail === "" ? null : redactUrlUserInfo(tail.slice(2, -1)) };
 }
 
 // `refspec` is `<from>:<to>` as the push argv holds it. Exactly one status line must carry it or `alias`.
@@ -169,7 +171,7 @@ export function trackingOf(entries: readonly ConfigValue[], remote: string, dst:
     const prefix = src.slice(0, star);
     const suffix = src.slice(star + 1);
     if (dst.length < prefix.length + suffix.length || !dst.startsWith(prefix) || !dst.endsWith(suffix)) return null;
-    return dstPattern === null ? "" : dstPattern.replace("*", dst.slice(prefix.length, dst.length - suffix.length));
+    return dstPattern === null ? "" : dstPattern.replace("*", () => dst.slice(prefix.length, dst.length - suffix.length));
   };
   if (specs.some((s) => s.startsWith("^") && match(s.slice(1), null) !== null)) return null;
   for (const spec of specs) {
@@ -253,7 +255,7 @@ export function parseAheadBehind(stdout: Uint8Array): { ahead: number; behind: n
 }
 
 // Contract Δ3 read 8: `show-ref --verify REBASE_HEAD` prints "<oid> REBASE_HEAD" and LF.
-export function parseRebaseHead(stdout: Uint8Array, objectFormat: ObjectFormat, head: "REBASE_HEAD" | "CHERRY_PICK_HEAD" = "REBASE_HEAD"): string | null {
+export function parseRebaseHead(stdout: Uint8Array, objectFormat: ObjectFormat, head: "REBASE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD" = "REBASE_HEAD"): string | null {
   const text = utf8.decode(stdout);
   const suffix = ` ${head}\n`;
   if (!text.endsWith(suffix)) return null;
@@ -272,6 +274,37 @@ export function holdsExec(todo: Uint8Array): boolean {
       const word = /^[ \t]*([^ \t\r\0]*)/.exec(line)![1];
       return word === "exec" || word === "x";
     });
+}
+
+// `picks`: the commits of the todo lines that apply one commit, in order (sequencer.c `todo_command_info`, and `-C` or `-c` of `fixup`). Git writes object IDs there, full or short.
+// `other`: a line that can write files that no commit here names, such as `merge` and `reset` of `rebase --rebase-merges`. `exec` refuses before (`holdsExec`).
+// shortcut: with another `core.commentChar` than `#`, a comment gives `other` too; read the setting when a user meets this.
+export function todoPicks(todo: Uint8Array): { picks: string[]; other: boolean } {
+  const picks: string[] = [];
+  let other = false;
+  for (const line of Buffer.from(todo).toString("latin1").split("\n")) {
+    const pick = /^[ \t]*(?:pick|p|reword|r|edit|e|squash|s|fixup|f)[ \t]+(?:-[cC][ \t]+)?([0-9a-f]{4,64})(?=[ \t\r]|$)/.exec(line);
+    if (pick !== null) picks.push(pick[1]!);
+    else if (!/^[ \t]*(?:#|\r?$|(?:drop|d|label|l|break|b|noop|update-ref|u|exec|x)(?=[ \t\r]|$))/.test(line)) other = true;
+  }
+  return { picks, other };
+}
+
+// `git config --null --list` of `sequencer/opts` (sequencer.c `save_opts`). `mainline`: the parent number of `-m`. `other`: a strategy or a strategy option, which can write other files.
+export function parseSequencerOptions(stdout: Uint8Array): { mainline: number | null; other: boolean } | null {
+  const text = utf8.decode(stdout);
+  if (text !== "" && !text.endsWith("\0")) return null;
+  let mainline: number | null = null;
+  let other = false;
+  for (const entry of text.split("\0").slice(0, -1)) {
+    const at = entry.indexOf("\n");
+    const key = at < 0 ? entry : entry.slice(0, at);
+    if (key === "options.strategy" || key === "options.strategy-option") other = true;
+    if (key !== "options.mainline") continue;
+    if (at < 0 || !/^[1-9][0-9]{0,8}$/.test(entry.slice(at + 1))) return null;
+    mainline = Number(entry.slice(at + 1));
+  }
+  return { mainline, other };
 }
 
 // git-rev-list(1) `--count`: one decimal line. Plan.md D5 counts the commits that a force push removes.
@@ -350,7 +383,7 @@ export function parsePushRecord(stdout: Uint8Array, branch: string, objectFormat
 export interface PushDestination {
   remote: string;
   ref: string;
-  // Null gives `no-lease` for Force push with lease (plan.md D5).
+  // Null refuses Force push with lease (plan.md D5).
   trackingRef: string | null;
   source: "remote-push-refspec" | "push-default-upstream" | "push-default-branch" | "push-default-triangular";
 }
@@ -457,6 +490,10 @@ export function invalidRemoteValue(config: readonly ConfigValue[]): boolean {
   return config.some(stopsGit);
 }
 
+// remote.c `set_merge` gives a branch no upstream without `branch.<name>.remote` or `branch.<name>.merge`.
+// An empty `%(upstream)` alone does not prove this: Git also prints it when no fetch refspec maps the upstream.
+export const hasNoUpstream = (config: readonly ConfigValue[], branch: string): boolean => ["remote", "merge"].some((name) => !config.some((e) => e.key === `branch.${branch}.${name}`));
+
 export function decidePushDestination(record: PushRecord, remotes: readonly string[], config: readonly ConfigValue[]): PushDecision {
   if (invalidRemoteValue(config) || autoSetupRemote(config) === null) return { kind: "refused", reason: "invalid-config" };
   const steps = destinationSteps(record, remotes, config);
@@ -542,4 +579,37 @@ export function decidePull(input: PullInput): PullDecision {
   // Without a `pull.ff` option, Git's pull runs `merge` with none, so `merge.ff` applies also when only behind.
   if (!diverged && ff === "--ff") return { kind: "fast-forward", source };
   return { kind: "merge", ff, source };
+}
+
+// builtin/merge.c `git_merge_config`: `merge.ff` takes a boolean or `only`. Git ignores any other value.
+export const mergeFfEntry = <T extends ConfigValue>(config: readonly T[]): T | undefined => config.findLast((e) => e.key === "merge.ff" && (parseMaybeBool(e.value) >= 0 || e.value === "only"));
+
+// git-config(1) `pathname`: true when the value names the same file from each current folder. `rules`: the path rules of the Git that reads it. On Windows, `/x` starts at the current drive.
+export const isFixedPathname = (value: string, rules: Pick<(typeof PATH_RULES)["posix"], "isAbsolute">): boolean => {
+  const path = value.replace(/^:\(optional\)/, "");
+  return path.startsWith("~") || path.startsWith("%(prefix)/") || rules.isAbsolute(path);
+};
+
+// builtin/merge.c `cmd_merge`: `ours` and `subtree` make a real merge also with `--ff-only`, and `git merge-tree` always runs `ort`. `recursive` is `ort` since Git 2.50.
+// `mergeOptions`: the key `branch.<name>.mergeoptions`, with only options of the list below.
+export const mergesWithOrt = (config: readonly ConfigValue[], mergeOptions: string): boolean =>
+  config.every((e) => (e.key === "pull.twohead" ? e.value === "ort" || e.value === "recursive" : e.key !== mergeOptions || optionWords(e.value).every((option) => PATHLESS_OPTIONS.has(option))));
+
+// Contract `sync`, git-merge(1) of Git 2.55: these options change no strategy and no path.
+const PATHLESS_OPTIONS: ReadonlySet<string> = new Set(
+  "--ff --no-ff --ff-only --commit --no-commit --edit -e --no-edit --cleanup=strip --cleanup=whitespace --cleanup=verbatim --cleanup=scissors --cleanup=default --log --no-log --signoff --no-signoff --stat -n --no-stat --compact-summary --summary --no-summary --verify --no-verify --verify-signatures --no-verify-signatures --gpg-sign -S --no-gpg-sign --quiet -q --verbose -v --progress --no-progress --rerere-autoupdate --no-rerere-autoupdate".split(" "),
+);
+// alias.c `split_cmdline` splits at white space. It also removes quotes and backslashes, so a word that holds one is not in the list.
+export const optionWords = (value: string | null | undefined): string[] => (value ?? "").split(/[ \t\n\r]+/).filter((word) => word !== "");
+
+// Git finds a file with `core.ignoreCase`, so on a file system without case a tracked file answers for a path that differs only in ASCII case (name-hash.c `index_file_exists`). Such a path is no untracked file.
+// `stdout`: `ls-files -z -t --cached --others` of `entries` in any case. `?` marks an untracked file, which counts, as on a file system with case.
+export function withoutCaseTwins(entries: readonly string[], stdout: Uint8Array): string[] | "malformed" {
+  const records = Buffer.from(stdout).toString("latin1").split("\0");
+  if (records.pop() !== "" || !records.every((record) => /^[HSM?] [^]/.test(record))) return "malformed";
+  const fold = (path: string) => path.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const others = new Set(records.filter((record) => record[0] === "?").map((record) => fold(record.slice(2))));
+  const tracked = records.filter((record) => record[0] !== "?").map((record) => record.slice(2));
+  const twins = new Map(tracked.map((path) => [fold(path), path]));
+  return entries.filter((path) => others.has(fold(path)) || !twins.has(fold(path)) || tracked.includes(path));
 }

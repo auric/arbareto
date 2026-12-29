@@ -362,6 +362,7 @@
                     "HISTORY_FILTER_PATH_BYTES",
                     "HISTORY_FIND_DEADLINE_MS",
                     "HISTORY_FIND_PAGE_ROWS",
+                    "HISTORY_FIND_PAGE_ROWS_MAX",
                     "HISTORY_FIND_PREFIX_UNITS",
                     "HISTORY_LOAD_MARGIN",
                     "HISTORY_NAVIGATION_ENTRIES",
@@ -390,6 +391,7 @@
                     "KEY_FILE_ENTRIES",
                     "MAX_REMOTES",
                     "MERGED_BATCH_ROWS",
+                    "MERGE_CHECK_DEADLINE_MS",
                     "MERGE_MESSAGE_BYTES",
                     "MULTI_FILE_ACTION_BYTES",
                     "MULTI_FILE_ACTION_FILES",
@@ -577,9 +579,16 @@
                     "RELEASE_LINK_UNAVAILABLE",
                     "RELEASE_LINK_OPEN_FAILED",
                     "UNAVAILABLE_LOCAL_BUILD",
+                    "PROGRAM_MISSING",
+                    "FOLDER_MISSING",
+                    "FOLDER_REFUSED",
+                    "START_FAILED",
+                    "SETTINGS_NOT_SAVED",
+                    "FONT_NAME_CHARACTER",
+                    "FONT_NAME_LENGTH",
+                    "FONT_NAME_SPACE",
                     "AMEND_PUSH_REFUSED",
                     "FIXUP_NOT_CONTAINED",
-                    "IDENTITY_MISSING",
                     "WSL_UNSUPPORTED"
                   ]
                 }

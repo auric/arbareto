@@ -12,10 +12,11 @@ import { BLOCKED_TEXT, type Blocked, type StagingTarget } from "../changes/HunkC
 import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { KIND_TEXTS, TEXTS, type Side } from "./texts";
 
 // Feature 004 spec FR-089 to FR-096, plan.md D7 and D15 "P2 regions" and "Resolve view texts", contract Δ3 `choose-side` and `mergetool`, data-model §11.
@@ -28,7 +29,14 @@ export type ResolveViewProps = {
   /** The shown comparison of the entry. Mark resolved binds it (feature 003 contract Δ4). */
   comparison: Comparison | null;
   bridge: Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench" | "applyFile" | "cancel">;
+  /**
+   * The target of the comparison capability. Null from a full read until the next comparison read ends.
+   * Also null while the session or the workspace is blocked, and while a reconcile read runs.
+   * The service refuses a run on a blocked repository, and a run whose reviewed state changed.
+   */
   target: StagingTarget | null;
+  /** The repository and the newest generation of the open workspace, also while no capability exists. */
+  liveTarget(): StagingTarget | null;
   blocked: Blocked;
   trust?: FileControlsProps["trust"];
   eligibility?: FileControlsProps["eligibility"];
@@ -40,7 +48,8 @@ export type ResolveViewProps = {
   /** The 001 reconcile read after Mark resolved. */
   onFileEnded(response: BridgeResponse): void;
   /** The second live element of the status bar. */
-  onStatus(text: string | null): void;
+  /** `conflicted` holds the path bytes of the file that the text calls conflicted. */
+  onStatus(text: string | null, conflicted?: string): void;
   /** Opens the Settings view (spec FR-093: the page Editor and tools). */
   onOpenSettings(): void;
   /** The Commit view reason line of the Changes pane, for example the busy reason of a Space (spec FR-105). */
@@ -117,10 +126,11 @@ export function ResolveView(props: ResolveViewProps) {
   const key = `${snapshotId}:${entry.entryId}`;
   // The display reviews of the shown entry, by item. A token here never starts a run: each run reviews again (contract Δ3).
   const [shown, setShown] = useState<{ key: string; value: Partial<Record<Item, Review>> }>({ key, value: {} });
-  const [confirm, setConfirm] = useState<{ side: Side; name: string | null; token: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ entry: ResolveViewProps["entry"]; side: Side; name: string | null; token: string } | null>(null);
   const [active, setActive] = useState<Active | null>(null);
   const [line, setLine] = useState<{ path: string; text: ReactNode } | null>(null);
   const busy = useRef(false);
+  const shownPath = useShownForm(entry.pathBytes);
   const repositoryId = target?.repositoryId ?? null;
   const generation = target?.repositoryGeneration ?? null;
 
@@ -157,20 +167,22 @@ export function ResolveView(props: ResolveViewProps) {
     if (review.token === null && (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED") && props.askTrust !== undefined) return null;
     return review.token === null ? refusalText(item, review) : null;
   };
-  const say = (text: ReactNode, status: string | null) => {
-    setLine({ path: entry.pathBytes, text });
-    onStatus(status);
+  const say = (text: ReactNode, status: string | null, conflicted?: string, of = entry) => {
+    setLine({ path: of.pathBytes, text });
+    onStatus(status, conflicted);
   };
 
   async function review(item: Item): Promise<Review | null> {
     if (target === null) return null;
-    const send = () => {
+    const send = (t: StagingTarget) => {
       const now = live.current;
       // A changed selection keeps the IDs of this entry, so the review refuses as stale.
       const same = now.entry.pathBytes === entry.pathBytes;
-      return bridge.reviewWorkbench(now.target ?? target, payloadOf(item, same ? now.snapshotId : snapshotId, same ? now.entry.entryId : entry.entryId));
+      return bridge.reviewWorkbench(t, payloadOf(item, same ? now.snapshotId : snapshotId, same ? now.entry.entryId : entry.entryId));
     };
-    const again = reviewOf(await reviewWithTrust(send, WORKBENCH_TRUST[payloadOf(item, snapshotId, entry.entryId).action], props.askTrust));
+    const response = await reviewHere(() => live.current.liveTarget() ?? target, send, WORKBENCH_TRUST[payloadOf(item, snapshotId, entry.entryId).action], props.askTrust, () => shownPath.current === entry.pathBytes);
+    if (response === null) return null;
+    const again = reviewOf(response);
     if (again.token === null) say(refusalText(item, again), null);
     return again.token === null ? null : again;
   }
@@ -181,25 +193,28 @@ export function ResolveView(props: ResolveViewProps) {
     setLine(null);
     try {
       const again = await review(item);
-      if (again === null || again.plan === null) return;
-      if (item !== "mergetool") return setConfirm({ side: item, name: nameOf(again.plan.names[item]), token: again.token! });
-      await run("mergetool", again.token!, "tool" in again.plan ? again.plan.tool.name : "");
+      // The user selected another file or left the view during the review.
+      if (again === null || again.plan === null || shownPath.current !== entry.pathBytes) return;
+      if (item !== "mergetool") return setConfirm({ entry, side: item, name: nameOf(again.plan.names[item]), token: again.token! });
+      await run(entry, "mergetool", again.token!, "tool" in again.plan ? again.plan.tool.name : "");
     } finally {
       busy.current = false;
     }
   }
 
-  /** `name` is the tool name for `mergetool`, else the side name of the confirmation. */
-  async function run(item: Item, token: string, name: string | null) {
-    if (target === null) return;
-    const path = entry.path;
+  /** `of` is the reviewed entry of `token`. The selection can be another one now. `name` is the tool name for `mergetool`, else the side name of the confirmation. */
+  async function run(of: ResolveViewProps["entry"], item: Item, token: string, name: string | null) {
+    // The confirmation of a side can end before the next comparison read, so `target` can be null here.
+    const repository = target ?? props.liveTarget();
+    if (repository === null) return;
+    const path = of.path;
     const texts = item === "mergetool" ? TEXTS.toolRunTexts(name ?? "") : TEXTS.runTexts(item);
     setConfirm(null);
     setActive({ item, tool: name, operationId: null, cancelRequested: false });
     const response = await trackOperation(
       "runWorkbench",
       undefined,
-      (onProgress) => bridge.runWorkbench({ repositoryId: target.repositoryId }, { workbenchToken: token, start: true }, onProgress),
+      (onProgress) => bridge.runWorkbench({ repositoryId: repository.repositoryId }, { workbenchToken: token, start: true }, onProgress),
       (op) => {
         const operationId = op.progress?.operationId ?? null;
         if (operationId !== null) setActive((a) => (a === null || a.operationId !== null ? a : { ...a, operationId }));
@@ -211,12 +226,12 @@ export function ResolveView(props: ResolveViewProps) {
     const result = isObject(response.result) ? response.result : {};
     const staged = typeof result.staged === "boolean" ? result.staged : null;
     // Spec FR-096: the fresh index read decides the merge tool result, never its exit or output.
-    if (item === "mergetool" && staged !== null) return say(staged ? TEXTS.staged(path) : TEXTS.stays(path), staged ? TEXTS.staged(path) : TEXTS.stays(path));
+    if (item === "mergetool" && staged !== null) return staged ? say(TEXTS.staged(path), TEXTS.staged(path), undefined, of) : say(TEXTS.stays(path), TEXTS.stays(path), of.pathBytes, of);
     if (item !== "mergetool" && response.state === "succeeded") {
       const text = TEXTS.chosen(path, name ?? item);
-      return say(text, text);
+      return say(text, text, of.pathBytes, of);
     }
-    say(failureText(texts[0], response), null);
+    say(failureText(texts[0], response), null, undefined, of);
   }
 
   function cancelRun() {
@@ -283,7 +298,7 @@ export function ResolveView(props: ResolveViewProps) {
       </div>
       {props.reasonLine === undefined ? null : <div className="flex shrink-0">{props.reasonLine}</div>}
       <p role="status">{shownLine}</p>
-      {confirm === null ? null : <ChooseConfirm path={entry.path} side={confirm.side} name={confirm.name} onCancel={() => setConfirm(null)} onConfirm={() => void run(confirm.side, confirm.token, confirm.name)} />}
+      {confirm === null ? null : <ChooseConfirm path={confirm.entry.path} side={confirm.side} name={confirm.name} onCancel={() => setConfirm(null)} onConfirm={() => void run(confirm.entry, confirm.side, confirm.token, confirm.name)} />}
     </section>
   );
 }

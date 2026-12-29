@@ -100,7 +100,7 @@ describeGit("autosquash oracle", (git) => {
       writeFileSync(script, `cp "$1" "${capture.replaceAll("\\", "/")}"\nexit 1\n`);
       const head = out(dir, ["rev-parse", "HEAD"]);
       const r = run(dir, ["rebase", "-i", "--autosquash", "--no-update-refs", "--no-rebase-merges", base], { GIT_SEQUENCE_EDITOR: `sh "${script.replaceAll("\\", "/")}"` });
-      expect(r.code).not.toBe(0);
+      expect(r.code).toBeGreaterThan(0);
       expect(out(dir, ["rev-parse", "HEAD"])).toBe(head);
       const oracle = readFileSync(capture, "latin1")
         .split("\n")

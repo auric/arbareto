@@ -139,6 +139,14 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
     expect(asked).toEqual(["branch"]);
   });
 
+  test("a trust refusal after the panel closed asks nothing", async () => {
+    const asked: string[] = [];
+    const { double } = await mount(async (action) => (asked.push(action), false));
+    for (const unmount of roots.splice(0)) await unmount();
+    await answer(double.pending("reviewWorkbench"), refused("TRUST_REQUIRED", { trustGate: "repository" }));
+    expect(asked).toEqual([]);
+  });
+
   test("rows start as the plan checks them; the default row states G32; the worktree row is unavailable with the 004 reason (FR-031, FR-032)", async () => {
     const { double } = await mount();
     await answer(double.pending("reviewWorkbench"), reviewed(ROWS));
@@ -258,6 +266,15 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
     const { double } = await confirmRun(ROWS, CHECKED);
     await answer(double.pending("runWorkbench"), { requestId: fixtureId(22), operationId: fixtureId(23), state: "unknown", code: "STATE_UNKNOWN", repositoryGeneration: 1 });
     expect(text(panel())).toContain("Delete branches did not complete: STATE_UNKNOWN.");
+  });
+
+  test("a stale run whose fresh rows name no move states the change, without the code (T054)", async () => {
+    const { double, ops } = await confirmRun(ROWS, CHECKED);
+    await answer(double.pending("runWorkbench"), { requestId: fixtureId(22), operationId: fixtureId(23), state: "failed", code: "STALE_REVIEW", repositoryGeneration: 1 });
+    await answer(double.pending("reviewWorkbench"), reviewed(ROWS));
+    expect(text(panel())).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+    // The status bar gives the general text of a response without its own outcome (status-area.test.tsx).
+    expect(ops.at(-1)!.outcome).toBeUndefined();
   });
 
   test("a target moved before the dialog gives G36 and no dialog (FR-035)", async () => {

@@ -104,6 +104,8 @@ describe("data-model §2, §3, §5 results", () => {
   });
   test("the probe answer, a failed search with stderr, and the refusal reasons fit", () => {
     expect(ok("search-files-result", { installationId: id(), fixed: "pass", regex: "fail" })).toBe(true);
+    expect(ok("search-files-result", { installationId: id(), fixed: "pass", regex: "unknown" })).toBe(true);
+    expect(ok("search-files-result", { installationId: id(), fixed: "unknown", regex: "pass" })).toBe(false);
     expect(ok("search-files-result", { stderrText: "fatal: x" })).toBe(true);
     for (const reason of ["line-break", "nul", "quote-end", "length", "matching", "regex"]) expect(ok("search-files-result", { reason })).toBe(true);
     expect(ok("search-files-result", { reason: "path" })).toBe(false);

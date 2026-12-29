@@ -26,9 +26,9 @@ import { startHttpRemote } from "../support/http-remote";
 import { buildMask, CaptureError, deltaSeconds, DISPLAY_OFF, displayState, hashImage, keepDisplayOn, openDuplication, releaseDisplay, type Duplication, type RawFrame } from "./capture";
 import { connectPage, freePort, watchIpc, type Cdp, type IpcCall } from "./cdp";
 import { encodeInputs, INPUT_BYTES, keystroke, qpc, qpcFrequency } from "./inject";
-import { appEnv, COMMIT_VIEW, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, type AppEnv, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, PROBE_TIMEOUT_MS, selectGit, startInstalledApp, WAIT_MS, type AppEnv, type OwnedProcess } from "./installed-app";
 import { credentialConfig, guarded, invokeWhenEnabled, js, liveGate, summarize, uia, useOwnedApps } from "./sync-harness";
-import { boundingRect, ControlType, focus, foregroundPid, foregroundSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, readValue, setValue, UiaError, waitFocus } from "./uia";
+import { boundingRect, ControlType, focusedWindowClass, foregroundPid, foregroundSkip, invoke, MAX_CALL_MS, MAX_WAIT_MS, readValue, setValue, UiaError, waitFocus } from "./uia";
 
 for (const helper of ["./capture.ts", "./inject.ts", "./cdp.ts", "./uia.ts", "./installed-app.ts", "./sync-harness.ts", "./ratio.ts", "../support/http-remote.ts", "../git/remote-fixtures.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/contracts/errors.ts", "../../src/frontend/sync/SyncToolbar.tsx", "../../src/frontend/sync/PullSplitButton.tsx", "../../src/frontend/commit/CommitTray.tsx"]) printOrigin(source, import.meta.dir);
@@ -86,6 +86,10 @@ const { ptr: P, i32, u32, i64 } = FFIType;
 const open = () =>
   dlopen("user32.dll", {
     SendInput: { args: [u32, P, i32], returns: u32 },
+    SetCursorPos: { args: [i32, i32], returns: i32 },
+    WindowFromPoint: { args: [i64], returns: P },
+    GetAncestor: { args: [P, u32], returns: P },
+    GetWindowThreadProcessId: { args: [P, P], returns: u32 },
     SetProcessDpiAwarenessContext: { args: [i64], returns: i32 },
     GetThreadDpiAwarenessContext: { args: [], returns: i64 },
     AreDpiAwarenessContextsEqual: { args: [i64, i64], returns: i32 },
@@ -94,6 +98,22 @@ let user32: ReturnType<typeof open> | undefined;
 // The DLLs exist only on Windows, so the import of this file must not open them.
 const win = () => (user32 ??= open());
 const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4n;
+
+// winuser.h, x64: INPUT has `type` at 0 (0 is a mouse input) and MOUSEINPUT at 8, with `dwFlags` at 12 in MOUSEINPUT. The flags are MOUSEEVENTF_LEFTDOWN and _LEFTUP.
+// Microsoft Learn `GetAncestor`: GA_ROOT is 2. `WindowFromPoint` takes a POINT by value, which x64 passes as one 64-bit register.
+function click(pid: number, x: number, y: number): void {
+  const hwnd = win().WindowFromPoint((BigInt(y) << 32n) | (BigInt(x) & 0xffff_ffffn));
+  const root = hwnd === null ? null : win().GetAncestor(hwnd, 2);
+  const owner = new Uint32Array(1);
+  if (root !== null) win().GetWindowThreadProcessId(root, ptr(owner));
+  if (owner[0] !== pid) throw new Error(`SKIP ${TASK}: the app (PID ${pid}) does not own the pixel ${x},${y} (PID ${owner[0]}), so the case sends no input`);
+  if (!win().SetCursorPos(x, y)) throw new Error(`SetCursorPos(${x}, ${y}) failed`);
+  const bytes = Buffer.alloc(2 * INPUT_BYTES);
+  bytes.writeUInt32LE(0x2, 20);
+  bytes.writeUInt32LE(0x4, INPUT_BYTES + 20);
+  const inserted = win().SendInput(2, ptr(bytes), INPUT_BYTES);
+  if (inserted !== 2) throw new Error(`SendInput inserted ${inserted} of 2 events for the click`);
+}
 
 // UIA rectangles and desktop duplication must share physical pixels. The call fails when the process already has an awareness, so the thread context decides.
 function perMonitorDpi(): void {
@@ -138,9 +158,16 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
   useFixtureRoot();
   const { installed, reason } = liveGate(TASK, "the cases send OS input and take the foreground");
 
-  // Moves the UIA focus to the message field. A lost foreground cannot be verified, so it ends the case as SKIP, never as a pass.
-  async function focusMessage(pid: number): Promise<void> {
-    await uia(pid, MESSAGE, ControlType.Edit, focus);
+  // UIA reports the message field as focused also when the Windows focus is on an inner WebView window. The page then gets no key.
+  function lostPageFocus(): Error {
+    return new Error(`the page has no keyboard focus: the focused window has the class ${js(focusedWindowClass())}`);
+  }
+
+  // Clicks into the message field. UIA `SetFocus` can put the Windows focus on an inner WebView window (Chrome_RenderWidgetHostHWND).
+  // A lost foreground cannot be verified, so it ends the case as SKIP, never as a pass.
+  async function focusMessage(pid: number, c: Cdp): Promise<void> {
+    const field = await uia(pid, MESSAGE, ControlType.Edit, boundingRect);
+    click(pid, Math.round(field.x + field.width / 2), Math.round(field.y + field.height / 2));
     try {
       await waitFocus(pid, MESSAGE, MAX_WAIT_MS);
     } catch (error) {
@@ -148,10 +175,11 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
       if (skip === null) throw error;
       throw new Error(`SKIP ${TASK} message focus: ${skip}`);
     }
+    if (!(await c.poll<boolean>("document.hasFocus()", (v) => v, MAX_WAIT_MS))) throw lostPageFocus();
   }
 
-  // Each probe goes only to the message field of the app: the foreground and the UIA focus are checked first.
-  async function sendProbe(pid: number): Promise<bigint> {
+  // Each probe goes only to the message field of the app: the foreground, the UIA focus, and the focus of the page are checked first.
+  async function sendProbe(pid: number, c: Cdp): Promise<bigint> {
     const owner = foregroundPid();
     if (owner !== pid) throw new Error(`SKIP ${TASK}: the app (PID ${pid}) lost the foreground window to PID ${owner}, so the case sends no input`);
     try {
@@ -160,6 +188,7 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
       if (!(error instanceof UiaError && error.code === "TIMEOUT")) throw error;
       throw new Error(`SKIP ${TASK}: the focused element of PID ${pid} is not ${js(MESSAGE)}, so the case sends no input`);
     }
+    if (!(await c.evaluate<boolean>("document.hasFocus()"))) throw lostPageFocus();
     const events = keystroke(`text:${PROBE_CHAR}`);
     const bytes = encodeInputs(events);
     const at = qpc();
@@ -192,7 +221,7 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
     owned.add(app);
     console.log(`STARTED ${TASK} ${label}: ${app.pid} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const replies: Reply[] = [];
@@ -290,7 +319,7 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
         const pid = s.app.pid;
         await uia(pid, COMMIT_VIEW, ControlType.Button, invoke);
         await uia(pid, MESSAGE, ControlType.Edit, (field) => setValue(field, ""));
-        await focusMessage(pid);
+        await focusMessage(pid, s.c);
         keepDisplayOn();
         if ((await displayState()) === DISPLAY_OFF) throw new Error(`SKIP ${TASK}: missing capability display-off`);
         const rect = await uia(pid, MESSAGE, ControlType.Edit, boundingRect);
@@ -304,9 +333,12 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
         else http.throttle(CHUNK_BYTES, CHUNK_MS);
         const since = s.replies.length;
         await invokeWhenEnabled(pid, OPS[op].button, ControlType.Button);
+        // 001 contract §7: trust.ts cannot name the program of the `!f() {...}` credential helper, so the review asks before `sync` starts.
+        await uia(pid, "Do you trust this repository?", undefined, () => {});
+        await uia(pid, "Trust", ControlType.Button, invoke);
         await uia(pid, OPS[op].running, ControlType.Button, () => {});
         // The Invoke can move focus to the toolbar, so the field takes focus again before the first probe (001 plan.md "Responsiveness metrics").
-        await focusMessage(pid);
+        await focusMessage(pid, s.c);
 
         const frequency = qpcFrequency();
         const frames: CapturedFrame[] = [first];
@@ -334,7 +366,7 @@ describe.skipIf(process.platform !== "win32")("T078 packaged SC-008 workloads", 
             held = false;
           }
           if (replyAt === null && now >= next) {
-            probes.push(await sendProbe(pid));
+            probes.push(await sendProbe(pid, s.c));
             const a = s.app.accounting();
             cpu.push({ at: performance.now(), ms: a.userMs + a.kernelMs });
             next = now + PROBE_MS;

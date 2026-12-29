@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8 (open verification tasks in tasks.md; status updated 2026-12-20)
 
 **Input**: Orchestrator description (2026-12-10), from the Git Extensions gap scan of the commit dialog, diff, and references areas (local scratch). The user decided on 2026-12-10 to implement all missing Git Extensions features in parallel. The orchestrator picks recommended defaults and asks only real product choices. Scope: ignore-whitespace modes in diffs, with line actions blocked while a whitespace mode is on; more and fewer context lines; show the entire file; word diff; compare two arbitrary commits or branches; compare a commit with the working tree. Range diff is out, because Git gives no machine-readable range-diff output.
 
@@ -43,7 +43,7 @@ The orchestrator answered each question below with a researched default. Each an
 - Q: Which step-2 form does C2 use? → A: "C2-diff": `diff-index --numstat` on the candidate paths, then a patch for `-` `-` rows. Technical refinement 2026-12-11 that keeps the user's read-only choice. It replaces `hash-object`, which loads no index and is wrong under `core.autocrlf` with CRLF blobs (research.md R7, finding F1).
 - Q: What is budget B5? → A: ≤ 2.5 s for 2,000 stat-dirty files with the exact C2-diff method, re-measured on a quiet PC. Clean repositories keep the existing B5 budget. User decision 2026-12-11 (plan.md "Budgets", SC-007).
 - Q: Does the user approve the mockup boards M1 to M7 (tasks.md T004)? → A: Yes, as recommended, with every proposed text (plan.md D9). User decision 2026-12-11.
-- Q: Mockup answer 1: do the index-write refusals of the working-tree comparison stay? → A: No. C2 writes no index, so they go away. `CONFLICTED` stays, because Git lists an unmerged path as `M` with the zero ID, not as an unmerged record (FR-035; corrected 2026-12-11, research.md R7).
+- Q: Mockup answer 1: do the index-write refusals of the working-tree comparison stay? → A: No. C2 writes no index, so they go away. `CONFLICTED` stays, because Git lists an unmerged path as `M` with the zero ID, not as an unmerged record (FR-035; corrected 2026-12-11, research.md R7). Corrected 2026-12-25 (T008, 36963584): a path deleted in `HEAD` and changed on the other side is listed as `A`. The user sees neither, because the `CONFLICTED` refusal comes first.
 - Q: Mockup answer 2: what do Fewer and More do while "Show entire file" is on? → A: "Show entire file" turns off, and the stored count steps by 1 (FR-014).
 - Q: Mockup answer 3: which comparisons offer "Swap sides"? → A: Only the two-commit comparison, not the branch with HEAD (FR-033).
 - Q: Mockup answer 4: what does the working-tree header state? → A: The plan text "Comparing <ID> <subject> with the working tree" (CMP_HEADER_WT). FR-033 is aligned to it.
@@ -178,7 +178,7 @@ A developer works in a repository inside a WSL distro. Every option and comparis
 - The HEAD is unborn. "Compare with current branch" is unavailable, with its reason. "Compare with working tree" stays available on each commit row.
 - A partial or shallow clone lacks the object of one side. The read ends with the 005 FR-011 remedy. Arbareto downloads nothing.
 - The working-tree comparison meets a split index, a sparse index, a registered post-index-change hook, or a `core.fsmonitor` setting. It reads as usual. It writes no index, so no hook runs. A command-valued `core.fsmonitor` and a clean filter wait for the 001 trust approval (FR-003). Changed 2026-12-11: option C2 replaces the index-mode refusals.
-- A merge, rebase, cherry-pick, or revert left unmerged entries. The working-tree comparison refuses with `CONFLICTED`, as revert does. Git lists an unmerged path as `M` with the zero ID, not as an unmerged record, so the list cannot show that state (research.md R2 P4; corrected 2026-12-11, research.md R7).
+- A merge, rebase, cherry-pick, or revert left unmerged entries. The working-tree comparison refuses with `CONFLICTED`, as revert does. Git lists an unmerged path as `M` with the zero ID, not as an unmerged record, so the list cannot show that state (research.md R2 P4; corrected 2026-12-11, research.md R7). Corrected 2026-12-25 (T008, 36963584): a path deleted in `HEAD` and changed on the other side is listed as `A`. The user sees neither, because the `CONFLICTED` refusal comes first.
 - A file changes or is deleted between two steps of the working-tree listing. Each step reads the live tree. A deleted candidate stays listed; a reverted file is dropped (contract Δ3). The next status change reads the list again.
 - A path filter of 014 is active. It limits the History list only. The comparison list is never filtered.
 - The repository has a `filter` attribute. The working-tree comparison waits behind the 001 read gate and takes the trust decision of the Commit view status read.
@@ -237,7 +237,7 @@ This feature changes these texts for builds that include it. Each earlier rule g
 - **FR-014**: "Show entire file" MUST be a toggle. On, it MUST ask Git for 20,000 context lines. Above the 001 displayed-line bound, the 001 limit text MUST show. Off, the toolbar count MUST apply again. Fewer or More while it is on MUST turn it off and step the stored count by 1 (mockup answer 2, approved 2026-12-11).
 - **FR-015**: "Word diff" MUST be a toggle. On, each row MUST show unchanged, removed, and added words inline. Removed and added words MUST have marks that do not depend on color, and MUST stay distinct in forced colors. The rows MUST show no line numbers. Each hunk header MUST show its line ranges. The word definition MUST be Git's default: a run of non-whitespace characters. Repository attributes MUST NOT change it.
 - **FR-016**: The options MUST combine. One set MUST apply to every diff view of every repository. The set MUST persist across restarts in the profile preferences. "Default view" MUST restore the default view. When the view is already the default, "Default view" MUST be unavailable with the reason "The default view is on." (mockup answer 5, approved 2026-12-11). A stored value outside its range MUST give the default value.
-- **FR-017**: Each option control MUST have a label or icon, a tooltip, an accessible name, and its pressed or checked state. The toolbar MUST show each non-default option as text as well. The options MUST have no keyboard shortcut. A change MUST show the new diff at once, with no motion.
+- **FR-017**: Each option control MUST have a label or icon, a tooltip, an accessible name, and its pressed or checked state. The toolbar MUST show each non-default option as text as well. The options MUST have no keyboard shortcut. A change MUST show the new diff at once, with no motion. Amended 2026-12-26 (user decision, T042): Word diff shows its state by its pressed icon button and its tooltip (plan.md D4).
 - **FR-018**: A change of an option MUST read the selected file again and keep the file selection and the focus. A change during a running read MUST cancel that read. Only the result of the newest read MUST show.
 
 #### Hunk and line actions in a non-default view
@@ -254,13 +254,14 @@ This feature changes these texts for builds that include it. Each earlier rule g
 - **FR-034**: A comparison of two commits MUST equal Git's two-tree comparison of the left and the right commit with the fixed rename limit of 005 FR-006. The service MUST resolve a branch to its commit from Git at read time. The header MUST show the resolved commit IDs.
 - **FR-035**: The working-tree comparison MUST list every tracked path whose working content differs from the commit. A file that differs only in its file-system timestamps MUST NOT be listed. The read MUST NOT write the repository index. The view MUST state "Untracked files are not shown." The view MUST read again on each status change of the repository. The read MUST use the repository index as an ordinary read, with no private index. A row with equal modes and an unknown working-side ID MUST stay listed only when Git's own content comparison finds a difference. "Git's own comparison" means the records of `git diff --raw -z -M -l1000 --no-abbrev --ignore-submodules=dirty <commit> --` on a disposable copy, without the working-side ID. The comparison MUST refuse with `CONFLICTED` while the index has unmerged entries. A split index, a sparse index, a registered post-index-change hook, and a `core.fsmonitor` setting MUST NOT cause a refusal. A path that cannot be a Git argument (001 reason `path`) stays listed without a content check. Changed 2026-12-11 (user decision, option C2; mockup answer 1): the index-write refusals are removed. Added 2026-12-11 (main-session decision): a file that Git cannot compare, such as a FIFO or an unreadable file, MUST stay listed without a content check and MUST NOT fail the listing. With `core.fsmonitor=true`, the read starts the fsmonitor daemon, as the status read does, and does not refuse.
 - **FR-036a**: In a comparison, the changed-files region MUST show no 014 File tree tab. H, F, and T MUST do nothing. In the constrained window profile, the comparison MUST show in the 005 "Changes" tab. A comparison from the branch menu MUST open even when no History row is selected.
-- **FR-036**: Comparison views MUST offer no hunk, line, or file action. "Copy path" MUST stay available. The 013 diff-tool keys MUST do nothing there.
+- **FR-036**: Comparison views MUST offer no hunk, line, or file action. "Copy path" MUST stay available. The 013 diff-tool keys MUST do nothing there. Clarified 2026-12-25: "Open submodule" also stays, because it is navigation (plan.md, decision 2026-12-11).
 - **FR-037**: When both sides are the same commit, the view MUST state "Both sides are the same commit." and show no file. Two different sides with no changed file MUST state "The two sides have no changed file." (approved 2026-12-11).
 - **FR-038**: A missing object of either side MUST give the 005 FR-011 remedy. Both sides are named commits, so the 005 FR-009 parent text does not apply. The read MUST NOT fetch objects.
 
 #### WSL repositories
 
 - **FR-040**: Every option and comparison MUST work in a WSL repository through the distro's Git, with the same results as on Windows.
+  - Scope note 2026-12-20: not verified in 0.1.8. `tests/wsl/diff-options-wsl.test.ts` does not exist (T033, T036). Target 0.1.9 (user decision 2026-12-20). Update 2026-12-24: the file exists (262164e5). It has no WSL run. Update 2026-12-25: the file is green in WSL (13 pass).
 
 #### Responsiveness
 
@@ -283,8 +284,11 @@ This feature changes these texts for builds that include it. Each earlier rule g
 - **SC-005**: Each comparison list equals Git's two-tree comparison of the same commits. Each working-tree comparison list equals Git's own comparison on a copy, stat-only fixtures included. The repository index file has the same SHA-256 and the same modification time before and after every comparison read. FR-035 defines Git's own comparison (2026-12-11).
 - **SC-006**: Every refusal test asserts its code and reason, never a message text.
 - **SC-007**: The budgets of plan.md "Budgets" hold on the packaged build on the reference PC, after the user fixed them. The user approved the plan.md values on 2026-12-11. User decision 2026-12-11 (late batch): B5 is ≤ 2.5 s for 2,000 stat-dirty files with the C2-diff method, re-measured on a quiet PC; clean repositories keep the existing B5 budget. Main-session decision 2026-12-11 (T003): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`.
+  - Scope note 2026-12-20: not verified in 0.1.8. No 016 perf test exists, and B1 to B7 were never measured (T032). Target 0.1.9 (user decision 2026-12-20). Update 2026-12-25: `tests/windows/diff-options-perf.test.ts` exists. The measurement (T032) is open.
 - **SC-008**: Every new control passes keyboard access, visible focus, 4.5:1 text contrast, and the forced-colors check. Word-diff marks stay distinct without color.
+  - Scope note 2026-12-20: the 4.5:1 contrast, forced-colors, and 150 % and 225 % text checks moved to 0.1.9 (user decision 2026-12-16, commit 8a773c2d). 0.1.8 does not claim them (T031).
 - **SC-009**: The User Story 1 to 5 fixtures give the same results in `Ubuntu-26.04` as the distro Git oracle.
+  - Scope note 2026-12-20: not verified in 0.1.8 (T033, T036). Target 0.1.9 (user decision 2026-12-20). Update 2026-12-25: `tests/wsl/diff-options-wsl.test.ts` is green in WSL (13 pass).
 
 ## Assumptions
 

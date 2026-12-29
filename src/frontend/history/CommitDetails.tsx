@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Copy01Icon } from "@hugeicons/core-free-icons";
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { HistoryRow } from "../../contracts/envelope";
 import { unknownReadText, useCopy } from "../app/RepositoryStates";
 import { IconButton } from "../components/icon-button";
@@ -11,7 +11,8 @@ import { Button } from "../components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
-import type { Details, HistoryView } from "../state/history-view";
+import type { Details, HistoryView, ViewRow } from "../state/history-view";
+import { isBisect } from "./bisect-texts";
 
 // plan.md "History graph design" (commit details rules), "Keyboard and focus" (Roles), and "Selection, scroll, and stored context".
 
@@ -28,12 +29,21 @@ export const isoText = (seconds: number) => new Date(seconds * 1000).toISOString
 /** Copy message copies the subject, a blank line, and the body. A commit without a body copies the subject. */
 export const messageText = (row: Pick<HistoryRow, "subject" | "body">) => (row.body === "" ? row.subject : `${row.subject}\n\n${row.body}`);
 
-function Person({ person, seconds, dateFormat }: { person: HistoryRow["author"]; seconds: number; dateFormat: Intl.DateTimeFormat }) {
+// The message is untrusted. A control character or a bidirectional control shows in the 018 plan.md D3 form. A tab and a line break keep their effect.
+const HIDDEN = /\r(?!\n)|[^\P{Cc}\t\n\r]|\p{Bidi_Control}/gu;
+export const visibleText = (text: string) => text.replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase().padStart(2, "0")}}`);
+
+/** Equal name bytes and equal email bytes. A replacement character stands for unknown bytes, so it proves nothing. */
+const samePerson = ({ author, committer }: Pick<ViewRow, "author" | "committer">) => author!.name === committer!.name && author!.email === committer!.email && !`${author!.name}${author!.email}`.includes("\uFFFD");
+
+function Person({ person, seconds, dateFormat }: { person?: HistoryRow["author"]; seconds: number; dateFormat: Intl.DateTimeFormat }) {
   return (
     <dd className="flex flex-wrap gap-x-2 break-words">
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {person.name} &lt;{person.email}&gt;
-      </span>
+      {person === undefined ? null : (
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          {visibleText(person.name)} &lt;{visibleText(person.email)}&gt;
+        </span>
+      )}
       <time dateTime={isoText(seconds)}>{dateFormat.format(seconds * 1000)}</time>
       <span className="num">{isoText(seconds)}</span>
     </dd>
@@ -60,6 +70,8 @@ const TEXT_LIMIT = "Arbareto does not show this commit, because its commit objec
 export const shortId = (oid: string) => oid.slice(0, 12);
 // Feature 024 contract Δ4: the bisect labels name the mark. The T005 mockup review can change these words.
 const LABEL_WORD = { branch: "branch", remote: "remote-tracking branch", tag: "tag", stash: "stash", "bisect-bad": "bisect mark: bad", "bisect-good": "bisect mark: good", "bisect-skip": "bisect mark: skipped" } as const;
+/** A kind from a newer service has no word here. Its label still shows its name, as in the History list. */
+const labelText = ({ kind, name }: { kind: string; name: string }) => (isBisect(kind) ? LABEL_WORD[kind] : Object.hasOwn(LABEL_WORD, kind) ? `${LABEL_WORD[kind as keyof typeof LABEL_WORD]} ${name}` : name);
 
 /** Contract Δ3 targets and outcomes other than `found`. Only target `none` says that the list lacks the commit. */
 function absentText(details: Details): string {
@@ -97,6 +109,11 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
   const width = given ?? own;
   const setWidth = onWidth ?? setOwn;
   const headingId = useId();
+  // A parent or child link leaves with the facts of its commit. Its focus then goes to the region.
+  const region = useRef<HTMLElement>(null);
+  const [bindFacts] = useState(() => (element: HTMLDListElement) => () => {
+    if (element.contains(document.activeElement)) region.current?.focus();
+  });
   const copy = useCopy();
   const [read, setRead] = useState<{ oid: string; details: Details } | null>(null);
   // A canceled read shows Loading… and reads again. The store runs one text read at a time, so the list never cancels it.
@@ -120,7 +137,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
   }, [details]);
   const row = details?.state === "found" ? details.row : details === undefined || details.state === "canceled" || details.state === "ended" ? undefined : null;
   const head = view.getState().view?.head;
-  const references = row === undefined || row === null ? [] : [...(row.checkout && head !== undefined ? [head.state === "detached" ? "HEAD, detached" : "HEAD"] : []), ...row.labels.map((l) => (l.kind.startsWith("bisect-") ? LABEL_WORD[l.kind] : `${LABEL_WORD[l.kind]} ${l.name}`))];
+  const references = row === undefined || row === null ? [] : [...(row.checkout && head !== undefined ? [head.state === "detached" ? "HEAD, detached" : "HEAD"] : []), ...row.labels.map(labelText)];
   const body = (
     <>
         {row === undefined ? (
@@ -138,10 +155,18 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
         ) : (
           <>
             <p className="flex items-start gap-1">
-              <span className="min-w-0 break-words font-semibold">{row.subject}</span>
+              <span className="min-w-0 break-words font-semibold">{row.subject === undefined ? null : visibleText(row.subject)}</span>
               {row.subject === undefined ? null : <IconButton icon={Copy01Icon} label="Copy message" onClick={() => copy(messageText({ subject: row.subject!, body: row.body ?? "" }))} />}
             </p>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
+            {row.body === "" ? (
+              <p className="text-muted-text">{NO_BODY}</p>
+            ) : (
+              <p data-slot="message" className="break-words whitespace-pre-wrap">
+                {visibleText(row.body ?? "")}
+              </p>
+            )}
+            {row.bodyCut ? <p className="text-muted-text">{CUT_TEXT}</p> : null}
+            <dl ref={bindFacts} className="mt-2 grid border-t border-divider pt-2 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
               <dt className="text-muted-text">ID</dt>
               <dd className="flex items-start gap-1">
                 <span className="min-w-0 font-mono break-all">{row.oid}</span>
@@ -149,14 +174,23 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
               </dd>
               <dt className="text-muted-text">Author</dt>
               <Person person={row.author!} seconds={row.date!} dateFormat={dateFormat} />
-              <dt className="text-muted-text">Committer</dt>
-              <Person person={row.committer!} seconds={row.committerDate!} dateFormat={dateFormat} />
+              {!samePerson(row) ? (
+                <>
+                  <dt className="text-muted-text">Committer</dt>
+                  <Person person={row.committer!} seconds={row.committerDate!} dateFormat={dateFormat} />
+                </>
+              ) : row.committerDate === row.date ? null : (
+                <>
+                  <dt className="text-muted-text">Committed</dt>
+                  <Person seconds={row.committerDate!} dateFormat={dateFormat} />
+                </>
+              )}
               <dt className="text-muted-text">Parents</dt>
               <dd>
                 <ol className="flex flex-col items-start gap-1">
                   {row.parents.map((parent) => (
                     <li key={parent} className="flex items-center gap-1">
-                      <CommitLink oid={parent} onSelect={(o) => void view.selectOid(o)} />
+                      <CommitLink oid={parent} onSelect={(o) => void view.goToOid(o)} />
                       <IconButton icon={Copy01Icon} label={`Copy parent ID ${shortId(parent)}`} onClick={() => copy(parent)} />
                     </li>
                   ))}
@@ -169,7 +203,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
                 <ol className="flex flex-col items-start gap-1">
                   {(row.children ?? []).map((child) => (
                     <li key={child}>
-                      <CommitLink oid={child} onSelect={(o) => void view.selectOid(o)} />
+                      <CommitLink oid={child} onSelect={(o) => void view.goToOid(o)} />
                     </li>
                   ))}
                 </ol>
@@ -181,14 +215,6 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
                 </>
               )}
             </dl>
-            {row.body === "" ? (
-              <p className="text-muted-text">{NO_BODY}</p>
-            ) : (
-              <p data-slot="message" className="break-words whitespace-pre-wrap">
-                {row.body}
-              </p>
-            )}
-            {row.bodyCut ? <p className="text-muted-text">{CUT_TEXT}</p> : null}
             {row.encoding == null && !row.invalidUtf8 ? null : (
               <p>{row.encoding == null ? INVALID_UTF8_TEXT : `${encodingText(row.encoding)}. ${ENCODING_NOTE}${row.invalidUtf8 ? ` ${INVALID_UTF8_TEXT}` : ""}`}</p>
             )}
@@ -198,7 +224,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
   );
   const bodyClass = "flex min-h-0 flex-col gap-1 overflow-auto select-text";
   return (
-    <section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
+    <section ref={region} tabIndex={-1} aria-labelledby={headingId} className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
         <h2 id={headingId} className="font-semibold">
           Selected commit

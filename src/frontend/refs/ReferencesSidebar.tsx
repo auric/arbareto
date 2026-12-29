@@ -5,6 +5,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Folder01Icon, Fold
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
+import { useRemeasure } from "../layout/fonts";
 import type { RefEntry, RefsResult } from "../../contracts/envelope";
 import { compareKeys, compareNames, treeKey } from "../../contracts/tree-order";
 import { unknownReadText } from "../app/RepositoryStates";
@@ -33,7 +34,7 @@ const GROUPS: { kind: Exclude<Kind, "stash">; label: string; empty: string; noun
 ];
 // Feature 005 spec FR-066: the text of the card worktree line.
 const checkedOut = (path: string) => `Checked out in ${path}`;
-const LOADING = "Loading references…";
+export const LOADING = "Loading references…";
 const NO_MATCH = "No reference matches the filter.";
 // Feature 003 data-model §1 label text.
 const NO_UPSTREAM = "No upstream";
@@ -91,7 +92,7 @@ const upstreamText = (entry: RefEntry) => (entry.upstream === null ? null : `→
 // Spec FR-065: a cut name or a cut upstream text opens the card, which states both in full.
 const CUT_SLOTS = '[data-slot="ref-name"], [data-slot="ref-upstream"]';
 
-function refusalText(response: BridgeResponse): string {
+export function refusalText(response: BridgeResponse): string {
   if (response.state === "succeeded") return unknownReadText("The references");
   const completeness = (response.result as { completeness?: { code?: string; reason?: string } } | undefined)?.completeness;
   const reason = completeness?.reason;
@@ -106,6 +107,8 @@ export type ReferencesSidebarProps = {
   failure: BridgeResponse | null;
   /** Selects the history row of a commit and docks its details. It gives the contract Δ3 read target, or null without a result. Focus stays in the sidebar. */
   onSelectCommit(oid: string): Promise<"found" | "none" | "unknown" | null>;
+  /** A click on a reference that peels to a tree or a blob. `name` is its short name. */
+  onNoCommit?(name: string): void;
   onRefresh(): void;
   /** The constrained profile: the section starts collapsed to its heading row with the Show references toggle. */
   collapsible?: boolean;
@@ -231,12 +234,13 @@ function matchingPaths(tree: Tree, matches: (entry: RefEntry) => boolean, open: 
   return any;
 }
 
-export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, shownHistory, tracking, onBranchAction, onTagAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, remotes, operationRunning, onRemoteAction }: ReferencesSidebarProps) {
+export function ReferencesSidebar({ refs, failure, onSelectCommit, onNoCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, shownHistory, tracking, onBranchAction, onTagAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, remotes, operationRunning, onRemoteAction }: ReferencesSidebarProps) {
   const ids = { heading: useId(), node: useId(), none: useId(), unknown: useId(), empty: useId(), card: useId(), counts: useId() };
   // Feature 005 plan.md D13: one branch card at a time, by row key.
   const [card, setCard] = useState<{ key: string; instant: boolean } | null>(null);
   // Exact names only: a ref that is not valid UTF-8 pairs with nothing.
   const held = useMemo(() => (branches == null ? null : new Map(branches.filter((b) => b.kind === "local" && !b.invalidUtf8).map((b) => [b.ref, b]))), [branches]);
+  const listed = useMemo(() => (branches == null ? null : new Set(branches.map((b) => b.ref))), [branches]);
   const emptyId = (kind: Kind) => `${ids.empty}-${kind}`;
   const [query, setQuery] = useState("");
   // Null until the user changes the expansion: the default then follows the current branch of the newest result.
@@ -294,6 +298,12 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
   const activeIndex = Math.max(0, rows.findIndex((r) => r.node.key === activeKey));
   const anyMatch = filterOpen !== null && filterOpen.size > 0;
   const virtual = rows.length > VIRTUAL_MIN;
+  // The plain tree and the virtual tree share no row element, so a change of the form removes the focused row.
+  const form = useRef(virtual);
+  if (form.current !== virtual) {
+    form.current = virtual;
+    if (refs !== null && tree.current?.contains(document.activeElement)) toFocus.current = rows[activeIndex]?.node.key ?? null;
+  }
   // 001 plan.md "References": an empty group shows its text below its heading.
   const emptyText = (row: Row) => (row.level === 1 && row.node.count === 0 ? GROUPS.find((g) => g.kind === row.kind)!.empty : null);
 
@@ -313,6 +323,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
       return shownRange.includes(activeIndex) ? shownRange : [...shownRange, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, rowHeight);
 
   useLayoutEffect(() => {
     const element = scrollElement?.() ?? scroller.current;
@@ -345,7 +356,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     const entry = row.node.entry;
     if (entry === undefined) return toggle(row.node.key, !open.has(row.node.key));
     const commitId = entry.commitId;
-    if (commitId === null) return;
+    if (commitId === null) return onNoCommit?.(entry.name);
     void onSelectCommit(commitId).then((target) =>
       setMissing((old) => {
         const next = new Map(old);
@@ -357,9 +368,9 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
   }
 
   const isCurrent = (row: Row) => row.kind === "branch" && row.node.entry !== undefined && refs?.current?.name === row.node.entry.name;
-  // Feature 004: a branch row without a symbolic target has the branch actions. Before the branch entries load, its inputs get the reason (T176).
+  // Feature 004: a branch row without a symbolic target has the branch actions. Before the branch entries load, and for a ref outside them, its inputs get the reason (T176).
   const branchRow = (row: Row) => onBranchAction !== undefined && (row.kind === "branch" || row.kind === "remote") && row.node.entry !== undefined && row.node.entry.symref === null;
-  const actionable = (row: Row) => branchRow(row) && branches !== null;
+  const actionable = (row: Row) => branchRow(row) && (branches === undefined || listed?.has(`${row.kind === "branch" ? "refs/heads/" : "refs/remotes/"}${row.node.entry!.name}`) === true);
   const branchAction = (row: Row, action: "menu" | "confirm" | ScopedAction, byKey = false) => {
     const element = elements.current.get(row.node.key);
     if (element !== undefined) onBranchAction!(row.node.entry!, action, element, byKey);

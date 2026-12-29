@@ -56,7 +56,7 @@ const encode = (value: string) => new TextEncoder().encode(value);
 // Contract §9 "Commit failure output" with the §12 "Output tail" change. No byte was dropped before the buffer.
 const outputTail = (stderr: Uint8Array) => buildSubmoduleOutputTail(stderr, false);
 
-function probeDiscovery(git: string, directory: string, extra: Record<string, string> = {}): { exitCode: number; stderr: Uint8Array } {
+function probeDiscovery(git: string, directory: string, extra: Record<string, string> = {}): { exitCode: number | null; stderr: Uint8Array } {
   const proc = Bun.spawnSync([git, ...FIRST_QUERY], { cwd: directory, env: fixtureEnv({ LC_ALL: "C", ...extra }), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   return { exitCode: proc.exitCode, stderr: new Uint8Array(proc.stderr) };
 }
@@ -887,7 +887,7 @@ describe("registration effects", () => {
           expect(registered.repositoryId).toMatch(UUID);
           expect(registered.repositoryId).not.toBe(registered.worktreeKey);
           const resolves = Bun.spawnSync([git, "rev-parse", "--verify", "-q", registered.repositoryId], { cwd: main, env: fixtureEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-          expect(resolves.exitCode).not.toBe(0);
+          expect(resolves.exitCode).toBeGreaterThan(0);
         }
         expect(new Set(ids).size).toBe(ids.length);
         expect({ worktrees: worktrees(), configs: configDigests(git, common) }).toEqual(before);

@@ -7,6 +7,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { pierre, PatchDouble } from "./revert-fake";
 import { stubLayout } from "./history-fake";
+import { warmWorkbench } from "./sync-fake";
 import type { Mounted, MountOptions } from "./history-revert-fake";
 
 // tasks.md T033 (feature 012, WP5). Spec FR-004, FR-007, FR-009, FR-012, FR-015, FR-019, FR-023, FR-025 to FR-028, FR-033, FR-034, FR-041, FR-042, FR-047, FR-059, FR-061, FR-062, FR-065, SC-009. Plan D10, D11. Control mutation 9.
@@ -20,6 +21,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: PatchDouble }));
 registerDom();
 const H = await import("./history-revert-fake");
+await warmWorkbench(await import("../../src/frontend/app/Workbench"));
 const { mountHistory, row, key, clickWith, alertDialog, statusBar, historyBody, historyDiff, reviewed, filesPlan, resetPlan, resetCommitPlan, linesPlan, pathsOf, runResult, succeeded, failed, b64, TOKEN, HEAD } = H;
 
 let restoreLayout: () => void = () => {};

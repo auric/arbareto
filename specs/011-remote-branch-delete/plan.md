@@ -52,8 +52,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md` version 
 | II. TypeScript/Bun | The review, the run, and the outcome rules are TypeScript (D15). Rust changes only the close name and the started action (D9). | Pass |
 | III. Validated boundaries | One typed payload with a zod schema and the `isRefName` rule before any Git process (D4 read 0). Every list has a bound (contract Δ5). | Pass |
 | IV. Real Git verification | Every story test runs against a local bare remote and compares with Git's own commands on a copy (D16). | Pass |
-| V. Untrusted repositories | No repository program runs before trust approval of the `sync` class (D9). URLs show redacted. The remote reason text shows as plain display text and never decides. | Pass |
-| VI. Platform evidence | Packaged Windows tests for the item, the dialog focus, forced colors, text scale, and the budgets (WP7). WSL tests on `Ubuntu-26.04` (WP6). | Pass |
+| V. Untrusted repositories | No repository program runs before trust approval of the `sync` class (D9). Exception (constitution 4.2.1 principle V; spec FR-014 note of 2026-12-14 and SC-007): for a local or `file://` remote, `git push` runs the hooks of the push target without approval. These hooks belong to the remote, not to the open repository. URLs show redacted. The remote reason text shows as plain display text and never decides. | Pass |
+| VI. Platform evidence | Packaged Windows tests for the item, the dialog focus, forced colors, text scale, and the budgets (WP7). WSL tests on `Ubuntu-26.04` (WP6). | Pass, except text scale 150% and 225%: Not verified (v0.1.0 to v0.1.8). The cases skip at 100% text. Open: T025, Target 0.1.9. |
 | VII. Accessible and measured | The item has a label, an icon, an accessible name, the key text, and a stated reason when unavailable (D1). The budgets were set before measurement (D11). | Pass |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/011-remote-branch-delete`. The contract lists only deltas. The earlier specs change only in WP8 (D14). | Pass |

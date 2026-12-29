@@ -12,10 +12,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, stillPicture, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appCopy } from "./stash-app";
 import { close, ControlType, find, findLiveRegions, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -105,14 +107,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
   await settle(c);
 }
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -151,19 +153,17 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
-  const installed = "app" in discovery ? discovery.app : null;
+  const discovery = findInstalledApp(readAppFolder);
+  const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -224,7 +224,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
@@ -302,6 +302,44 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
       await revealed(s, w.c2);
       const content = await until<string[]>(s.c, "the content of b.txt", CONTENT_LINES, (v) => v.length > 0, ACTION_WAIT_MS);
       expect(content).toEqual(blobLines(w.repo, `${w.c2}:dir/b.txt`));
+    } finally {
+      await end(s);
+    }
+  }, caseTimeout(30));
+
+  test.skipIf(reason !== null)("after an outside commit and F5, the open file of the File tree stays open, and its focus and its scroll position stay", async () => {
+    const built = build("t-refresh");
+    // The file is longer than any window, so its view scrolls.
+    const long = Array.from({ length: 400 }, (_, i) => `long ${i + 1}\n`).join("");
+    const next = (path: string, text: string, day: number) => {
+      writeFileSync(join(built.repo, path), text);
+      const date = `2026-01-0${day}T00:00:00+0000`;
+      g(built.repo, ["add", "--", path]);
+      g(built.repo, ["commit", "-q", "--no-verify", "-m", `day ${day}`], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+      return rev(built.repo, "HEAD");
+    };
+    const w = { ...built, c2: next("dir/b.txt", long, 4) };
+    const s = await session("t-refresh", w);
+    try {
+      await toFile(s, w.c2, "b.txt");
+      await press(s.c, "t");
+      await revealed(s, w.c2);
+      const region = `document.querySelector('[data-slot=tree-file] [role=region][aria-label="File content"]')`;
+      await until<boolean>(s.c, "the scrollable content of b.txt", `(${region})?.scrollHeight > (${region})?.clientHeight + 1000`, (v) => v, ACTION_WAIT_MS);
+      await focusOn(s.c, region, "the file content");
+      await s.c.evaluate(`(${region}).scrollTop = 1000; true`);
+      await settle(s.c);
+      type View = { tab: string | null; commit: string | null; file: string | null; focused: boolean; top: number; lines: string[] };
+      const VIEW = `({ tab: ${SELECTED_TAB}, commit: ${selectedRow}, file: document.querySelector('[data-slot=tree-file] span')?.textContent ?? null, focused: !!(${region}) && document.activeElement === (${region}), top: (${region})?.scrollTop ?? -1, lines: ${CONTENT_LINES} })`;
+      const before = await s.c.evaluate<View>(VIEW);
+      expect({ tab: before.tab, commit: before.commit, focused: before.focused, scrolled: before.top > 0, lines: before.lines.length > 0 }).toEqual({ tab: "File tree", commit: w.c2, focused: true, scrolled: true, lines: true });
+      expect(before.file).toContain("b.txt");
+      const tip = next("a.txt", "outside\n", 5);
+      await press(s.c, "F5");
+      await until<string | null>(s.c, "the outside commit in History", headRow, (v) => v === tip, ACTION_WAIT_MS);
+      await until<boolean>(s.c, "a complete status read", `${SETTLED} && document.querySelector('[data-slot=tree-file][aria-busy]') === null`, (v) => v, ACTION_WAIT_MS);
+      await settle(s.c);
+      expect(await s.c.evaluate<View>(VIEW)).toEqual(before);
     } finally {
       await end(s);
     }
@@ -449,13 +487,14 @@ describe.skipIf(process.platform !== "win32")("T039 packaged File tree", () => {
       const w = build(`scale-${target}`);
       const s = await session(`scale-${target}`, w);
       try {
+        await assertTextScale(s.c, `${TASK} file tree SC-008 ${target}%`, target);
         await toFile(s, w.c2, "b.txt");
         await press(s.c, "t");
         await revealed(s, w.c2);
         const blame = `[...(document.querySelector('[data-slot=tree-file]')?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Blame')`;
         await until<boolean>(s.c, "the Blame button", `!!(${blame})`, (v) => v, ACTION_WAIT_MS);
         const geometry = await s.c.evaluate<unknown>(
-          `(() => { const inside = (e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }; return { tabs: [...document.querySelectorAll('[role=tablist][aria-label="Files of the commit"] [role=tab]')].map(inside), row: inside(document.activeElement), blame: inside(${blame}) }; })()`,
+          `(() => { ${INSIDE_WINDOW} const lies = (e) => inside(e.getBoundingClientRect()); return { tabs: [...document.querySelectorAll('[role=tablist][aria-label="Files of the commit"] [role=tab]')].map(lies), row: lies(document.activeElement), blame: lies(${blame}) }; })()`,
         );
         console.log(`GEOMETRY ${TASK}: ${target}% ${js(geometry)}`);
         expect(geometry).toEqual({ tabs: [true, true], row: true, blame: true });

@@ -2,14 +2,17 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Type-only imports keep zod out of the renderer bundle.
+import type { ReactNode } from "react";
 import type { z } from "zod";
-import type { IgnoreFile, PreviewIgnoreResult, ReadBranchesResult } from "../../contracts/envelope";
+import type { IgnoreFile, PreviewIgnoreResult, ReadBranchesResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { BridgeResponse, createBridge } from "../bridge";
 import type { Layout } from "../changes/file-tree";
 import type { HistoryAction } from "../history/history-revert-text";
+import { staleText } from "../integrate/texts";
 import type { RemoteRow, RemoteStart } from "../settings/remote-texts";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
+import { leftRepository } from "../trust/ask";
 
 // Feature 004 plan.md D15 "State" and "Views", data-model §1 and §14, contract Δ8.
 
@@ -23,9 +26,19 @@ export type Branches = { repositoryId: string; repositoryGeneration: number; ent
 export type Remotes = { repositoryId: string; view: { rows: RemoteRow[] } | null };
 /** Contract Δ3 `reviewCommit` with `amend`: the HEAD commit and its message at the check, and the text that the editor shows while the box is checked. */
 export type Amend = { headOid: string; message: string; text: string };
-/** Data-model §14: the Commit view state of one worktree for the window session. */
-export type CommitViewState = { layout: Layout; untrackedOpen: boolean; amend: Amend | null };
-const COMMIT_VIEW: CommitViewState = { layout: "tree", untrackedOpen: false, amend: null };
+/** Feature 020 data-model §1 `author` and `authorText`: the applied author, and the text of the open author field or null. `edited` marks a field text that the user changed after the prefill. */
+export type AuthorState = { applied: { name: string; email: string } | null; field: string | null; edited?: true };
+/** Feature 020 data-model §4 `loadedText`: the template text that went into the editor last, with its path and scope. */
+/** `draft` false: the text went only into the amend text, so the draft shows no template note. */
+export type LoadedTemplate = { text: string; path: string; scope: string; draft?: boolean };
+/** Feature 020 data-model §1 `fixup`. `branch` is the `branchState` of HEAD at the choice: the target holds only for that branch state. */
+export type FixupTarget = { kind: "fixup" | "squash"; oid: string; shortId: string; subject: string; branch: string };
+/** The full ref that HEAD names, or the commit of a detached HEAD. Null for an unborn branch, which contains no commit. */
+export const branchState = (head: WorkspaceSnapshot["head"]): string | null => (head.state === "unborn" ? null : head.state === "detached" ? head.oid : head.target);
+/** Data-model §14: the Commit view state of one worktree for the window session. The Commit view unmounts the tray, so the feature 020 `author`, `loaded`, and `fixup` live here. `amend` and `fixup` exclude each other. */
+/** `notice`: a text of a commit that ended after its tray unmounted or showed another worktree. The next tray of the worktree shows it. `checking`: the `choose` result of the Amend check that loads. A later choice makes it false. */
+export type CommitViewState = { layout: Layout; untrackedOpen: boolean; amend: Amend | null; author: AuthorState; loaded: LoadedTemplate | null; fixup: FixupTarget | null; notice: ReactNode; checking: (() => boolean) | null };
+const COMMIT_VIEW: CommitViewState = { layout: "tree", untrackedOpen: false, amend: null, author: { applied: null, field: null }, loaded: null, fixup: null, notice: null, checking: null };
 // Feature 012 spec FR-042, plan D10: these runs change no ref and no commit, so History keeps its view, listing, marks, and diff.
 const KEEPS_HISTORY: ReadonlySet<string> = new Set<HistoryAction>(["history-revert-files", "history-reset-files", "history-cherry-pick-files", "history-reset-to-commit-files", "history-revert-lines", "history-cherry-pick-lines"]);
 /** Feature 005 data-model §9: one parent of the open submodule. `entryId` is the recent entry that was current before the open, or null. */
@@ -53,6 +66,8 @@ export type WorkbenchDeps = {
 /** One store per window. It holds the renderer state of feature 004 by the 001 latest-wins and generation rules. */
 export function createWorkbench({ bridge, target, mutationEnded, refreshHistory }: WorkbenchDeps) {
   let state: WorkbenchState = { views: {}, branches: null, remotes: null, commit: {}, parents: [] };
+  // The number of the last mode choice of each worktree.
+  const choices = new Map<string, number>();
   const listeners = new Set<() => void>();
   const set = (next: Partial<WorkbenchState>) => {
     state = { ...state, ...next };
@@ -62,6 +77,8 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
   // The sequence number of the newest `readBranches` that has its answer, also a dropped one.
   let branchAnswered = 0;
   let remoteSeq = 0;
+  // The newest `listRemotes` without the background flag that has no answer.
+  let userRemotes: { repositoryId: string } | null = null;
   let rounds = 0;
   let requests = 0;
   const shown = (key: string) => state.views[key] ?? { view: "history" as View, before: "history" as View };
@@ -79,33 +96,40 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     set({ views: { ...state.views, [key]: { view, before, ...(options.page === undefined ? {} : { page: options.page }), ...start, request: ++requests } } });
   }
 
-  function readBranches() {
+  function readBranches(retried = false) {
     const t = target();
     if (t === null) return;
     const seq = ++branchSeq;
     void bridge.readBranches(t).then((response) => {
       if (seq === branchSeq) branchAnswered = seq;
       const now = target();
-      // Latest wins, and a response of an older generation or another repository is dropped.
-      if (seq !== branchSeq || now === null || now.repositoryId !== t.repositoryId || now.repositoryGeneration !== t.repositoryGeneration) return;
+      // Latest wins, and a response for another repository is dropped.
+      if (seq !== branchSeq || now === null || now.repositoryId !== t.repositoryId) return;
+      // Contract §2: a read that waited ends with its older generation. One new read per request uses the newer generation, and its answer always shows.
+      if (!retried && (response.repositoryGeneration ?? t.repositoryGeneration) < now.repositoryGeneration) return readBranches(true);
       const result = response.result as Partial<BranchList> | undefined;
       const entries = response.state === "succeeded" && Array.isArray(result?.entries) ? result.entries : null;
       set({ branches: { ...t, entries, code: entries === null && response.state !== "succeeded" ? (response.code ?? response.state) : null } });
     });
   }
 
-  function readRemotes(retried = false) {
+  function readRemotes(background: { background?: true }, retried = false) {
     const t = target();
     if (t === null) return;
     const seq = ++remoteSeq;
-    void bridge.listRemotes(t).then((response) => {
+    // Contract §5: a newer `listRemotes` cancels an older one. So a read that replaces a user read is a user read.
+    const flag = userRemotes?.repositoryId === t.repositoryId ? {} : background;
+    const mine = { repositoryId: t.repositoryId };
+    if (flag.background === undefined) userRemotes = mine;
+    void bridge.listRemotes({ ...t, ...flag }).then((response) => {
+      if (userRemotes === mine) userRemotes = null;
       const now = target();
       // Latest wins, and a response for another repository is dropped. A working-tree change does not drop it (plan.md D14).
       if (seq !== remoteSeq || now === null || now.repositoryId !== t.repositoryId) return;
       // Contract §5: a newer `listRemotes` read of the same repository cancels this one. The newer read gives the view.
       if (response.state === "canceled") return;
       // Contract §2: the service refuses a request of an older generation. One new read per request uses the newer generation.
-      if (response.code === "REPOSITORY_CHANGED") return void (!retried && now.repositoryGeneration > t.repositoryGeneration && readRemotes(true));
+      if (response.code === "REPOSITORY_CHANGED") return void (!retried && now.repositoryGeneration > t.repositoryGeneration && readRemotes(flag, true));
       const result = response.result as { rows?: unknown } | undefined;
       const view = response.state === "succeeded" && Array.isArray(result?.rows) ? (result as { rows: RemoteRow[] }) : null;
       set({ remotes: { repositoryId: t.repositoryId, view } });
@@ -125,7 +149,7 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     settingsStart: (key: string) => shown(key).start ?? null,
     /** Changes with each `setView` that gives a start. */
     settingsRound: (key: string) => shown(key).round ?? 0,
-    /** Changes with each `setView` that shows Settings or switches its page. */
+    /** Changes with each `setView` that changes the view or switches the Settings page. */
     settingsRequest: (key: string) => shown(key).request ?? 0,
     clearSettingsStart(key: string) {
       const current = state.views[key];
@@ -133,12 +157,18 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
       set({ views: { ...state.views, [key]: { ...current, start: null } } });
     },
     setView,
+    /** Feature 015: the view, and the view that Settings returns to, for `restoreView`. */
+    place: (key: string): { view: View; before: View } => ({ view: shown(key).view, before: shown(key).before }),
+    restoreView(key: string, place: { view: View; before: View; page?: string }) {
+      set({ views: { ...state.views, [key]: { ...place, request: ++requests } } });
+    },
     /** Spec FR-068: Close returns to the view before Settings. */
     closeSettings(key: string) {
       if (shown(key).view === "settings") setView(key, shown(key).before);
     },
-    readBranches,
-    readRemotes: () => readRemotes(),
+    readBranches: () => readBranches(),
+    /** Contract §5 "Concurrent reads": only a Refresh asks for a background read, before the submodule list. */
+    readRemotes: (background: { background?: true } = {}) => readRemotes(background),
     /** Feature 022 plan.md D14: a `listRemotes` view that the page "Remotes" read. */
     acceptRemotes(repositoryId: string, view: { rows: RemoteRow[] }) {
       if (target()?.repositoryId !== repositoryId) return;
@@ -149,9 +179,18 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     branchesPending: () => branchAnswered !== branchSeq,
     /** Feature 005 data-model §9 "Transitions": Open submodule pushes, Open parent repository pops, and every other open clears. */
     setParents: (parents: readonly Parent[]) => set({ parents }),
+    /** Feature 020 data-model §1: a new user choice of the commit mode (Amend or Commit). The result is true until a later choice, also after the tray unmounts. */
+    choose(key: string): () => boolean {
+      const mine = (choices.get(key) ?? 0) + 1;
+      choices.set(key, mine);
+      return () => choices.get(key) === mine;
+    },
     commitView: (key: string): CommitViewState => state.commit[key] ?? COMMIT_VIEW,
     setCommitView(key: string, patch: Partial<CommitViewState>) {
-      set({ commit: { ...state.commit, [key]: { ...(state.commit[key] ?? COMMIT_VIEW), ...patch } } });
+      const before = state.commit[key] ?? COMMIT_VIEW;
+      // A cleared target is no choice, because the end of a commit also clears it. Remove calls `choose`.
+      if (patch.fixup != null || (patch.amend !== undefined && patch.amend !== before.amend)) choices.set(key, (choices.get(key) ?? 0) + 1);
+      set({ commit: { ...state.commit, [key]: { ...before, ...patch } } });
     },
     /** Contract Δ8: the reads after a `runWorkbench` or `applyFiles` outcome. The new view shows no refs-changed notice (002 FR-005 change). `action` is the reviewed workbench action, when the caller knows it. Resolves with the snapshot ID of the reconcile read, or null. */
     ended(operation: "runWorkbench" | "applyFiles", response: BridgeResponse, action?: string): Promise<string | null> {
@@ -197,6 +236,7 @@ export type IgnoreState = { editor: IgnoreEditorState | null; discard: { file: s
 
 // Plan D15 "Ignore editor texts".
 export const IGNORE_FILE: Record<IgnoreTarget, string> = { gitignore: ".gitignore", exclude: "info/exclude" };
+export const IGNORE_CHANGED = (target: IgnoreTarget) => `${IGNORE_FILE[target]} changed on disk after Arbareto loaded it. Arbareto did not save your text.`;
 export const SAVE_TEXTS = (target: IgnoreTarget): [string, string, string] => [`Save ${IGNORE_FILE[target]}`, `Saving ${IGNORE_FILE[target]}`, `Save ${IGNORE_FILE[target]} details`];
 const SAVE_REFUSAL: Record<string, string> = {
   "ignore-size": "The text is larger than 1 MiB. Arbareto did not save it.",
@@ -224,6 +264,8 @@ function base64(text: string): string {
   return btoa(binary);
 }
 const reasonOf = (response: BridgeResponse) => (response.result as { reason?: unknown } | undefined)?.reason;
+/** Contract Δ3 and Δ6: only `ignore-changed` or the run outcome `stale` states that the file changed. A plain STALE_REVIEW does not. */
+const fileChanged = (response: BridgeResponse) => (response.code === "STALE_REVIEW" && reasonOf(response) === "ignore-changed") || (response.result as { outcome?: unknown } | undefined)?.outcome === "stale";
 /** Git dir.c `trim_trailing_spaces`: drops the trailing U+0020 run unless a backslash quotes it. A final lone backslash keeps the line. */
 export function trimTrailingSpaces(line: string): string {
   let lastSpace = -1;
@@ -339,9 +381,9 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
 
   function refused(response: BridgeResponse) {
     const reason = reasonOf(response);
-    if (response.code === "STALE_REVIEW" && reason === "ignore-changed") return patch({ saving: false, stale: true });
+    if (fileChanged(response)) return patch({ saving: false, stale: true });
     const known = response.code === "WORKBENCH_UNAVAILABLE" && typeof reason === "string" ? SAVE_REFUSAL[reason] : undefined;
-    patch({ saving: false, notice: known ?? (response.code === "BUSY" ? RUNNING_REASON : `Save did not complete: ${response.code ?? response.state}.`) });
+    patch({ saving: false, notice: known ?? (response.code === "BUSY" ? RUNNING_REASON : staleText(response) ?? `Save did not complete: ${response.code ?? response.state}.`) });
   }
 
   async function save() {
@@ -350,21 +392,24 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     if (e === null || e.loaded === null || e.saving || e.lineEnding === null || t === null || !e.text.isWellFormed()) return;
     const text = e.text;
     const form = e.lineEnding;
+    const open = readSeq;
     patch({ saving: true, notice: null, stale: false });
     const review = await deps.bridge.reviewWorkbench(t, { action: "ignore-save", target: e.target, text: base64(text), expected: e.loaded.expected, ...formField(e) });
+    if (leftRepository(deps.target(), t)) return;
+    // The user closed, discarded, or reloaded the text during the review.
+    if (readSeq !== open) return void (state.editor?.loaded === e.loaded && patch({ saving: false }));
     const reviewed = (review.result ?? {}) as { action?: unknown; workbenchToken?: unknown; plan?: { size: number; sha256: string } };
     const token = reviewed.workbenchToken;
     const plan = reviewed.plan;
     if (review.state !== "succeeded" || reviewed.action !== "ignore-save" || typeof token !== "string" || plan === undefined) return refused(review);
     const texts = SAVE_TEXTS(e.target);
-    const report = (op: StatusOperation) => deps.onOperation({ ...op, texts, ...(op.response?.state === "succeeded" ? { outcome: `Saved ${IGNORE_FILE[e.target]}.` } : {}) });
+    const report = (op: StatusOperation) => deps.onOperation({ ...op, texts, ...(op.response?.state === "succeeded" ? { outcome: `Saved ${IGNORE_FILE[e.target]}.` } : op.response !== null && fileChanged(op.response) ? { outcome: IGNORE_CHANGED(e.target) } : {}) });
     const response = await trackOperation("runWorkbench", undefined, (onProgress) => deps.bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), report);
     deps.ended(response);
+    if (leftRepository(deps.target(), t)) return;
     const now = state.editor;
     if (now === null || now.target !== e.target || now.loaded === null) return;
-    const outcome = (response.result as { outcome?: unknown } | undefined)?.outcome;
     if (response.state === "succeeded") return patch({ saving: false, loaded: { ...now.loaded, state: "file", text, expected: { size: plan.size, sha256: plan.sha256 }, lineEnding: form, lineCounts: undefined } });
-    if (outcome === "stale") return patch({ saving: false, stale: true });
     refused(response);
   }
 
@@ -386,6 +431,7 @@ export function createIgnoreEditor(deps: IgnoreEditorDeps) {
     keepEditing: () => set({ discard: null }),
     discard() {
       const then = state.discard?.then;
+      readSeq++;
       set({ discard: null, editor: state.editor === null || state.editor.loaded === null ? state.editor : { ...state.editor, text: state.editor.loaded.text } });
       then?.();
     },

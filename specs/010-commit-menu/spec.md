@@ -6,7 +6,7 @@
 
 **Created**: 2026-11-04
 
-**Status**: Draft
+**Status**: Released in v0.1.0 (CHANGELOG.md 0.1.0) and kept in later releases. The tasks T025 to T028 of tasks.md stay open.
 
 **Input**: User description (2026-11-04): a context menu on a commit row in History, as feature 010. The items are Check out this commit (detached HEAD), Create branch here, Create tag here, and Cherry-pick commit. The other items are Revert commit, Reset current branch to here, and Copy commit ID. Ship all items before the first public package, v0.1.0. Inputs: the user decisions of 2026-11-04 and the design plan with its Git probes of 2026-11-04 (local scratch).
 
@@ -17,7 +17,7 @@
 The user gave these decisions on 2026-11-04. Each decision is binding.
 
 - Q: Which items does the commit menu hold, and when do they ship? → A: The seven items of the Input line. All items ship before v0.1.0 (FR-011).
-- Q: Which reset modes does Reset offer? → A: Soft, Mixed, and Hard. Mixed is preselected each time the popover opens (FR-040).
+- Q: Which reset modes does Reset offer? → A: Soft, Mixed, and Hard. Mixed is preselected each time the popover opens (FR-040). User decision 2026-12-22: "Undo last commit…" selects Soft (FR-040).
 - Q: How does Hard ask? → A: With the 008 confirmation. It is an alert dialog, and Cancel has the first focus. No button is the default, and there is no backup (FR-044).
 - Q: Which tag kind does Create tag preselect? → A: Lightweight. The user chose this option. "The popover still lets you type a message, which makes it annotated." So a typed message makes the tag annotated (FR-030).
 - Q: What do Cherry-pick and Revert do on a merge commit? → A: They offer a parent choice. Parent 1 is preselected (FR-050).
@@ -166,19 +166,19 @@ A developer uses the same items in a repository inside a WSL distro.
 
 Include the commit-row context menu in History with its seven items. Include the reviews, popovers, the Hard dialog, refusals, results, keys, and WSL parity. Include Abort and Continue for a single cherry-pick or revert in progress in the Notices band.
 
-Exclude push of tags, tag delete, tag replace (`-f`), and explicit signed tags (`-s`, `-u`). Exclude `-x`, `--signoff`, `--no-commit`, `--empty`, and an editable cherry-pick or revert message. Exclude Skip for a single cherry-pick or revert. Exclude actions on several selected commits. Exclude "Rebase current branch on" and new keys. Exclude `reset --keep` and `reset --merge`. Exclude the theirs name in the resolve view during a cherry-pick, and a "Cherry-picking" text on the branch button. Exclude a multi-commit sequence, which stays outside-only.
+Exclude push of tags, tag delete, tag replace (`-f`), and explicit signed tags (`-s`, `-u`). Exclude `-x`, `--signoff`, `--no-commit`, `--empty`, and an editable cherry-pick or revert message. Exclude Skip for a single cherry-pick or revert. Exclude actions on several selected commits. Exclude "Rebase current branch on" and new keys. Exclude `reset --keep` and `reset --merge`. Exclude the theirs name in the resolve view during a cherry-pick, and a "Cherry-picking" text on the branch button. Exclude a multi-commit sequence, which stays outside-only. Note (2026-12-10, user decision): feature 017 adds actions on several selected commits: Cherry-pick and Copy commit IDs.
 
 The no-heuristics rule applies to every requirement. Every decision comes from one of four sources. These are exact parses of machine-readable Git output and Git exit codes that the Git documentation defines for that command. The others are OS facts and contract-defined values. Git message text, timing, retry counts, and name patterns never decide an outcome.
 
 ### Dependencies
 
-- Feature 001 provides the operation registry with Cancel and the outcome reconciliation (FR-023). It also provides the mutation block (FR-015, FR-016), the trust approval, and the WSL rules.
+- Feature 001 provides the operation registry with Cancel and the outcome reconciliation (001 FR-023). It also provides the mutation block (001 FR-015, FR-016), the trust approval, and the WSL rules.
 - Feature 002 provides the History list and its commit rows.
 - Feature 003 provides the Notices band conflict row with Abort and Continue (FR-030), and the sync trust class.
 - Feature 004 provides the branch menu on history labels (FR-014) and the switch with a detached target (FR-009 to FR-013). It also provides Create branch and the review and run frame of workbench actions. It provides the conflict tools too (FR-089 to FR-097, FR-102).
 - Feature 006 provides the WSL route.
 - Feature 008 provides the alert dialog of the destructive confirmation (FR-008, FR-047), and the reserved label "Revert commit…".
-- The first public package, v0.1.0, waits for this feature (user decision, 2026-11-04).
+- The first public package, v0.1.0, waited for this feature (user decision, 2026-11-04). v0.1.0 shipped with it.
 
 ### Changes to earlier requirements
 
@@ -209,8 +209,8 @@ This feature changes these requirements for builds that include it. The earlier 
 #### Menu
 
 - **FR-010**: A right-click on a commit row body MUST select the row, as a click does. It MUST then open the commit menu. The details MUST dock as for a click. A right-click on a branch or remote-tracking chip MUST keep the 004 branch menu. Shift+F10 or the Menu key on the selected commit row MUST open the commit menu while no label is active. After Left or Right makes a label active, the keys MUST open the branch menu of that label. The menu MUST anchor to the row. Its first item MUST get the focus. On close, the focus MUST go back to the history list.
-- **FR-011**: The menu MUST hold these items in four groups, in this order. Group 1: "Check out this commit (detached HEAD)…", "Create branch here…" (Ctrl+B), "Create tag here…". Group 2: "Cherry-pick commit…", "Revert commit…". Group 3: "Reset current branch (<branch>) to here…", or "Reset current branch to here…" on a detached or unborn HEAD. Group 4: "Copy commit ID". The items MUST NOT get new keys.
-- **FR-012**: The menu MUST apply the availability rules of plan D1 "Availability". While a mutation runs or the state is unknown or refreshing or a status read is `reconciling` (001 T411), only Copy commit ID MUST stay available. The same rule applies during a merge, a rebase, a cherry-pick, or a revert, and with conflicts without a marker. On a detached or unborn HEAD, Cherry-pick, Revert, and Reset MUST be unavailable. On a detached HEAD at this commit, Check out MUST be unavailable. Each unavailable item MUST state its reason. The service review MUST check every rule again.
+- **FR-011**: The menu MUST hold these items in four groups, in this order. Group 1: "Check out this commit (detached HEAD)…", "Create branch here…" (Ctrl+B), "Create tag here…". Group 2: "Cherry-pick commit…", "Revert commit…". Group 3: "Reset current branch (<branch>) to here…", or "Reset current branch to here…" on a detached or unborn HEAD. Group 4: "Copy commit ID". The items MUST NOT get new keys. User decision 2026-12-22: on the newest commit (HEAD), group 3 MUST also hold "Undo last commit…" (T029). Superseded in part by 016 (2026-12-10): the menu also has the group "Compare" (016 FR-030). Changed by 020 (2026-12-24): the menu also has "Create fixup commit" and "Create squash commit" (020 FR-013). Note (2026-12-24, feature 023, from 0.1.9): group 3 also has the interactive rebase item after Reset (023 FR-001). Changed by 024 (2026-12-24): the group "Bisect" comes before "Copy commit ID" (024 FR-011). Superseded in part by 026 (2026-12-10): the menu also has "Find in files…" before "Copy commit ID" (026 FR-002).
+- **FR-012**: The menu MUST apply the availability rules of plan D1 "Availability". While a mutation runs or the state is unknown or refreshing or a status read is `reconciling` (001 T411), only Copy commit ID MUST stay available. The same rule applies during a merge, a rebase, a cherry-pick, or a revert, and with conflicts without a marker. On a detached or unborn HEAD, Cherry-pick, Revert, and Reset MUST be unavailable. On a detached HEAD at this commit, Check out MUST be unavailable. Each unavailable item MUST state its reason. The service review MUST check every rule again. Changed by 024 (2026-12-24): the bisect items follow 024 FR-012. During a bisect, the other items keep the rules of this line. Superseded in part by 026 (2026-12-10): "Find in files…" stays available in every state, as Copy commit ID does.
 - **FR-013**: The Working directory row and the Commit index row MUST NOT open a menu. The "More commits exist." row and a Loading row MUST NOT open one either. Shift+F10 on them MUST do nothing.
 - **FR-014**: The history list MUST stay one Tab stop. Each item MUST have a label, an icon, and an accessible name. An unavailable item MUST stay focusable. The menu's accessible name MUST be `MENU_NAME` (plan D11). A popover MUST focus its first field or its preselected radio. The Check out confirmation is the exception (FR-020). Escape MUST cancel and return the focus to the list. Keys and selection MUST have no motion. The controls MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale.
 - **FR-015**: Left on the first label MUST make no label active and announce `COMMIT_ANNOUNCE`. Right from no active label MUST make the first label active.
@@ -227,14 +227,14 @@ This feature changes these requirements for builds that include it. The earlier 
 - **FR-031**: A name MUST pass the contract rule of plan D3 and `check-ref-format refs/tags/<name>` with exit 0. An existing tag MUST refuse. The popover MUST NOT offer a replace (`-f`).
 - **FR-032**: A lightweight tag MUST refuse when the effective `tag.gpgSign` is true. An annotated tag MUST pass `-m` without `-a`, so `tag.gpgSign` and `tag.forceSignAnnotated` apply. The open review MUST return the signing facts of both tag kinds. The open review MUST NOT refuse with `tag-signing`. The popover MUST state when Git signs the selected kind. A configuration value that is not a boolean MUST refuse with `invalid-config`.
 - **FR-033**: The message MUST be strict UTF-8, not blank, at most 8 KiB, and within the command-line bound.
-- **FR-034**: Arbareto MUST NOT push tags. The result MUST say so.
+- **FR-034**: Arbareto MUST NOT push tags. The result MUST say so. User decision 2026-12-22: the result MUST NOT say that Arbareto does not push tags, because 017 FR-010 pushes a tag from its menu (T030). Note (2026-12-10, user decision): Arbareto pushes a tag only through 017 FR-010 to FR-015 and FR-020 to FR-025. Every other push sends no tag.
 
 #### Reset
 
-- **FR-040**: The popover MUST offer Soft, Mixed, and Hard. Mixed MUST be preselected each time. A mode change MUST start a new review.
+- **FR-040**: The popover MUST offer Soft, Mixed, and Hard. Mixed MUST be preselected each time. A mode change MUST start a new review. User decision 2026-12-22: when "Undo last commit…" opens the popover, Soft MUST be preselected, and the target MUST be the first parent of HEAD (T029).
 - **FR-041**: Reset MUST be unavailable on a detached HEAD and on an unborn branch. Unmerged index entries MUST refuse with `CONFLICTED`.
 - **FR-042**: The popover MUST state the target, the commits that leave the branch, and the commits that arrive. It MUST state the commits that only the reflog keeps, the force-push note, and the count of tracked changes.
-- **FR-043**: Hard MUST refuse when an untracked file or folder that is not ignored is in the way. It MUST list the first 100 paths and count the rest. It MUST change nothing. Ignored files in the way MUST NOT refuse. The review MUST count them. More than 20,000 candidate paths MUST refuse with `limit`. The refusal MUST change nothing. Note (2026-11-06): the check MUST also cover a path where the index equals the target and the working tree differs. A nested Git repository in an ignored folder in the way MUST refuse with its folder path (research R2 P17, P18). The check MUST also cover an assume-unchanged entry whose file the user replaced (research R2 P19). A skip-worktree entry is no candidate, because Git keeps its working bytes.
+- **FR-043**: Hard MUST refuse when an untracked file or folder that is not ignored is in the way. It MUST list the first 100 paths and count the rest. It MUST change nothing. Ignored files in the way MUST NOT refuse. The review MUST count them. More than 20,000 candidate paths MUST refuse with `limit`. The refusal MUST change nothing. Note (2026-11-06): the check MUST also cover a path where the index equals the target and the working tree differs. A nested Git repository in an ignored folder in the way MUST refuse with its folder path (research R2 P17, P18). The check MUST also cover an assume-unchanged entry whose file the user replaced (research R2 P19). A skip-worktree entry is no candidate, because Git keeps its working bytes. Changed (2026-12-22): the check of an ignored folder in the way MUST take any letter case, because Windows finds the folder `d` under the name `D`. A submodule with a checkout in that folder MUST refuse with its folder path. A folder whose files Git cannot list under this name MUST refuse. When the ignored files in the way are other files than in the review, the run MUST give `STALE_REVIEW`.
 - **FR-044**: Hard MUST open the 008 alert dialog (008 FR-008, FR-047) with the texts of plan D11. Cancel MUST have the first focus. The dialog MUST NOT have a default button. The dialog MUST state the count of replaced ignored files and `NO_UNDO`. Arbareto MUST NOT keep a backup. Note (2026-11-06): a nested Git repository in an ignored folder is not a replaced ignored file. FR-043 refuses it.
 - **FR-045**: The step MUST be `reset --quiet --no-recurse-submodules --<mode> <oid> --`.
 - **FR-046**: The outcome checks of plan D4 MUST decide the result.
@@ -242,15 +242,15 @@ This feature changes these requirements for builds that include it. The earlier 
 #### Cherry-pick and Revert
 
 - **FR-050**: The popover MUST state what Git does. A merge commit MUST show its parents and a parent choice, with parent 1 preselected.
-- **FR-051**: The review MUST refuse a detached HEAD, an unborn branch, `CONFLICTED`, `dirty-tree`, `mainline-needed`, and `not-merge`. Cherry-pick MUST also refuse `already-on-branch`.
-- **FR-052**: The steps MUST be the argument arrays of plan D5. Git MUST write the message. The popover MUST name Amend last commit for a change of the message.
+- **FR-051**: The review MUST refuse a detached HEAD, an unborn branch, `CONFLICTED`, `dirty-tree`, `mainline-needed`, and `not-merge`. Cherry-pick MUST also refuse `already-on-branch`. Note (2026-12-10, user decision): a cherry-pick can take several commits (017 FR-050 to FR-054).
+- **FR-052**: The steps MUST be the argument arrays of plan D5. Git MUST write the message. The popover MUST name Amend last commit for a change of the message. Note (2026-12-10, user decision): a cherry-pick step can carry `-x` (017 FR-055).
 - **FR-053**: The outcome mapping of plan D5 MUST decide the result. The results are confirmed, stopped with conflicts, and stopped without conflicts. The other results are failed with effects and failed with no change.
 
 #### Finish a stop
 
-- **FR-060**: During `cherry-picking` and `reverting`, the Notices band MUST show the 003 conflict row with Resolve conflicts, Abort, and Continue. It MUST NOT show Skip. The row MUST keep the 004 FR-102 rule: Resolve conflicts while files are unmerged, then Continue. Abort MUST always show.
-- **FR-061**: Abort MUST run `<kind> --abort`. Continue MUST run `<kind> --continue`. Both MUST follow the 003 confirmation and outcome rules.
-- **FR-062**: Continue MUST refuse with `CONFLICTED` while files are unmerged. It MUST refuse with `nothing-to-commit` when the index equals HEAD. A `.git/sequencer` folder MUST refuse Abort and Continue with `sequence`.
+- **FR-060**: During `cherry-picking` and `reverting`, the Notices band MUST show the 003 conflict row with Resolve conflicts, Abort, and Continue. It MUST NOT show Skip. The row MUST keep the 004 FR-102 rule: Resolve conflicts while files are unmerged, then Continue. Abort MUST always show. Amended (2026-12-22, 017 FR-060): during a cherry-pick of several commits, the row MUST show Skip.
+- **FR-061**: Abort MUST run `<kind> --abort`. Continue MUST run `<kind> --continue`. Both MUST follow the 003 confirmation and outcome rules. Note (2026-12-10, user decision): during a cherry-pick of several commits, Abort, Skip, and Continue run (017 FR-060 to FR-062). A revert sequence keeps the `sequence` refusal.
+- **FR-062**: Continue MUST refuse with `CONFLICTED` while files are unmerged. It MUST refuse with `nothing-to-commit` when the index equals HEAD. A `.git/sequencer` folder MUST refuse Abort and Continue with `sequence`. Amended (2026-12-22, 017 FR-061, FR-062): only a revert sequence MUST refuse with `sequence`. A cherry-pick sequence accepts Skip, Abort, and Continue.
 - **FR-063**: Mark resolved, Choose ours, Choose theirs, and Open in merge tool MUST work as 004 FR-089 to FR-097.
 
 #### WSL repositories

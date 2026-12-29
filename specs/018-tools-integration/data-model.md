@@ -6,10 +6,10 @@
 |---|---|---|
 | `sequence` | integer | Starts at 1 per service session. Grows by 1 per record. Clear keeps the counter. |
 | `startedAt` | integer | Milliseconds since the Unix epoch, from the service clock at `begin`. |
-| `repository` | string | The worktree path that the user opened (registration display path). |
+| `repository` | string or null | The worktree path that the user opened (registration display path). Null: the call names no registered repository. |
 | `wslDistro` | string or null | The distro of a WSL repository. |
 | `script` | `matchingProbe`, `submoduleWork`, or null | Set for a fixed WSL script call. |
-| `arguments` | string[] | Redacted, then cut to 1,024 characters each, at most 4,096 characters in total. |
+| `arguments` | string[] | Redacted, then cut to 1,024 characters each, at most 4,096 characters in total. Search text and repository proxy values are hidden first (FR-003, 2026-12-25). |
 | `hiddenArguments` | integer | The count of arguments after the total cut. |
 | `hiddenCharacters` | integer[] | Per kept argument, the count of cut characters (0 when not cut). |
 | `policy` | environment policy name | From `GitCall.environmentPolicy`. |
@@ -35,7 +35,7 @@ A missing or invalid entry reads as its default (settings.rs rule, line 43).
 
 ## 3 Pull request target (service result, FR-025 to FR-028)
 
-`{ url, remote, pushUrlCount }` or a refusal `{ code, remote?, host?, ref? }` with `code` in `DETACHED`, `NO_PUSH_TARGET`, `NOT_PUSHED`, `NOT_A_BRANCH`, `NO_REMOTE_HEAD`, `SAME_BRANCH`, `UNKNOWN_HOST`, `UNKNOWN_URL_FORM`.
+`{ url, remote, pushUrlCount }` or a refusal `{ code, remote?, host?, ref? }` with `code` in `NO_PUSH_TARGET`, `NOT_PUSHED`, `NOT_A_BRANCH`, `NO_REMOTE_HEAD`, `SAME_BRANCH`, `UNKNOWN_HOST`, `UNKNOWN_URL_FORM`. `DETACHED` comes from the Repository menu, not from the service (contract Δ1).
 
 ## 4 Update check result (shell memory, one per application start)
 
@@ -44,6 +44,8 @@ A missing or invalid entry reads as its default (settings.rs rule, line 43).
 Open note 2026-12-11: a check can end without a service result. Examples are a failed forward, a service exit, and a canceled or unknown answer. About then shows `notChecked` for the rest of the start. This section has no value for that case. This is a contract gap. It needs a decision before T049.
 
 User decision 2026-12-11: a check that ends without a service result is `failed { code: "NO_RESULT" }`. About shows "Check failed (NO_RESULT)", never `notChecked`. This closes the open note.
+
+Note 2026-12-22: `checking` is one more value. The shell keeps it from the forward to the service until the check ends. A `version` has at most 32 characters.
 
 ## 5 Release list entry (parsed, FR-033)
 

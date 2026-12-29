@@ -8,16 +8,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
+import { keyText, PLACES, SHORTCUT_GROUPS } from "../../src/frontend/keyboard/shortcut-list";
 import { sectionOrder } from "../../src/frontend/keyboard/shortcuts";
 import { printOrigin } from "../origin";
 import { fixtureDir, fixturePath, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { buildF02 } from "../git/fixtures";
 import { GIT } from "../git/git-binary";
-import { connectPage, freePort, MOD, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, processRecords, startInstalledApp, type OwnedProcess } from "./installed-app";
+import { processEntries } from "../git/win32";
+import { connectPage, freePort, MOD, showReferences, type Cdp } from "./cdp";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, selectGit, startInstalledApp, type OwnedProcess } from "./installed-app";
 import { close, ControlType, expand, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "../git/fixtures.ts", "../git/fixture-root.ts", "../../src/frontend/keyboard/shortcuts.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "../git/fixtures.ts", "../git/fixture-root.ts", "../../src/frontend/keyboard/shortcuts.ts", "../../src/frontend/keyboard/shortcut-list.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T124";
 const CASE_MS = 120_000;
@@ -55,19 +57,19 @@ async function use<T>(element: Promise<Element>, body: (element: Element) => T):
 const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
 describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   let app: OwnedProcess | null = null;
   let cdp: Cdp | null = null;
   afterAll(() => {
     cdp?.close();
     app?.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -90,15 +92,16 @@ describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", 
     console.log(`STARTED ${TASK}: ${app.pid} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     const pid = app.pid;
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(pid);
     await uia(pid, "Use this Git", undefined, invoke);
     await uia(pid, OPEN_FOLDER, undefined, invoke);
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
     await uia(pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
     await uia(pid, "Select Folder", ControlType.Button, invoke);
-    await uia(pid, "References", ControlType.Tree, () => {});
     cdp = await connectPage(port, MAX_WAIT_MS);
     console.log(`CDP_PAGE ${TASK}: ${cdp.url}`);
+    await showReferences(cdp, MAX_WAIT_MS);
+    await uia(pid, "References", ControlType.Tree, () => {});
     return { pid, cdp };
   }
 
@@ -206,6 +209,32 @@ describe.skipIf(process.platform !== "win32")("T124 packaged keys through CDP", 
       expect(await c.evaluate<boolean>(`!!document.querySelector('[role=dialog]')`)).toBe(true);
       await c.key("Escape");
       expect(await c.poll<boolean>(`!!document.querySelector('[role=dialog]')`, (v) => !v, KEY_WAIT_MS)).toBe(false);
+    },
+    CASE_MS,
+  );
+
+  test.skipIf(reason !== null)(
+    "Help > Keyboard shortcuts lists each key of the window, and Escape returns the focus to Help",
+    async () => {
+      const { pid, cdp: c } = await open();
+      await uia(pid, "Help", ControlType.MenuItem, expand);
+      await uia(pid, "Keyboard shortcuts", ControlType.MenuItem, invoke);
+      const region = `document.querySelector('[role=dialog] [role=region]')`;
+      expect(await c.poll<boolean>(`!!${region} && document.activeElement === ${region}`, (v) => v, KEY_WAIT_MS)).toBe(true);
+      await uia(pid, "Keyboard shortcuts", undefined, () => {});
+      // The first section holds the keys that depend on the focus. Each other section is one group.
+      const listed = await c.evaluate<{ title: string; rows: string[][] }[]>(
+        `[...${region}.querySelectorAll('section')].map((s) => ({ title: s.querySelector('h3').textContent, rows: [...s.querySelectorAll('tbody tr')].map((r) => [...r.children].map((e) => e.textContent)) }))`,
+      );
+      console.log(`SHORTCUTS ${TASK}: ${JSON.stringify(listed.map((s) => [s.title, s.rows.length]))}`);
+      expect(listed).toEqual([
+        { title: "S and R depend on the place", rows: PLACES.map((p) => [p.place, p.s ?? "No action", p.r ?? "No action"]) },
+        ...SHORTCUT_GROUPS.map((g) => ({ title: g.title, rows: g.rows.map((r) => [r.keys.map(keyText).join(", "), r.text]) })),
+      ]);
+      await c.key("Escape");
+      expect(await c.poll<boolean>(`!!document.querySelector('[role=dialog]')`, (v) => !v, KEY_WAIT_MS)).toBe(false);
+      const focus = `(() => { const a = document.activeElement; return { role: a?.getAttribute('role') ?? null, text: a?.textContent ?? null }; })()`;
+      expect(await c.poll<{ role: string | null; text: string | null }>(focus, (a) => a.text === "Help", KEY_WAIT_MS)).toEqual({ role: "menuitem", text: "Help" });
     },
     CASE_MS,
   );

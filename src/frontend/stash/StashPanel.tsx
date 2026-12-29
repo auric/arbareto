@@ -11,7 +11,7 @@ import { EXPIRED } from "../history/commit-texts";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { stashOutcome, withLock } from "./outcome";
 import { fallbackOf, inTheWayOf, inputRefusalOf, PathList, REFUSED_STATES, runRefusalOf, type InTheWay } from "./StashActions";
 import { OUTCOME, PANEL, RUN_TEXTS as RUNS } from "./texts";
@@ -21,6 +21,8 @@ import { OUTCOME, PANEL, RUN_TEXTS as RUNS } from "./texts";
 export type StashPanelProps = {
   bridge: Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench">;
   target: { repositoryId: string; repositoryGeneration: number } | null;
+  /** The repository that is open now. */
+  liveTarget(): { repositoryId: string; repositoryGeneration: number } | null;
   /** The workbench reason that blocks every mutation, or null. */
   blockedReason: string | null;
   /** True while a mutation runs. Plan D15 running rule: the reason then shows only in the tooltip and the accessible description. */
@@ -60,7 +62,7 @@ function reviewOf(response: BridgeResponse): Review {
         ? INTEGRATE.operationInProgress
         : response.code === "WORKBENCH_UNAVAILABLE" && reason !== null && Object.hasOwn(REASONS, reason)
           ? REASONS[reason]!
-          : withLock(response, refusalText(response, ""));
+          : withLock(response, refusalText(response, "", ["stash", NAME]));
   return { token, plan, refusal, inTheWay: null };
 }
 
@@ -87,7 +89,7 @@ function Option({ label, note, ...input }: { label: string; note: string | null 
 }
 
 /** The docked Stash panel. Stash runs the token of the shown review with the message (plan.md D10, 0.1.8 flow). */
-export function StashPanel({ bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust }: StashPanelProps) {
+export function StashPanel({ bridge, target, liveTarget, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust }: StashPanelProps) {
   // FR-011: every open mounts a new panel, so the field and the check boxes start cleared.
   const [message, setMessage] = useState("");
   const [includeUntracked, setIncludeUntracked] = useState(false);
@@ -116,7 +118,7 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   // The open review sends no message, so typing sends no review. Stash sends the message.
   const payload: Push = { action: "stash-push", message: null, includeUntracked, keepIndex, staged };
   const key = JSON.stringify(payload);
-  const send = (p: Push) => (target === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target, p), WORKBENCH_TRUST["stash-push"], askTrust));
+  const send = (p: Push) => reviewHere(liveTarget, (t) => bridge.reviewWorkbench(t, p), WORKBENCH_TRUST["stash-push"], askTrust, () => alive.current);
   // Latest wins: each option change sends one review, and an older response is dropped.
   const seq = useRef(0);
   const latest = useRef(send);
@@ -125,8 +127,8 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const generation = target?.repositoryGeneration ?? null;
   useEffect(() => {
     const mine = ++seq.current;
-    void latest.current(JSON.parse(key) as Push)?.then((response) => {
-      if (mine === seq.current) setReview({ key, value: reviewOf(response) });
+    void latest.current(JSON.parse(key) as Push).then((response) => {
+      if (response !== null && mine === seq.current) setReview({ key, value: reviewOf(response) });
     });
   }, [key, repositoryId, generation, round]);
 

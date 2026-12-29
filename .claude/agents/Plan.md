@@ -22,5 +22,5 @@ Report back:
 - Per step: the behavior change, the tests that prove it, and the main risk.
 - The invariants the plan relies on, with evidence (file:line, spec, or upstream reference).
 - Open questions and assumptions, marked "unverified".
-- Work packages for implementers: file-disjoint scopes in run order, each with its tier (`implementer` or `implementer-xhigh`).
+- Work packages for implementers: file-disjoint scopes in run order, each with its tier (`implementer` or `implementer-high`).
 - Last line, only in repos with `.codegraph/`: "CodeGraph: used N times / not available (error)".

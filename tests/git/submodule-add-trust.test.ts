@@ -26,6 +26,14 @@ const PROGRAMS = {
     writeFileSync(join(w.sup.dir, ".git", "info", "attributes"), ".gitmodules filter=m\n");
   },
   "a command-valued core.fsmonitor": (w: ReturnType<typeof world>, marker: string) => g(w, w.sup.dir, ["config", "--local", "core.fsmonitor", `printf x >> '${slash(marker)}'`]),
+  "a hooks folder path of the user that names the new submodule": (w: ReturnType<typeof world>, marker: string) => {
+    const src = join(w.root, "src");
+    writeFileSync(join(src, "post-checkout"), `#!/bin/sh\nprintf x >> '${slash(marker)}'\n`);
+    g(w, src, ["add", "--chmod=+x", "--", "post-checkout"]);
+    g(w, src, ["commit", "-q", "-m", "solo 3"]);
+    g(w, src, ["push", "-q", w.solo.url, "HEAD:refs/heads/main"]);
+    g(w, w.sup.dir, ["config", "--global", "core.hooksPath", slash(join(w.sup.dir, "libs/new"))]);
+  },
 };
 
 describe("T018 Add and parent programs", () => {
@@ -44,6 +52,12 @@ describe("T018 Add and parent programs", () => {
           const response = await review(service, r, payload);
           expect<unknown>({ ...outcome(response), result: response.result }).toEqual({ state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } });
           expect(stepsOf(service, from)).toEqual([]);
+          // The trust check itself reads the settings and the hooks path. No other Git process starts, and none of them reads the working tree.
+          expect(service.runner.calls.slice(from).map((c) => c.arguments.filter((a) => !a.startsWith("--no-") && a !== "--literal-pathspecs").slice(0, 3))).toEqual([
+            ["config", "list", "--show-scope"],
+            ["rev-parse", "--git-path", "hooks"],
+            ["rev-parse", "--is-bare-repository", "--is-inside-git-dir"],
+          ]);
         },
         {},
         false,

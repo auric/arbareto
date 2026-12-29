@@ -39,8 +39,10 @@ Constitution 4.1.0.
 | III. Validated Operation Boundaries | Pass. Typed payloads with bounds (contract Δ1 to Δ6). Argument arrays. `--end-of-options` for the revision text. Dates reach Git only as integers in the app-built form. |
 | IV. Real Git State Verification | Pass. Oracles are Git's own `rev-parse` and `rev-list` on real disposable repositories (D13). |
 | V. Untrusted Repositories | Pass. `rev-parse` and `rev-list` run no repository program. The 001 trust gate `reads` applies. Subjects and ref names are text, not markup. |
-| VI. Platform-Specific Evidence | Pass with tasks. Packaged Windows tests for the keys, the pointer buttons, and the IME record of the History list (constitution VI non-editable rule, T041). WSL runs in `Ubuntu-26.04`. |
-| VII. Accessible and Measured Interface | Pass with tasks. Keyboard access, live regions, non-color merge mark, budgets B1 to B5 fixed by the user before measurement (T005). |
+| VI. Platform-Specific Evidence | Not verified (v0.1.8): T038 open parts, T039, T040, T041, T044, T045. Update 2026-12-25: the T044 file is green in WSL. Packaged Windows tests for the keys, the pointer buttons, and the IME record of the History list (constitution VI non-editable rule, T041). WSL runs in `Ubuntu-26.04`. |
+| VII. Accessible and Measured Interface | Not verified (v0.1.8): T042, T043 (B1 to B5 not measured). Keyboard access, live regions, non-color merge mark, budgets B1 to B5 fixed by the user before measurement (T005). |
+| VIII. Locked Dependencies and Qualified Shell Selection | Pass. 019 adds no dependency. `git log --no-merges v0.1.7..v0.1.8` over `package.json`, `bun.lock`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` names three commits: the 0.1.8 release version (7394b784), a 027 `windows` crate feature (c3c8ce8d), and a 016 test script (151dc071). None is a 019 commit. |
+| IX. One Upstream Planning Process | Pass. 019 uses the Spec Kit artifacts only (spec, plan, tasks, research, data model, contracts, quickstart, checklists). Rows VIII and IX added 2026-12-20 (local scratch analyze-0118b/019-history-navigation.md, N2). |
 
 ## Project Structure
 
@@ -81,7 +83,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 ### D2 Go to commit, service (FR-011, FR-012)
 
 - `resolveRevisionArgs(text)` in `commands.ts`: `[NO_LAZY_FETCH, "--no-optional-locks", "rev-parse", "--verify", "-q", "--end-of-options", text]`, contract Δ3 step 1. `peelCommitArgs(oid)` is the same array with `oid + "^{commit}"`, contract Δ3 step 2. Step 1 takes the text without a suffix, because Git reads all text after `:/` as the message pattern (research.md R1). Step 2 names the exact step 1 ID, so a ref move between the steps cannot change the answer. A non-zero exit of either step gives `REVISION_NOT_RESOLVED`. The command names no pathspec, so it carries no `--literal-pathspecs` (the `refsArgs` rule). The text checks run first and throw no Git process.
-- Parse: stdout must be one object ID of `objectFormat` and one LF. Exit 0 with other output: `MALFORMED_GIT_OUTPUT`. Non-zero: `REVISION_NOT_RESOLVED`.
+- Parse: stdout must be one object ID of `objectFormat` and one LF. Exit 0 of step 1 with exactly `^<object ID>` and one LF is an exclusion (gitrevisions(7)) and gives `REVISION_NOT_RESOLVED`. Exit 0 with other output: `MALFORMED_GIT_OUTPUT`. Non-zero: `REVISION_NOT_RESOLVED`.
 - WSL: the same argv through the 006 route.
 
 ### D3 Go to commit, renderer (FR-010, FR-013 to FR-015)
@@ -90,15 +92,16 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - Flow: `resolveRevision` → in full mode `revealOid(oid)`; in filter mode `selectOid(oid)`.
 - `found`: select, add a navigation entry, close the popover. Approved 2026-12-11 (late batch): the popover closes at `found`. The existing 002 load row with Cancel shows a long load (FR-013, FR-015).
 - `none` or `unknown` on a complete list: the FR-014 notice. Causes come from the view options: scope not `all`, `firstParent` true, an active search. A view stopped at `HISTORY_VIEW_COMMITS` gives the limit text.
-- Filter mode with a running search and target `unknown`: the notice "The filter search is still running. Try again when it ends.".
+- Filter mode with a running search and target `unknown`: the notice "The filter search is still running. Arbareto goes to the commit when it ends.".
 - Notice actions apply the named change only when the user selects them. After the change, the renderer runs Go to again with the same commit ID.
 - User decision 2026-12-14: approved. "Clear filter" also clears the feature 014 path filter. Without it, the path search can still hide the commit (FR-014).
+- User decision 2026-12-22 (T060): a click on a branch, tag, parent, child, stash commit, or blame line uses `goToOid` too. It loads the commit or gives the FR-014 notice.
 
 ### D4 Navigation list (FR-020 to FR-026)
 
 - `src/frontend/state/navigation.ts`: a pure reducer for data-model §3, with unit tests.
 - `history-view.ts` `select` gains a `source` value: `step` for Up, Down, Page Up, Page Down, and Home; `back` and `forward` for list moves; `store` for the selections that the store makes (open, Refresh keep or fallback, mode-switch move, kept selection of a switch); `user` for every other selection. Only `step` and `user` call `navigation.select`.
-- Back and Forward call `revealOid` in full mode and `selectOid` in filter mode. A target that is not in the list gives the D3 notice and keeps the selection.
+- Back and Forward call `revealOid` in full mode and `selectOid` in filter mode. A target that is not in the list gives the D3 notice and keeps the selection. Changed (2026-12-24): Back and Forward call `goToOid` (T060). It loads the commit or gives the D3 notice.
 - Keys and buttons: D11.
 
 ### D5 Filter fields, service (FR-031 to FR-036)
@@ -106,7 +109,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - `historySearchArgs(text, paths = null)` gains the trailing parameters `fields = {}` and `firstParent = false` and builds the contract Δ2 item order. The existing argv tests keep their 002 and 014 shapes for text-only and path-only payloads.
 - The author and committer checks reuse the 002 text check function, with the field name.
 - Merge rule: unchanged choice by `paths`.
-- Decision 2026-12-11: the renderer store sends no 014 `paths`. The path filter depends on the 014 merge and stays out of 019 scope.
+- Decision 2026-12-11: the renderer store sends no 014 `paths`. The path filter depends on the 014 merge and stays out of 019 scope. Superseded 2026-12-25: 014 is merged. The store sends the 014 paths with each search (spec FR-032).
 
 ### D6 Matching probe, header cases (FR-031, research.md R3)
 
@@ -141,7 +144,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 - `HistoryList.tsx` `onKeyDown`: a key with `event.key` of one code point, without Ctrl, Alt, or Meta, and not `isComposing`, goes to the find text. Space counts only when the text is not empty. Backspace edits. Escape clears. Alt+Down and Alt+Up search with direction. Other keys clear the text and keep their 002 meaning.
 - Service: contract Δ5 `findHistoryRow`, in `history-view.ts`, with the 002 text read and a page loop.
-- The heading region shows "Find: <text>" with `aria-live="polite"`.
+- The heading region shows "Find: <text>". A separate, always mounted screen-reader-only region with `aria-live="polite"` holds the same text.
 - Decision 2026-12-11: find by typing is built in WP4, because T032 and T035 list it.
 
 ### D11 Keys and pointer buttons
@@ -157,15 +160,15 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 | Printable character | Find text | History list |
 | Mouse button 3 / 4 | Back / Forward | History view |
 
-- Each handler calls `preventDefault` so WebView2 starts no page navigation.
+- Each handler calls `preventDefault` so WebView2 starts no page navigation. Buttons 3 and 4 also cancel `mouseup`, where Chromium navigates.
 - `KEYS` in `shortcuts.ts` gains `goToCommit`, `back`, `forward`, `findNext`, and `findPrevious` with `aria` values for `aria-keyshortcuts`.
 
 ### D12 UI states
 
 - History heading: Back and Forward icon buttons, the Go to commit icon button, the 002 filter box, the Filter options button, the chip row (scope, first parent, 014 path, author, committer, date), and the find indicator. Approved 2026-12-11 (late batch): the chips go on their own second heading row, which wraps. Chip dates use the ISO form (2026-11-01).
 - Filter options popover: four fields, Apply, Clear. Inline refusal text under the field that caused it. Accepted default, approved 2026-12-14: the popover closes when the search of Apply finishes. A refused, failed, or stopped search keeps it open.
-- WSL refusal (2026-12-16): a `WSL_UNSUPPORTED` refusal shows in the note below all fields. Each field points to that note with `aria-describedby`.
-- Menu icons (004 rule: each menu item has a 16 px icon from `@hugeicons/core-free-icons`), approved 2026-12-14: `ListFilterIcon` on "Show only this branch's history" and on the 002 current-branch item, `ListPlusIcon` on "Add to shown history", `ListMinusIcon` on "Remove from shown history". "Show only this tag's history" also takes `ListFilterIcon` (orchestrator default, not yet approved).
+- WSL refusal (2026-12-16): a `WSL_UNSUPPORTED` refusal shows in the note below all fields. Each field points to that note with `aria-describedby`. Note 2026-12-24: removed, because T022 is built.
+- Menu icons (004 rule: each menu item has a 16 px icon from `@hugeicons/core-free-icons`), approved 2026-12-14: `ListFilterIcon` on "Show only this branch's history" and on the 002 current-branch item, `ListPlusIcon` on "Add to shown history", `ListMinusIcon` on "Remove from shown history". "Show only this tag's history" also takes `ListFilterIcon` (approved 2026-12-26, tasks.md T062).
 - History label menus: accepted default, approved 2026-12-14. A History branch label keeps the 019 items, because 004 FR-014 makes it the sidebar menu (spec FR-051).
 - Go to popover states: idle, resolving (spinner and Cancel), refused (text under the field), closed after a selection. Approved 2026-12-11 (late batch): the popover closes at `found`; the existing 002 load row with Cancel shows a long load.
 - Notice band (FR-014, FR-024): text and the action buttons that apply. Approved 2026-12-11 (late batch): the notice shows in the History notes area and clears on the next selection.
@@ -247,14 +250,14 @@ All texts are ASD-STE100. Placeholders are in angle brackets.
 - "The text has a line break. Remove it." / "The text has a NUL character. Remove it." / "The text is longer than 1,024 bytes."
 - "Commit <short ID> is not in the shown history."
 - "The history stopped at its limit before commit <short ID>."
-- "The filter search is still running. Try again when it ends."
+- "The filter search is still running. Arbareto goes to the commit when it ends."
 - Actions: "Show all branches", "Show all parents", "Clear filter".
 - "Back (Alt+Left)", "Forward (Alt+Right)".
 - "Filter options", "Author", "Committer", "Committed on or after", "Committed on or before", "Apply", "Clear".
 - Tooltip of Author and Committer: "Matches the name and the email address."
 - "The start date is after the end date."
 - "Git on this computer does not give exact date filters. Arbareto cannot filter by date."
-- WSL_UNSUPPORTED of an author, committer, or date search: "Filter options are not available for WSL repositories yet." (approved by the user 2026-12-16)
+- WSL_UNSUPPORTED of an author, committer, or date search: "Filter options are not available for WSL repositories yet." (approved by the user 2026-12-16) Note 2026-12-24: removed, because T022 is built.
 - Chips: "Author: <text> ✕", "Committer: <text> ✕", "Committed: <from> to <to> ✕", "Committed: on or after <from> ✕", "Committed: on or before <to> ✕", "First parent only ✕", "Branches: <name> ✕", "Branches: <n> ✕".
 - "No commit matches the filter."
 - "First parent only" (View menu).

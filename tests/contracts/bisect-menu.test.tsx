@@ -8,6 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { describedBy, statusBar } from "./commit-fake";
 import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick, stashRowWorld } from "./commit-menu-fake";
+import { fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
@@ -248,6 +249,32 @@ describe("start confirmation (spec FR-010, plan.md D8)", () => {
     expect(document.activeElement).toBe(historyList());
     expect(runs(double)).toBe(0);
   });
+
+  // Plan.md D4: a start that stops between its two steps leaves a session without a mark. The service gives `failed-with-effects` with the state `waiting-both`.
+  // Control: remove the `outputTail !== ""` check in `bisectDone`; the Cancel case must fail.
+  for (const [label, outputTail, line] of [
+    ["a mark step that fails shows the output line", "error: cannot lock ref\n", "Git stopped. See the output."],
+    ["a Cancel between the steps has no output, so the line names the effects and no output", "", "Start bisect did not complete and left effects: FAILED_WITH_EFFECTS"],
+  ] as const) {
+    test(`a start that leaves a session without a mark shows the bar with Stop: ${label}`, async () => {
+      const world = bisectWorld("none", null);
+      const double = await mountWorkbench(workbench, world);
+      const bar = () => document.querySelector<HTMLElement>('section[aria-label="Bisect"]');
+      await rightClick(option(B));
+      await click(menuItem(START_BAD));
+      await click(button("Start bisect", popover()!));
+      expect(bar()).toBeNull();
+      const waiting = state({ state: "waiting-both", bad: null, good: [], rangeCount: null });
+      world.answers.readWorkspace = () => succeeded({ ...snapshot(world), bisect: "active" });
+      world.answers.readBisect = () => succeeded(waiting);
+      await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "bisect-start", head: world.head, refs: [], bisect: waiting, outputTail } });
+      expect(statusBar()).toContain(line);
+      if (outputTail === "") expect(statusBar()).not.toContain("See the output");
+      else expect(text(document.body)).toContain("error: cannot lock ref");
+      expect(text(bar()!)).toContain("Bisect: mark a bad commit and a good commit.");
+      expect(button("Stop bisect…", bar()!).getAttribute("aria-disabled")).not.toBe("true");
+    });
+  }
 });
 
 describe("marks (spec FR-011)", () => {
@@ -269,6 +296,62 @@ describe("marks (spec FR-011)", () => {
       expect(statusBar()).not.toContain(`${label} in `);
     });
   }
+
+  // Control: run at once with `unreachable` in the plan; both tests must fail.
+  const LEAVES = `Commit ${B.slice(0, 12)} is on no branch. After the switch, only the reflog keeps it.`;
+  const leaving = () => {
+    const world = bisectWorld("active", state());
+    world.answers.reviewWorkbench = (args) => {
+      const response = reviewOf(args) as { result: { plan: object } };
+      return { ...response, result: { ...response.result, plan: { ...response.result.plan, unreachable: B } } };
+    };
+    return world;
+  };
+  test("a mark that leaves a commit of the user on no branch asks first with the Switch text; Cancel runs nothing", async () => {
+    const double = await mountWorkbench(workbench, leaving());
+    await rightClick(option(B));
+    await click(menuItem(MARK_GOOD));
+    expect(text(popover()!)).toContain("Mark commit?");
+    expect(text(popover()!)).toContain(LEAVES);
+    await click(button("Cancel", popover()!));
+    expect(popover()).toBeNull();
+    expect(runs(double)).toBe(0);
+    await click(button("Good", document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
+    await click(button("Mark commit", popover()!));
+    expect(runs(double)).toBe(1);
+    expect(popover()).toBeNull();
+  });
+
+  test("the late question of a mark does not replace the Stop dialog that opened during its review (T452)", async () => {
+    const world = leaving();
+    const respond = world.answers.reviewWorkbench as (args: unknown[]) => unknown;
+    world.answers.reviewWorkbench = undefined;
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(MARK_GOOD));
+    const review = double.pending("reviewWorkbench")!;
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    await answer(review, respond(review.args));
+    expect(text(dialog()!)).toContain("Stop bisect?");
+    expect(popover() === null).toBe(true);
+    expect(runs(double)).toBe(0);
+  });
+
+  test("Check out next commit and Stop bisect ask with the same text", async () => {
+    const double = await mountWorkbench(workbench, leaving());
+    await click(button("Check out next commit", document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
+    expect(text(popover()!)).toContain(LEAVES);
+    await click(button("Cancel", popover()!));
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    await click(button("Stop bisect", dialog()!));
+    expect(runs(double)).toBe(0);
+    expect(dialog()).toBeNull();
+    expect(text(popover()!)).toContain(LEAVES);
+    await click(button("Stop bisect", popover()!));
+    expect(runs(double)).toBe(1);
+  });
 
   test("before the first readBisect state, the mark items are unavailable with refreshing (plan.md D11, approved 2026-12-12)", async () => {
     await mountWorkbench(workbench, bisectWorld("active", null));
@@ -308,7 +391,7 @@ describe("marks (spec FR-011)", () => {
     test(`an expired review from the bar button ${label} names ${label}`, async () => {
       const double = await mountWorkbench(workbench, bisectWorld("active", state()));
       await click(button(label, document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
-      expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark });
+      expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark, expectHead: B });
       await answer(double.pending("runWorkbench"), { requestId: "r", state: "rejected", code: "APPROVAL_EXPIRED" });
       expect(statusBar()).toContain(EXPIRED(label));
       expect(statusBar()).not.toContain(EXPIRED("Mark commit"));
@@ -323,6 +406,25 @@ describe("marks (spec FR-011)", () => {
     await press(menuItem(MARK_GOOD), "Enter");
     expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark: "good" });
     expect(runs(double)).toBe(1);
+  });
+});
+
+describe("a repository switch during a bisect review", () => {
+  test("a switch to another repository and back drops the review", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    world.answers.reviewWorkbench = undefined;
+    await click(menuItem(MARK_GOOD));
+    const review = double.pending("reviewWorkbench")!;
+    const first = double.calls.find((c) => c.operation === "readWorkspace")!.args[0] as { repositoryId: string };
+    for (const repositoryId of [fixtureId(77), first.repositoryId]) {
+      await click([...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === "Repository")!);
+      await click(menuItem("Open folder…"));
+      await answer(double.pending("chooseRepository"), succeeded({ repositoryId, generation: 1, worktreeKey: "b".repeat(64) }));
+    }
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
   });
 });
 
@@ -355,11 +457,28 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
       await click(menuItem(STOP));
       await click(radio(choice, dialog()!));
       await click(button("Stop bisect", dialog()!));
-      expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay });
+      expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay, expect: { head: B, bad: A } });
       expect(runs(double)).toBe(1);
       expect(statusBar()).toContain("Stopping bisect in ");
     });
   }
+
+  test("another choice during the review runs nothing, and the next Stop bisect runs that choice", async () => {
+    const world = bisectWorld("active", state());
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    world.answers.reviewWorkbench = undefined;
+    await click(button("Stop bisect", dialog()!));
+    const review = double.pending("reviewWorkbench")!;
+    world.answers.reviewWorkbench = reviewOf;
+    await click(radio("Stay at the current commit", dialog()!));
+    await answer(review, reviewOf(review.args));
+    expect(runs(double)).toBe(0);
+    await click(button("Stop bisect", dialog()!));
+    expect(reviews(double).at(-1)).toEqual({ action: "bisect-stop", stay: true, expect: { head: B, bad: A } });
+    expect(runs(double)).toBe(1);
+  });
 
   test("Escape closes the Stop dialog and runs nothing", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));
@@ -387,8 +506,20 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
     await click(radio("Stay at the current commit", d));
     expect(button("Stop bisect", d).getAttribute("aria-disabled") ?? "false").toBe("false");
     await click(button("Stop bisect", d));
-    expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay: true });
+    expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay: true, expect: { head: B, bad: A } });
     expect(runs(double)).toBe(1);
+  });
+
+  test("another bisect than the shown one refuses Stop, closes the dialog, and says so in the status bar", async () => {
+    const world = bisectWorld("active", state());
+    world.answers.reviewWorkbench = () => refused("STALE_REVIEW", { reason: "bisect-changed" });
+    const double = await mountWorkbench(workbench, world);
+    await rightClick(option(B));
+    await click(menuItem(STOP));
+    await click(button("Stop bisect", dialog()!));
+    expect(runs(double)).toBe(0);
+    expect(dialog()).toBeNull();
+    expect(statusBar()).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
   });
 
   test("the fact unknown keeps Stop bisect…, and its dialog opens", async () => {

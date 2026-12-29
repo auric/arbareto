@@ -11,6 +11,7 @@ import { printOrigin } from "../origin";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 import type { BunRunner } from "../git/bun-runner";
 import { FIXTURE_ROOT, fixtureDir, ownedGit } from "../git/fixture-root";
+import { trackSession } from "../git/case-facts";
 import { sha256 } from "../git/git-oracle";
 import type { GitHost } from "../git/remote-fixtures";
 import { inDistro, uncPath, wslExec, type WslHost, type WslResult } from "./wsl-host";
@@ -94,7 +95,8 @@ export function distroGitHost(w: WslHost, name: string, globalText: string, env:
       }
       const list = Object.entries(vars).map(([k, v]) => `${k}=${v}`);
       const r = wslExec(["--distribution", w.distro, "--cd", owned(cwd), "--exec", "/usr/bin/env", "-i", ...list, git, ...args], { input: options.input, timeoutMs: options.timeoutMs ?? 120_000 });
-      return { exitCode: r.exitCode ?? -1, stdout: Buffer.from(r.bytes), stderr: Buffer.from(r.stderr) };
+      if (r.exitCode === null) throw new Error(`${w.distro}: git ${args.join(" ")} in ${cwd} ended without an exit code`);
+      return { exitCode: r.exitCode, stdout: Buffer.from(r.bytes), stderr: Buffer.from(r.stderr) };
     },
     write,
     read(path) {
@@ -264,7 +266,7 @@ export function buildF25(host: WslHost): F25 {
   const slow = init(host, `${base}/slow`);
   put(slow, ".git/hooks/pre-commit", `#!/bin/sh\nexec '${script}' slow\n`, "755");
   const tty = init(host, `${base}/tty`);
-  put(tty, ".git/hooks/pre-commit", "#!/bin/sh\necho reading the terminal >&2\nread answer </dev/tty\n", "755");
+  put(tty, ".git/hooks/pre-commit", "#!/bin/sh\necho reading the terminal >&2\nfrom=$(date +%s)\nread answer </dev/tty\nstatus=$?\necho \"hook $(($(date +%s) - from)) s\" >&2\nexit $status\n", "755");
   for (const r of [linger, slow, tty]) {
     put(r, "a.txt", "a\n");
     distroGit(r, ["add", "--", "a.txt"]);
@@ -390,6 +392,7 @@ const RESPONSE_WAIT_MS = 120_000;
 export function startSession(runner: BunRunner, options: Pick<SessionOptions, "readRawIndex" | "historyProbeRuns" | "updateLanes"> & { markers?: object[] } = {}) {
   const { markers = [], ...sessionOptions } = options;
   const responses: PublicResponse[] = [];
+  trackSession({ runner, responses });
   const progress: PublicProgress[] = [];
   // The `performance.now()` of each progress frame at the writer, by its index in `progress`.
   const progressTimes: number[] = [];

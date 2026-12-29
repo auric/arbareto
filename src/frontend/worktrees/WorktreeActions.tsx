@@ -7,17 +7,20 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 // Type-only imports keep zod out of the renderer bundle.
 import type { z } from "zod";
 import type { ReadWorktreesResult, ReviewWorkbenchResult } from "../../contracts/envelope";
+import { blockingText } from "../app/NoticeBand";
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { OUTCOME, T as B } from "../branches/texts";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
+import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { splitPath, WINDOWS_SEPARATORS } from "../lib/path";
+import { useOneStep, useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { needsTrust, reviewWithTrust, trustGate, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { needsTrust, reviewHere, trustGate, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { AddWorktreePanel, type AddRequest, type AddSelection } from "./AddWorktreePanel";
 import { RUN_TEXTS, W, worktreeRefusal } from "./texts";
 
@@ -97,17 +100,19 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   const [list, setList] = useState<List | null>(null);
   const [remove, setRemove] = useState<RemoveOverlay | null>(null);
   const [add, setAdd] = useState<{ repositoryId: string; opener: Element | null; initial?: AddSelection } | null>(null);
+  const shownRemove = useShownForm(remove);
   const seq = useRef(0);
-  const busy = useRef(false);
+  const { once, hold, reviewed } = useOneStep((waits) => onNotice(waits ? INTEGRATE.pending : null));
 
-  // Latest wins. A response for an older generation or another repository is dropped.
-  function read() {
+  // Latest wins, and a response for another repository is dropped. The rule for an older generation is that of `readBranches` (`workbench.ts`).
+  function read(retried = false) {
     const t = target();
     if (t === null) return;
     const mine = ++seq.current;
     void bridge.readWorktrees(t).then((response) => {
       const now = target();
-      if (mine !== seq.current || now === null || now.repositoryId !== t.repositoryId || now.repositoryGeneration !== t.repositoryGeneration) return;
+      if (mine !== seq.current || now === null || now.repositoryId !== t.repositoryId) return;
+      if (!retried && (response.repositoryGeneration ?? t.repositoryGeneration) < now.repositoryGeneration) return read(true);
       setList(listOf(t.repositoryId, response));
     });
   }
@@ -145,33 +150,22 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   /** True when a menu item shows `reason` only in the tooltip and the accessible description. */
   const quiet = (reason: string | null) => blockedRunning && reason !== null && reason === blockedReason;
 
-  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]) {
-    const t = target();
-    // The second review takes the generation of the full read after the approval.
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+  async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1], open?: () => boolean) {
+    return reviewed(reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, open));
   }
 
   /** Runs one reviewed token and reports it in the status bar. It gives the response. `worktree` is the record path of a remove, else null. */
   async function run(token: string, action: WorktreeAction, worktree: string | null): Promise<BridgeResponse | null> {
     const t = target();
     if (t === null) return null;
+    hold();
     onNotice(null);
     const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) => onOperation({ ...op, texts: RUN_TEXTS[action] }));
     workbench.ended("runWorkbench", response);
     read();
     // Plan O-20: a run refusal of the target gate asks nothing and names the worktree, as the review refusal does.
-    if (response.state !== "succeeded") onNotice(worktree !== null && needsTrust(response) && trustGate(response) === "target" ? W.targetTrust(worktree) : OUTCOME.failed(RUN_TEXTS[action][0], response.code ?? response.state));
+    if (response.state !== "succeeded") onNotice(worktree !== null && needsTrust(response) && trustGate(response) === "target" ? W.targetTrust(worktree) : OUTCOME.failed(RUN_TEXTS[action][0], response));
     return response;
-  }
-
-  async function once(step: () => Promise<void>) {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      await step();
-    } finally {
-      busy.current = false;
-    }
   }
 
   function open(e: WorktreeEntry) {
@@ -186,15 +180,25 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   /** Each change of a check box needs a new review, because the token binds `force` and `deleteBranch` (contract Δ3). */
   async function reviewRemove(o: RemoveOverlay) {
     setRemove({ ...o, token: null, pending: true, error: null });
-    const response = await review({ action: "worktree-remove", worktree: o.entry.path, force: o.force, deleteBranch: o.deleteBranch });
+    const response = await review({ action: "worktree-remove", worktree: o.entry.path, force: o.force, deleteBranch: o.deleteBranch }, () => shownRemove.current?.entry.path === o.entry.path);
     if (response === null) return;
     const plan = planOf(response) as RemovePlan | null;
+    // `git switch` in that worktree changes no ref, so the row can name an earlier branch or detached commit. The dialog acts only on the shown one.
+    if (plan !== null && (plan.branch !== o.entry.branch || (plan.branch === null && plan.head !== o.entry.head))) {
+      read();
+      // A dialog that the user closed during the review shows no notice.
+      if (shownRemove.current?.entry.path !== o.entry.path) return;
+      setRemove(null);
+      return onNotice(INTEGRATE.stale);
+    }
     // Plan D15 "Malformed result": a token without a plan never makes Remove available.
     const token = plan === null ? null : tokenOf(response);
     const r = isObject(response.result) ? response.result : {};
     // Spec FR-055: a `dirty-tree` refusal carries the counts. Remove waits for the check box.
     const dirty = response.code === "WORKBENCH_UNAVAILABLE" && r.reason === "dirty-tree" && plan !== null;
     const error = token !== null || dirty ? null : response.state === "succeeded" ? unknownFormText(W.removeButton) : worktreeRefusal(response, "worktree-remove", o.entry.path, short(o.entry.branch) ?? "");
+    // The check box answers the facts that the dialog showed. With other facts, the dialog shows them and the user answers again.
+    if (token !== null && o.force && o.plan !== null && plan !== null && (["tracked", "untracked", "submodules", "ownCommits"] as const).some((k) => plan[k] !== o.plan![k])) return void setRemove((now) => (now !== null && now.entry.path === o.entry.path && now.force && now.deleteBranch === o.deleteBranch ? { ...now, plan, force: false, token: null, pending: false, error: null } : now));
     // A later check box change replaces this review.
     setRemove((now) => (now !== null && now.entry.path === o.entry.path && now.force === o.force && now.deleteBranch === o.deleteBranch ? { ...now, plan: plan ?? now.plan, token, pending: false, error } : now));
   }
@@ -209,8 +213,8 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   function confirmRemove(o: RemoveOverlay) {
     if (o.token === null) return;
     const token = o.token;
-    setRemove(null);
     void once(async () => {
+      setRemove(null);
       const response = await run(token, "worktree-remove", o.entry.path);
       if (response?.state !== "succeeded") return;
       const branch = o.deleteBranch ? short(o.plan?.deleteBranch?.ref ?? null) : null;
@@ -233,20 +237,25 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
   }
 
   /** `initial` is the branch menu selection (spec FR-052). */
-  function startAdd(opener: Element | null, initial?: AddSelection) {
-    if (repositoryId === null) return;
-    if (blockedReason !== null && !running) return onNotice(blockedReason);
+  /** It gives true when the panel opens and takes the focus. */
+  function startAdd(opener: Element | null, initial?: AddSelection): boolean {
+    if (repositoryId === null) return false;
+    if (blockedReason !== null && !running) {
+      onNotice(blockedReason);
+      return false;
+    }
     onDock();
     workbench.readBranches();
     setAdd({ repositoryId, opener, initial });
+    return true;
   }
 
   /** Reviews and runs one add. It gives the visible refusal text, or null after a run. */
-  async function submitAdd(request: AddRequest): Promise<string | null> {
+  async function submitAdd(request: AddRequest, unchanged: () => boolean): Promise<string | null> {
     let error: string | null = null;
     await once(async () => {
-      const response = await review({ action: "worktree-add", branch: request.branch, path: request.path });
-      if (response === null) return;
+      const response = await review({ action: "worktree-add", branch: request.branch, path: request.path }, unchanged);
+      if (response === null || !unchanged()) return;
       const token = tokenOf(response);
       const plan = planOf(response);
       const display = "new" in request.branch ? request.branch.new : "track" in request.branch ? request.branch.track.name : shortRef(request.branch.existing);
@@ -256,14 +265,14 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
       setAdd(null);
       onNotice(W.added(plan.path));
       if (request.switchTo) onOpen(plan.path);
-    });
+    }, unchanged);
     return error;
   }
 
   const addPanel =
     add === null || add.repositoryId !== repositoryId ? null : (
       // A new selection mounts a new panel, so its fields start from that selection.
-      <AddWorktreePanel key={JSON.stringify(add.initial ?? null)} initial={add.initial} workbench={workbench} worktreeRoot={worktreeRoot} start={start} blockedReason={blockedReason} running={running} opener={add.opener} onSubmit={submitAdd} onBrowse={() => bridge.chooseWorktreeFolder({ repositoryId: add.repositoryId })} onClose={() => setAdd(null)} />
+      <AddWorktreePanel key={JSON.stringify(add.initial ?? null)} initial={add.initial} workbench={workbench} worktreeRoot={worktreeRoot} start={start} blockedReason={blockedReason} running={running} opener={add.opener} opened={add} onSubmit={submitAdd} onBrowse={() => bridge.chooseWorktreeFolder({ repositoryId: add.repositoryId })} onClose={() => setAdd(null)} />
     );
 
   const overlays =
@@ -282,7 +291,7 @@ export function useWorktreeActions(options: WorktreeActionsOptions) {
     /** The visible text of a failed read. */
     failure: shown?.failure ?? null,
     current: entries?.find((e) => e.current) ?? null,
-    refresh: read,
+    refresh: () => read(),
     removeReason,
     openReason,
     pruneReason,
@@ -306,7 +315,10 @@ function RemoveConfirm({ overlay: o, onChange, onCancel, onConfirm }: { overlay:
   const dirty = plan !== null && plan.tracked + plan.untracked > 0;
   // Spec FR-055: initialized submodules need the same check box, also without changes.
   const submodules = plan?.submodules === true;
-  const needsForce = dirty || submodules;
+  // Spec FR-054: the commits that only this worktree holds need it too.
+  const ownCommits = plan?.ownCommits ?? 0;
+  const needsForce = dirty || submodules || ownCommits > 0;
+  const operation = plan?.bisect === "unknown" ? "unknown" : plan?.operation;
   const branch = short(o.entry.branch);
   const facts = o.deleteBranch ? (plan?.deleteBranch ?? null) : null;
   const ready = o.token !== null && !o.pending && (!needsForce || o.force);
@@ -315,22 +327,34 @@ function RemoveConfirm({ overlay: o, onChange, onCancel, onConfirm }: { overlay:
       <DialogContent showCloseButton={false} initialFocus={cancel} className="flex flex-col gap-2 sm:max-w-lg">
         <DialogTitle>{W.removeTitle(o.entry.path)}</DialogTitle>
         {plan === null && o.pending ? <p className="text-muted-text">{W.reading}</p> : null}
-        {dirty ? (
+        {operation === undefined ? null : <p>{blockingText(operation, 0)}</p>}
+        {plan?.bisect === "active" ? <p>{W.bisecting}</p> : null}
+        {dirty || ownCommits > 0 ? (
           <div data-slot="remove-notice" className="flex gap-2 rounded-sm bg-removed-fill p-2">
             <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="mt-0.5 size-(--icon-size) shrink-0 text-removed" />
             <div className="flex flex-col">
-              <strong className="font-semibold">{W.counts(plan.tracked, plan.untracked)}</strong>
-              <p>{W.lostNote}</p>
+              {dirty ? (
+                <>
+                  <strong className="font-semibold">{W.counts(plan.tracked, plan.untracked)}</strong>
+                  <p>{W.lostNote}</p>
+                </>
+              ) : null}
+              {ownCommits > 0 ? (
+                <>
+                  <strong className="font-semibold">{W.ownCommits(ownCommits)}</strong>
+                  <p>{W.ownCommitsNote(ownCommits)}</p>
+                </>
+              ) : null}
             </div>
           </div>
         ) : null}
         {submodules ? <p>{W.submodules}</p> : null}
-        <p>{W.folderNote}</p>
+        <p>{ownCommits > 0 ? W.folderOnly : W.folderNote}</p>
         {needsForce ? (
           <label className="flex flex-col gap-0.5">
             <span className="flex items-center gap-2">
               <input type="checkbox" checked={o.force} onChange={(event) => onChange({ ...o, force: event.target.checked })} />
-              {dirty ? W.force : W.forceSubmodules}
+              {ownCommits === 0 ? (dirty ? W.force : W.forceSubmodules) : (dirty ? W.forceBoth : submodules ? W.forceSubmodulesCommits : W.forceCommits)(ownCommits)}
             </span>
             {o.force ? null : <span className="ml-6 text-muted-text">{W.forceHint}</span>}
           </label>
@@ -344,7 +368,7 @@ function RemoveConfirm({ overlay: o, onChange, onCancel, onConfirm }: { overlay:
             </span>
             {facts === null ? null : (
               <span className="ml-6 flex flex-col">
-                <span>{facts.onlyHere > 0 ? B.onlyHere(branch, facts.onlyHere) : B.noneLost(branch)}</span>
+                <span>{facts.onlyHere > 0 ? B.onlyHere(shortRef(facts.ref), facts.onlyHere) : B.noneLost(shortRef(facts.ref))}</span>
                 <span>{facts.reflogKeeps ? B.reflogKeeps(facts.oid) : B.noReflog(facts.oid)}</span>
               </span>
             )}
@@ -356,7 +380,7 @@ function RemoveConfirm({ overlay: o, onChange, onCancel, onConfirm }: { overlay:
             Cancel
           </Button>
           <Button className="danger-button" disabled={!ready} focusableWhenDisabled onClick={() => ready && onConfirm()}>
-            {dirty ? W.removeForce : submodules ? W.removeSubmodules : W.removeButton}
+            {dirty ? W.removeForce : submodules ? W.removeSubmodules : ownCommits > 0 ? W.removeCommits : W.removeButton}
           </Button>
         </div>
       </DialogContent>

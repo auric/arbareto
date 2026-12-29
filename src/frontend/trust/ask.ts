@@ -39,10 +39,11 @@ export const SYNC_TRUST: Record<(typeof SYNC_ACTIONS)[number], TrustAction> = {
   "delete-remote-tag": "push",
 };
 
-/** Feature 010 plan.md D6: Abort and Continue of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
+/** Feature 010 plan.md D6: Abort, Continue, and the feature 017 Skip of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
 export function syncTrust(action: (typeof SYNC_ACTIONS)[number], operationState: string | undefined): TrustAction {
-  if (action === "abort" || action === "continue") {
-    if (operationState === "cherry-picking") return "cherry-pick";
+  if (action === "abort" || action === "continue" || action === "skip") {
+    // Feature 017 contract Δ4: `git cherry-pick --quit` ends a `sequencer-active` state.
+    if (operationState === "cherry-picking" || operationState === "sequencer-active") return "cherry-pick";
     if (operationState === "reverting") return "revert";
   }
   return SYNC_TRUST[action];
@@ -118,9 +119,29 @@ export const FILE_TOOL_TRUST = { openDifftool: "difftool", openFile: "open", sav
  * Runs `review`. A trust refusal asks once for `action`. After an approval and the full read, `review` runs once more and so takes a new token.
  * Not now, a failed approval, or no `ask` returns the first refusal, so the caller shows its inline reason.
  * Plan.md O-20: a refusal of the `target` gate never asks. No approval of this repository opens that gate.
+ * `open` turns false when the user closes the form of the review. No question opens then.
  */
-export async function reviewWithTrust(review: () => Promise<BridgeResponse>, action: TrustAction | null, ask: AskTrust | undefined): Promise<BridgeResponse> {
+export async function reviewWithTrust(review: () => Promise<BridgeResponse>, action: TrustAction | null, ask: AskTrust | undefined, open: () => boolean = () => true): Promise<BridgeResponse> {
   const first = await review();
-  if (!needsTrust(first) || trustGate(first) === "target" || action === null || ask === undefined) return first;
+  if (!needsTrust(first) || trustGate(first) === "target" || action === null || ask === undefined || !open()) return first;
   return (await ask(action)) ? review() : first;
+}
+
+type Target = { repositoryId: string; repositoryGeneration: number };
+/** True after another repository opened. That repository shows and starts nothing of `t` (001 plan.md "Closing"). A closed service session has no repository and keeps `t`. */
+export const leftRepository = (now: Target | null, t: Pick<Target, "repositoryId">) => now !== null && now.repositoryId !== t.repositoryId;
+
+/** `reviewWithTrust` for the open repository. Null without one, and null when another repository opened during the review: the caller then does nothing. */
+export async function reviewHere(target: () => Target | null, review: (t: Target) => Promise<BridgeResponse>, action: TrustAction | null, ask: AskTrust | undefined, open?: () => boolean): Promise<BridgeResponse | null> {
+  const t = target();
+  if (t === null) return null;
+  // The second review takes the generation of the full read after the approval.
+  const current = () => {
+    const now = target();
+    return now === null || leftRepository(now, t) ? t : now;
+  };
+  // The question names the open repository, so it never opens for `t` in another one.
+  const askHere = ask && ((a: TrustAction) => (leftRepository(target(), t) ? Promise.resolve(false) : ask(a)));
+  const response = await reviewWithTrust(() => review(current()), action, askHere, open);
+  return leftRepository(target(), t) ? null : response;
 }

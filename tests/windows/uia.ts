@@ -50,6 +50,11 @@ const open = () => ({
     SystemParametersInfoW: { args: [u32, u32, P, u32], returns: i32 },
     FindWindowExW: { args: [P, P, P, P], returns: P },
     GetWindowThreadProcessId: { args: [P, P], returns: u32 },
+    IsWindow: { args: [P], returns: i32 },
+    GetDlgCtrlID: { args: [P], returns: i32 },
+    GetGUIThreadInfo: { args: [u32, P], returns: i32 },
+    GetClassNameW: { args: [P, P, i32], returns: i32 },
+    SendMessageW: { args: [P, u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
     OpenInputDesktop: { args: [u32, i32, u32], returns: P },
     GetUserObjectInformationW: { args: [P, i32, P, u32, P], returns: i32 },
     CloseDesktop: { args: [P], returns: i32 },
@@ -97,7 +102,7 @@ const UIA_LiveSettingPropertyId = 30135;
 // `UIAutomationCore.h` enum LiveSetting.
 const Polite = 1;
 // `UIAutomationClient.h` control type IDs for the `controlType` argument of `find`.
-export const ControlType = { Button: 50000, Edit: 50004, MenuItem: 50011, Tree: 50023, TreeItem: 50024 } as const;
+export const ControlType = { Button: 50000, Edit: 50004, MenuItem: 50011, Text: 50020, Tree: 50023, TreeItem: 50024 } as const;
 const TreeScope_Element = 0x1;
 const TreeScope_Descendants = 0x4;
 const IID_IUIAutomationElement3 = "8471df34-aee0-4a01-a7de-7db9af12c296";
@@ -124,11 +129,11 @@ const SLOT = {
   FindFirst: 5,
   FindAll: 6,
   GetCurrentPatternAs: 14,
-  get_CurrentProcessId: 20,
   get_CurrentName: 23,
   get_CurrentAcceleratorKey: 24,
   get_CurrentHasKeyboardFocus: 26,
   get_CurrentIsEnabled: 28,
+  get_CurrentNativeWindowHandle: 36,
   get_CurrentBoundingRectangle: 43,
   // IUIAutomationElement3
   ShowContextMenu: 91,
@@ -341,10 +346,17 @@ function length(array: Pointer): number {
   return value[0]!;
 }
 
-function processIdOf(self: Pointer): number {
-  const value = new Int32Array(1);
-  hr("get_CurrentProcessId", slotCall(self, SLOT.get_CurrentProcessId, [P], [ptr(value)]));
-  return value[0]!;
+// The UIA ProcessId property reads 0 for every element in Windows Sandbox 26100, so the owner comes from the window handle.
+// Null means that the window closed after UI Automation gave its handle (Microsoft Learn `IsWindow`), so it has no owner.
+function windowProcessId(self: Pointer): number | null {
+  const hwnd = new BigUint64Array(1);
+  hr("get_CurrentNativeWindowHandle", slotCall(self, SLOT.get_CurrentNativeWindowHandle, [P], [ptr(hwnd)]));
+  if (hwnd[0] === 0n) throw new UiaError("COM_FAILED", "the top-level element has no native window handle");
+  const owner = new Uint32Array(1);
+  const window = Number(hwnd[0]) as Pointer;
+  if (lib().user32.GetWindowThreadProcessId(window, ptr(owner)) !== 0 && owner[0] !== 0) return owner[0]!;
+  if (lib().user32.IsWindow(window) === 0) return null;
+  throw new UiaError("COM_FAILED", "GetWindowThreadProcessId gave no owner for an open window");
 }
 
 // Calls `search` with each top-level window of the process in Z order until it returns a value. A UI Automation search of all desktop children reads every window of every process, so the process windows come from `FindWindowExW`.
@@ -393,16 +405,46 @@ export function find(processId: number, name: string, timeoutMs: number, control
   return findFirst(TreeScope_Descendants, processId, name, timeoutMs, controlType);
 }
 
+/** `find` waits at most MAX_WAIT_MS, so a longer wait repeats it until `ms` passes. */
+export async function findWithin(pid: number, name: string, controlType: number | undefined, ms: number): Promise<Element> {
+  for (const end = performance.now() + ms; ; ) {
+    try {
+      return await find(pid, name, Math.max(0, Math.min(MAX_WAIT_MS, Math.ceil(end - performance.now()))), controlType);
+    } catch (error) {
+      if (!(error instanceof UiaError && error.code === "TIMEOUT") || performance.now() >= end) throw error;
+    }
+  }
+}
+
 // The top-level window of the process whose Name equals `name`.
 export function findWindow(processId: number, name: string, timeoutMs: number): Promise<Element> {
   return findFirst(TreeScope_Element, processId, name, timeoutMs, undefined);
+}
+
+// The title and the texts of each top-level window, each cut to 200 characters. A failed read gives its error, so the timeout keeps its other facts.
+/** The title and the first texts of each window of the process, for a log line. */
+export function windowFacts(processId: number): string {
+  try {
+    return JSON.stringify(
+      mapWindows(processId, (window) => {
+        try {
+          return { title: window.name.slice(0, 200), texts: descendantNames(window, ControlType.Text).slice(0, 12).map((t) => t.slice(0, 200)) };
+        } catch (error) {
+          return String(error);
+        }
+      }),
+    );
+  } catch (error) {
+    return String(error);
+  }
 }
 
 async function findFirst(scope: number, processId: number, name: string, timeoutMs: number, controlType: number | undefined): Promise<Element> {
   checkArgs(processId, name, timeoutMs);
   const condition = nameCondition(name, controlType);
   try {
-    return await poll(timeoutMs, `no element named ${JSON.stringify(name)} in process ${processId}`, () =>
+    // A shorter wait can be a check that expects no element.
+    return await poll(timeoutMs, () => `no element named ${JSON.stringify(name)} in process ${processId}${timeoutMs === MAX_WAIT_MS ? ` (windows ${windowFacts(processId)})` : ""}`, () =>
       eachWindow(processId, (window) => {
         const found = outCall(window, "FindFirst", [i32, P], [scope, condition]);
         return found === null ? null : new Element(found);
@@ -537,6 +579,24 @@ export function setValue(element: Element, text: string): void {
       lib().oleaut32.SysFreeString(value);
     }
   });
+}
+
+// winuser.h. EM_REPLACESEL sends EN_CHANGE, as typed text does. `SetValue` does not: with hidden file extensions, a Windows file dialog then keeps its old file name.
+const EM_SETSEL = 0xb1;
+const EM_REPLACESEL = 0xc2;
+// Replaces the whole text of the Edit control `controlId` of a native dialog.
+export function replaceText(element: Element, controlId: number, text: string): void {
+  const hwnd = new BigUint64Array(1);
+  hr("get_CurrentNativeWindowHandle", slotCall(element.self, SLOT.get_CurrentNativeWindowHandle, [P], [ptr(hwnd)]));
+  if (hwnd[0] === 0n) throw new UiaError("COM_FAILED", "the Edit has no native window handle");
+  const window = Number(hwnd[0]) as Pointer;
+  const { user32 } = lib();
+  const id = user32.GetDlgCtrlID(window);
+  if (id !== controlId) throw new UiaError("BAD_ARGUMENT", `the Edit is dialog control ${id}, not ${controlId}`);
+  // An `lParam` of -1 selects to the end.
+  user32.SendMessageW(window, EM_SETSEL, 0n, -1n);
+  const chars = Buffer.from(`${text}\0`, "utf16le");
+  user32.SendMessageW(window, EM_REPLACESEL, 1n, BigInt(ptr(chars)));
 }
 
 // Chromium `AXPlatformNodeWin` computes HasKeyboardFocus from the DOM focus of the page, also when its window is not in the foreground.
@@ -709,7 +769,7 @@ function topLevelProcessId(self: Pointer): number | null {
     if (parent === null) return null;
     for (;;) {
       const grand = outCall(walker, "GetParentElement", [P], [parent]);
-      if (grand === null) return processIdOf(child ?? self);
+      if (grand === null) return windowProcessId(child ?? self);
       release(child);
       child = parent;
       parent = grand;
@@ -744,6 +804,19 @@ export function foregroundPid(): number | null {
   const pid = new Uint32Array(1);
   lib().user32.GetWindowThreadProcessId(hwnd, ptr(pid));
   return pid[0]!;
+}
+
+// Microsoft Learn `GetGUIThreadInfo`: thread 0 is the foreground thread. x64 GUITHREADINFO has 72 bytes, with `hwndFocus` at 16.
+/** The class of the window that has the Windows keyboard focus. UIA focus follows the DOM focus of the page, also when no key reaches the page. */
+export function focusedWindowClass(): string {
+  const { user32 } = lib();
+  const info = Buffer.alloc(72);
+  info.writeUInt32LE(info.length, 0);
+  if (!user32.GetGUIThreadInfo(0, ptr(info))) return "unreadable";
+  const hwnd = Number(info.readBigUInt64LE(16));
+  if (hwnd === 0) return "none";
+  const name = Buffer.alloc(512);
+  return name.toString("utf16le", 0, 2 * user32.GetClassNameW(hwnd as Pointer, ptr(name), 256));
 }
 
 // Microsoft Learn `OpenProcess` and `QueryFullProcessImageNameW`.

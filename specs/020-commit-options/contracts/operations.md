@@ -44,7 +44,7 @@ const CommitOptions = z.strictObject({
 ## Δ4 `readCommitIdentity` (new read)
 
 - Target: the workspace snapshot target of the other reads (`repositoryId`, `repositoryGeneration`). Payload: `{}`. Gate: 001 `reads`.
-- Result: `{ author: Ident | Missing, committer: Ident | Missing }`, with `Ident = { name, email, nameKey, emailKey }` and `Missing = { missing: "name" | "email" | "both", keys: IdentityKey[] }` (research.md R11). `email` can be empty, as in Git.
+- Result: `{ author: Ident | Missing, committer: Ident | Missing }`, with `Ident = { name, email, nameKey, emailKey }` and `Missing = { missing: "name" | "email" | "both", keys: IdentityKey[], unusable?: IdentityKey[] }` (research.md R11). `email` can be empty, as in Git. Amended (2026-12-22, T051): `unusable` names the keys of `keys` that have a value that Git cannot use, such as an empty name.
 - `IdentityKey` is one of `user.name`, `user.email`, `author.name`, `author.email`, `committer.name`, `committer.email`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`. It names the source that blocks Git.
 - Source: the 004 config list read and the service environment (FR-036). A WSL repository reads no environment. No `git var`.
 
@@ -69,7 +69,8 @@ z.strictObject({
 ## Δ6 `readCommitTemplate` (new read)
 
 - Target: as Δ4.
-- Payload: `{ load?: true }`. Gate: 001 `reads`. For a scope other than `global` and `system` without `load`, the result is `repositoryScoped` and the file is not opened. This covers `local`, `worktree`, `command`, `submodule`, and `unknown`. `load: true` comes only from the Start from template action (FR-028).
+- Payload: `{ load?: true }`. Gate: 001 `reads`. Without `load`, a scope other than `global`, `system`, and `command` gives `repositoryScoped`, and the file is not opened. This covers `local`, `worktree`, `submodule`, and `unknown`. Corrected 2026-12-24: `command` holds the user's own settings (FR-025, research.md R6). `load: true` comes only from the Start from template action (FR-028).
+- Amended 2026-12-24 (security review): a value that is not an absolute path also gives `repositoryScoped` without `load`, in every scope. The file is not opened, and no shell request starts. The rule uses the value that `--type=path` printed, and the path rules of the Git that printed it. Git has expanded `~/` and `%(prefix)/` there. On Windows, `/x` starts at the current drive, so it is not fixed.
 - Result:
 
 ```ts
@@ -83,7 +84,13 @@ z.discriminatedUnion("state", [
 
 - `ConfigScope` exists in `src/contracts/operations.ts`. `ShownPath` is new: `z.string().max(4096)` without C0 or C1 control characters. `TemplateText` is new: well-formed UTF-16, no NUL, at most `COMMIT_MESSAGE_BYTES` UTF-8 bytes, blank allowed. A blank template inserts nothing.
 - A `\\.\` device path, or a `\\?\` path other than `\\?\<drive>:\` and `\\?\UNC\`, refuses with `TEMPLATE_NOT_FILE` before any open.
-- A path with a control character or over 4096 characters fails with `WORKBENCH_UNAVAILABLE`. A WSL repository fails a `load` with `WORKBENCH_UNAVAILABLE` (research.md gap, T039).
+- A path with a control character or over 4096 characters fails with `WORKBENCH_UNAVAILABLE`.
+- WSL (amended 2026-12-24, T039): after the scope rule, the service sends the `wslFiles` mode `template` (001 contract §6 "WSL file work"). The request holds the reviewed path in `expected`, with 1 to 4,096 characters. The shell asks the approved Git for `commit.template` again. It compares the two paths and never opens `expected`. Another path, or an unset key, gives `absent`, and the shell opens no file. Else it reads the file once in the distro. It returns the path with the bytes or a refusal.
+  - The service also compares the returned path with the value that the scope rule accepted. `absent` or another path fails with `REPOSITORY_CHANGED`. The renderer then reads once more, as for each repository review.
+  - `missing` gives `TEMPLATE_MISSING`, `not-file` gives `TEMPLATE_NOT_FILE`, and `too-large` gives `TEMPLATE_TOO_LARGE`. The UTF-8 and NUL checks are the Windows checks.
+  - Another file error gives `TEMPLATE_READ_FAILED`. `errno` is `EACCES` for `access-denied` and `EIO` for `io-error`. `other-error` has no `errno`.
+  - A failed walk or a failed Git call gives `GIT_FAILED`.
+  - The shown path of a relative value is the Linux worktree root, `/`, and the value. It keeps each `..`, because `..` after a link leaves the target of the link (POSIX.1-2024 XBD 4.16).
 - Failures: `GIT_FAILED` for a `config get` exit other than 0 and 1, `MALFORMED_GIT_OUTPUT` for an output other than three NUL-terminated fields.
 
 ## Δ7 `readFixupTarget` (new read)
@@ -93,4 +100,4 @@ z.discriminatedUnion("state", [
 
 ## Δ8 Error codes
 
-- `AMEND_PUSH_REFUSED` (Δ2), `FIXUP_NOT_CONTAINED` (Δ2), `IDENTITY_MISSING` (Δ4, Δ5), `SIGNOFF_MISSING` and `AUTHOR_DIFFERS` (Δ3 changed-result reasons), and the five `TEMPLATE_*` reasons (Δ6). Each has one text in plan.md "Texts".
+- `AMEND_PUSH_REFUSED` (Δ2), `FIXUP_NOT_CONTAINED` (Δ2), `SIGNOFF_MISSING` and `AUTHOR_DIFFERS` (Δ3 changed-result reasons), and the five `TEMPLATE_*` reasons (Δ6). Each has one text in plan.md "Texts". Amended (2026-12-22, T046): `IDENTITY_MISSING` does not exist, because no operation gave it.

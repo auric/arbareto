@@ -10,6 +10,7 @@ import { join, relative, resolve } from "node:path";
 import type { SubmodulePlanRow, SubmoduleProgram, SubmoduleRowResult } from "../../src/contracts/submodules";
 import { printOrigin } from "../origin";
 import { FIXTURE_GLOBAL_CONFIG, FIXTURE_ROOT, fixtureDir, ownedGit, serviceEnv } from "./fixture-root";
+import { reused } from "./fixture-template";
 import { put, type Built, type Repo } from "./fixtures";
 import { submoduleState, submoduleUpdateOracle, type SubmoduleUpdateResult } from "./git-oracle";
 import { gitPath, psQuote, readOk, valuesOf, withService } from "./hunk-harness";
@@ -303,10 +304,18 @@ export interface MiniSub {
   at?: "first" | "second";
 }
 
+// A copied working file has another creation time, which Git for Windows keeps in the index.
+export const refreshIndex = (dir: string): void => void ownedGit(gitPath(), FIXTURE_ROOT, dir, ["update-index", "-q", "--refresh"]);
+
 // `<root>/super` is a clone of `<root>/super.git`. It records one gitlink for each entry of `subs`, and its `.gitmodules` holds each URL as written.
 // `extraGlobal` adds lines to the owned global file, which already holds `protocol.file.allow=always`.
-export function miniWorld(name: string, subs: readonly MiniSub[], extraGlobal: (root: string) => string = () => ""): MiniWorld {
+export function miniWorld(name: string, subs: readonly MiniSub[], extraGlobal?: (root: string) => string): MiniWorld {
   const root = fixtureDir(name);
+  if (extraGlobal !== undefined) return buildMini(root, subs, extraGlobal);
+  return reused(`mini ${JSON.stringify(subs)}`, root, (at) => buildMini(at, subs), (w) => refreshIndex(w.sup.dir));
+}
+
+function buildMini(root: string, subs: readonly MiniSub[], extraGlobal: (root: string) => string = () => ""): MiniWorld {
   const global = put(root, "global.gitconfig", `${readFileSync(FIXTURE_GLOBAL_CONFIG, "utf8")}[protocol "file"]\n\tallow = always\n${extraGlobal(root.replaceAll("\\", "/"))}`);
   const env = { GIT_CONFIG_GLOBAL: global };
   const g = (cwd: string, args: string[], input?: Uint8Array) => ownedGit(gitPath(), FIXTURE_ROOT, cwd, args, { env, input }).toString("utf8");
@@ -362,7 +371,16 @@ export interface TreeWorld {
 // `<root>/super` is a clone of `<root>/super.git`. Git's own `submodule update --init --recursive` initializes every submodule of `tree`.
 // Each submodule with nested submodules has its own remote. Each URL is relative, so Git resolves it against the remote of the parent.
 export function treeWorld(name: string, tree: SubTree): TreeWorld {
-  const root = fixtureDir(name);
+  return reused(`tree ${JSON.stringify(tree)}`, fixtureDir(name), (at) => buildTree(at, tree), ({ sup }) => {
+    const refresh = (dir: string, subs: SubTree) => {
+      refreshIndex(dir);
+      for (const [path, nested] of Object.entries(subs)) refresh(join(dir, path), nested);
+    };
+    refresh(sup, tree);
+  });
+}
+
+function buildTree(root: string, tree: SubTree): TreeWorld {
   const global = put(root, "global.gitconfig", `${readFileSync(FIXTURE_GLOBAL_CONFIG, "utf8")}[protocol "file"]\n\tallow = always\n`);
   const env = { GIT_CONFIG_GLOBAL: global };
   const g = (cwd: string, args: string[], input?: Uint8Array) => ownedGit(gitPath(), FIXTURE_ROOT, cwd, args, { env, input }).toString("utf8");

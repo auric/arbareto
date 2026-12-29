@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft
+**Status**: Shipped in 0.1.6; open verification tasks in tasks.md (status updated 2026-12-24)
 
 **Input**: User description (2026-12-03): stash management as feature 015. Create, list, show, apply, pop, drop, and branch from a stash entry. Git Extensions offers most of these actions. Inputs: the gap analysis of 2026-12-02, brief section "A. Stash management" (local scratch), the Git Extensions comparison rows for stash (local scratch), and `docs/project-brief.md`.
 
@@ -224,7 +224,7 @@ The no-heuristics rule applies to every requirement. Every decision comes from o
 - Feature 004 provides the References sidebar and the switch stash protocol (FR-010 to FR-012). It also provides the `workbench` trust class and the Create branch name rules (FR-014).
 - Feature 005 provides the commit details, the changed-file list, and the diff view.
 - Feature 006 provides the WSL route.
-- Feature 008 provides the alert dialog of a destructive confirmation (FR-008, FR-047).
+- Feature 008 provides the alert dialog of a destructive confirmation (008 FR-008, 008 FR-047).
 
 ### Changes to earlier requirements
 
@@ -259,7 +259,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 - **FR-011**: The stash panel MUST be a docked, non-modal panel. It MUST offer the field Message and three check boxes. These are "Include untracked files", "Keep staged changes", and "Stash staged changes only". All check boxes MUST start cleared each time.
 - **FR-012**: "Stash staged changes only" MUST clear and disable the two other check boxes. Git refuses `--staged` with `--include-untracked` (verified). Git accepts `--staged` with `--keep-index`, but the combination has no documented effect, so the panel excludes it.
-- **FR-013**: Stash MUST be unavailable, with its reason, in these states. HEAD has no commit. The index has unmerged entries. A fresh status read shows no change in the scope of the chosen options. A submodule gitlink change does not count as a change in that scope (FR-037). With "Stash staged changes only", a fresh status read also shows no staged change. A staged gitlink change counts as a staged change, because Git stores it (research R4e). The message MUST be strict UTF-8, at most 8 KiB, and within the command-line bound. When "Include untracked files" is cleared, the review MUST run the 004 FR-011 comparison of the untracked paths with the HEAD tree before Git starts. A path in the way MUST refuse with `UNTRACKED_IN_WAY` and list the first 100 paths. This comparison also runs with "Stash staged changes only". The plan research step found that Git deletes no file in that case (R1), so a later change can remove it. With "Include untracked files" checked, the entry holds those files (verified). The comparison still runs and refuses a path in the way (user decision U-4, 2026-12-04). The nested-repository check of 010 research R2 P18 MUST run for every option, because the entry never holds ignored files. An untracked nested repository in place of a tracked file MUST refuse for every option too, because Git deletes it and the entry does not hold it (verified).
+- **FR-013**: Stash MUST be unavailable, with its reason, in these states. HEAD has no commit. The index has unmerged entries. A fresh status read shows no change in the scope of the chosen options. A submodule gitlink change does not count as a change in that scope (FR-037). With "Stash staged changes only", a fresh status read also shows no staged change. A staged gitlink change counts as a staged change, because Git stores it (research R4e). The message MUST be strict UTF-8, at most 8 KiB, and within the command-line bound. When "Include untracked files" is cleared, the review MUST run the 004 FR-011 comparison of the untracked paths with the HEAD tree before Git starts. A path in the way MUST refuse with `UNTRACKED_IN_WAY` and list the first 100 paths. This comparison also runs with "Stash staged changes only". The plan research step found that Git deletes no file in that case (R1), so a later change can remove it. With "Include untracked files" checked, the entry holds those files (verified). The comparison still runs and refuses a path in the way (user decision U-4, 2026-12-04). The nested-repository check of 010 research R2 P18 MUST run for every option, because the entry never holds ignored files. An untracked nested repository in place of a tracked file MUST refuse for every option too, because Git deletes it and the entry does not hold it (verified). Amended (2026-12-25, 6da3f455): Stash MUST refuse with `index-flag` while Git would lose an edit of an assume-unchanged file. This rule does not apply to "Stash staged changes only".
 
 #### Apply and Pop
 
@@ -284,7 +284,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 #### History rows
 
-- **FR-026**: History MUST NOT show parent 2 or parent 3 of a stash entry commit as a row. This holds only when no ref of the FR-047 set other than `refs/stash` reaches that commit. A parent that another parent of the stash commit reaches also shows. The rule MUST use the exact parent IDs of FR-007, never the commit subject.
+- **FR-026**: History MUST NOT show parent 2 or parent 3 of a stash entry commit as a row. This holds only when no ref of the 002 FR-047 set other than `refs/stash` reaches that commit. A parent that another parent of the stash commit reaches also shows. The rule MUST use the exact parent IDs of FR-007, never the commit subject.
 - **FR-027**: The newest stash commit MUST keep its row and its `stash` label (002 FR-047).
 
 #### Common rules
@@ -297,9 +297,9 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-033**: WSL repositories MUST give the same results through the Git of the distro (feature 006).
 - **FR-034**: Every visible text MUST come from the plan. Keyboard access and visible focus MUST hold for every new control. The Stashes group MUST be one Tab stop with roving focus. The controls MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale.
 - **FR-035**: Apply, Pop, and Create branch from stash MUST refuse with `CONFLICTED` before Git starts when a fresh index read shows unmerged entries. Git refuses all three in that state (verified).
-- **FR-036**: Apply and Pop MUST NOT require a clean working tree. Git's own overwrite check decides. One exception: the FR-015 `staged-changes` refusal. The FR-018 fresh reads MUST decide the outcome, and FR-019 applies when no file changed.
+- **FR-036**: Apply and Pop MUST NOT require a clean working tree. Git's own overwrite check decides. Exceptions: the FR-015 `staged-changes` refusal, and the FR-038 `dirty-tree` refusal. The FR-018 fresh reads MUST decide the outcome, and FR-019 applies when no file changed.
 - **FR-037**: A stash action MUST NOT move a submodule checkout. Under default configuration, Git stash does not move it. With `submodule.recurse=true`, a push with "Keep staged changes" moved it (verified). So each push and apply step MUST override that setting for the one command, and MUST NOT change the user configuration. The entry holds a staged gitlink change and leaves out an unstaged one (verified). When a fresh status read shows a submodule change, the stash panel MUST state that submodule changes stay in place. The Stash outcome MUST state it too when a submodule change remains after Git ends.
-- **FR-038**: When Git replaces ignored files in the way of the stash, the stash panel MUST state their count before Stash runs (plan.md O-16).
+- **FR-038**: When Git replaces ignored files in the way of the stash, the stash panel MUST state their count before Stash runs (plan.md O-16). Note (2026-12-22): the Apply, Pop, and Create branch popovers MUST also state the count of the ignored files that Git replaces with files of the entry, before the run. A submodule with a checkout, or a nested Git repository, in the place of a file of the entry MUST refuse with `UNTRACKED_IN_WAY` and its folder path, because Git deletes it. A file on the disk at a skip-worktree path of the entry MUST refuse the same way. Status does not show its edits, and Git can write over it. When HEAD or the entry renamed a folder, Git can write a new file into the renamed folder. The count MUST include an ignored file there. With a staged change in this state, the Apply and Pop reviews MUST refuse with `dirty-tree`, because no read gives the files that Git writes. Changed (2026-12-22): Apply, Pop, and Create branch MUST NOT refuse a folder only because Git cannot list its files. The popover MUST then state that Arbareto could not check all files, with the 017 G60 sentence. The user decides.
 - **FR-039**: An entry with more than 64 parents MUST make the list read refuse with `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the history read does (known limit).
 - **FR-040**: A list read whose Git output or encoded result is above 8 MiB MUST refuse with `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` (known limit, approved by the user on 2026-12-05).
 

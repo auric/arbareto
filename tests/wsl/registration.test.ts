@@ -784,6 +784,43 @@ describe("WSL registration with Git 2.55.0 (T207)", () => {
   );
 
   wslTest(
+    "a lost or replaced .git of a repository in a folder of another one refuses each run, and a .git file that comes back works again",
+    ["wsl-fixture-fs-id", "systemd-user-manager", "setsid", "distro-git-2.55"],
+    async (host) => {
+      const outer = buildF21(host).repo.dir;
+      const inner = `${outer}/libs/inner`;
+      const sh = (text: string) => inDistro(host.distro, ["/bin/sh", "-ec", text, "sh", host.probe.paths.git!, outer, inner]);
+      sh('"$1" init -q -b main "$3"; "$1" -C "$3" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m inner');
+      const { s } = setup(host);
+      const opened = await s.response(s.chooseRepository(uncPath(host, inner)));
+      const { repositoryId } = opened.result as { repositoryId: string };
+      const read = async () => {
+        const { state, code } = await s.response(s.request("readWorkspace", { refresh: true, check: "full" }, { repositoryId }));
+        return code ?? state;
+      };
+      expect(await read()).toBe("succeeded");
+      // The other folder keeps the inode of the registered Git directory in use, so no new folder can get it.
+      sh('mv "$3/.git" "$2/../kept"');
+      expect(await read()).toBe("REPOSITORY_UNAVAILABLE");
+      sh('"$1" init -q -b main "$3"');
+      expect(await read()).toBe("REPOSITORY_UNAVAILABLE");
+      sh('mv "$3/.git" "$2/../other"; printf "gitdir: ../../../kept\\n" >"$3/.git"');
+      expect(await read()).toBe("succeeded");
+      sh('printf "gitdir: %s\\r\\n" "$(cd "$2/../kept" && pwd)" >"$3/.git"');
+      expect(await read()).toBe("succeeded");
+      // A damaged Git directory keeps its identity, so Git starts. Git skips a damaged `.git` folder, and only the ceiling keeps it out of the outer repository.
+      // The step needs a folder: Git itself refuses a `.git` file whose target is damaged.
+      // Control mutation: the wrapper without its `GIT_CEILING_DIRECTORIES` export. This read then succeeds on the outer repository.
+      sh('rm "$3/.git"; mv "$2/../kept" "$3/.git"; mv "$3/.git/HEAD" "$3/.git/HEAD-gone"');
+      expect(await read()).toBe("REPOSITORY_UNAVAILABLE");
+      sh('mv "$3/.git/HEAD-gone" "$3/.git/HEAD"');
+      expect(await read()).toBe("succeeded");
+      expectNoScope(host);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  wslTest(
     "Cancel in the native Git confirmation registers nothing",
     ["wsl-fixture-fs-id", "systemd-user-manager", "setsid", "distro-git-2.55"],
     async (host) => {

@@ -14,10 +14,11 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, stillPicture, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, selectGit, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { acceleratorKey, close, ControlType, expand, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, toggle, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -99,7 +100,6 @@ const menuItem = (label: string) => `[...((${MENU})?.querySelectorAll('[role=men
 const GROUP_LABELS = `[...((${MENU})?.querySelectorAll('[data-slot=dropdown-menu-group]') ?? [])].map((g) => [...g.querySelectorAll('[role=menuitem]')].map((i) => i.querySelector('[data-slot=menu-label]')?.textContent ?? null))`;
 const statusTexts = `[...(document.querySelector('[data-slot=status-region] footer')?.querySelectorAll('[role=status]') ?? [])].map((e) => e.textContent.trim())`;
 const list = `document.querySelector('[data-history-list]')`;
-const headRow = `(document.querySelector('[data-history-list] [role=option] .badge')?.closest('[role=option]')?.dataset.rowId ?? null)`;
 // The References tree: its `aria-labelledby` heading reads "References" (ReferencesSidebar.tsx).
 const REFS = `[...document.querySelectorAll('[role=tree]')].find((t) => document.getElementById(t.getAttribute('aria-labelledby') ?? '')?.textContent.trim() === 'References')`;
 const treeRow = (test: string) => `[...((${REFS})?.querySelectorAll('[role=treeitem]') ?? [])].find((e) => { const n = e.getAttribute('aria-label') ?? ''; return ${test}; })`;
@@ -109,7 +109,6 @@ const localRowEl = (branch: string) => treeRow(`n === ${js(`${branch}, ${LOCAL_N
 const groupRow = (prefix: string) => treeRow(`n.startsWith(${js(prefix)})`);
 // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the row has its branch actions.
 const ROW_ACTIONS = `[${remoteRow(`${REMOTE}/topic`)}, ${localRowEl("feature")}].map((r) => (r === undefined ? 'no row' : r.getAttribute('aria-haspopup')))`;
-const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
 
 const FACTS = `(() => {
   const text = (e) => (e?.textContent ?? '').trim().slice(0, 300);
@@ -156,14 +155,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
 }
 
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -173,10 +172,6 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
     expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
   }
 }
-
-// Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
-const textScale = () => (powershellJson(`$v = (Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Accessibility' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v })`) as number);
 
 // ---- UI Automation keyboard focus (the 008 T047 method) ----
 
@@ -211,7 +206,7 @@ async function uiaFocus(processId: number, what: string, focused: string, others
 }
 
 describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delete", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   // Each case ends its own app, also after a failure, so the next start finds no other instance.
@@ -224,17 +219,17 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -303,7 +298,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
@@ -319,7 +314,8 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
       throw error;
     }
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
-    await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && ${headRow} === ${js(rev(w.repo, "HEAD"))}`, (v) => v, ACTION_WAIT_MS);
+    // With large text the list draws only its first rows. The tip of `feature` is the newest commit.
+    await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && document.querySelector('[data-history-list] [data-row-id="${rev(w.repo, "feature")}"]') !== null`, (v) => v, ACTION_WAIT_MS);
     const s = { app, c, ipc, w };
     await showRemotes(s);
     // The rows render from `readRefs`. Their actions need the `readBranches` entries (Workbench.tsx `onBranchAction`).
@@ -611,7 +607,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
     const remote = `${REMOTE}/topic`;
     const box = async (what: string, expression: string) => {
       await settle(s.c);
-      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${inside} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
+      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean }>(`(() => { ${INSIDE_WINDOW} const e = ${expression}; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
       console.log(`GEOMETRY ${TASK}: ${label} ${what} ${js(r)}`);
       expect({ label, what, ...r }).toEqual({ label, what, inside: true, overflow: false });
     };
@@ -656,7 +652,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
   );
 
   // Spec SC-008: the text size is a user setting, so the case runs at the current size only.
-  const scale = process.platform === "win32" && reason === null ? textScale() : null;
+  const scale = process.platform === "win32" && reason === null ? windowsTextSize() : null;
   if (scale !== null) console.log(`OBSERVATION ${TASK}: text scale ${scale}%`);
   for (const size of SCALES) {
     const scaleReason = reason ?? (scale === size ? null : `missing capability text-scale-${size}: the current text size is ${scale}% (set Settings > Accessibility > Text size to ${size}% and run again)`);
@@ -667,6 +663,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
         const w = build(`t019-scale-${size}`);
         const s = await session(`scale-${size}`, w);
         try {
+          await assertTextScale(s.c, `${TASK} SC-008 ${size}%`, size);
           await geometry(s, `${size}%`);
         } finally {
           await end(s);

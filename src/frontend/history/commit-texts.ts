@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import { visiblePath } from "../lib/path";
 import { shortId } from "../status/OperationStatus";
 
 // Feature 010 plan.md D11 "Menu", "Check out", "Create tag", "Reset", "Cherry-pick and Revert", and "Expiry". Counts of 1 take the singular form.
@@ -14,7 +15,21 @@ export const ITEM_TAG = "Create tag here…";
 export const ITEM_PICK = "Cherry-pick commit…";
 export const ITEM_REVERT = "Revert commit…";
 export const ITEM_RESET = (branch: string | null) => (branch === null ? "Reset current branch to here…" : `Reset current branch (${branch}) to here…`);
+// Feature 023 plan.md "Commit menu and panel entry".
+export const ITEM_REBASE = (branch: string | null) => (branch === null ? "Rebase current branch interactively onto here…" : `Rebase current branch (${branch}) interactively onto here…`);
+export const ITEM_UNDO = "Undo last commit…";
+// True for a first commit and for the boundary of a shallow clone.
+export const NO_PARENT = "This repository holds no parent of this commit.";
 export const ITEM_COPY = "Copy commit ID";
+// Feature 020 plan.md "Texts": T-fixup-item, T-squash-item, T-fixup-notcontained, T-fixup-unborn, and T-fixup-busy. `amendEdited` and `failed` are drafts.
+export const FIXUP = {
+  item: { fixup: "Create fixup commit", squash: "Create squash commit" },
+  notContained: "The current branch does not contain this commit.",
+  unborn: "The branch has no commits yet.",
+  busy: "Finish or abort the merge or rebase first.",
+  amendEdited: "The commit message for Amend last commit has your changes. Commit it or clear Amend last commit first.",
+  failed: "Arbareto cannot check whether the current branch contains this commit. Open the menu again.",
+};
 // Feature 026 plan.md D7 "Menu item". The key shows in the key column.
 export const ITEM_FIND = "Find in files…";
 // Feature 016 plan.md D9: the commit menu group and the branch menu item of a comparison.
@@ -50,7 +65,7 @@ export const TAG = {
   messageNeeded: "Type a message for an annotated tag.",
   signs: "Git signs this tag. Your Git configuration asks for it.",
   button: "Create tag",
-  done: (name: string, oid: string) => `Created tag ${name} at ${shortId(oid)}. Arbareto does not push tags.`,
+  done: (name: string, oid: string) => `Created tag ${name} at ${shortId(oid)}.`,
 };
 export const TAG_REASON: Record<string, (name: string) => string> = {
   "invalid-name": () => "Git does not accept this tag name.",
@@ -97,11 +112,12 @@ export const PICK = {
       ? `Git applies the changes of this commit to ${branch} as a new commit. Git copies its message and its author. To change the message, use Amend last commit.`
       : `Git creates a new commit on ${branch} that undoes the changes of this commit. Git writes the commit message. To change it, use Amend last commit.`,
   legend: (pick: boolean) => (pick ? "This is a merge commit. Select the parent that Git compares it with." : "This is a merge commit. Select the parent to keep."),
-  parent: (index: number, oid: string, subject: string | null) => `Parent ${index}: ${shortId(oid)}${subject === null ? "" : ` ${subject}`}`,
+  parent: (index: number, oid: string, subject: string | null) => `Parent ${index}: ${shortId(oid)}${subject === null ? "" : ` ${visiblePath(subject)}`}`,
   button: (pick: boolean) => (pick ? "Cherry-pick" : "Revert"),
   alreadyOnBranch: (branch: string) => `${branch} already has this commit.`,
   dirtyTree: (pick: boolean) => (pick ? "Commit or stash your changes first. Git cherry-picks only onto a clean working tree." : "Commit or stash your changes first. Git reverts only on a clean working tree."),
   notMerge: "This commit is no merge commit.",
+  tooLarge: "This commit is too large for the check of the review.",
   done: (pick: boolean, oid: string, branch: string) => (pick ? `Cherry-picked ${shortId(oid)} to ${branch}.` : `Reverted ${shortId(oid)} on ${branch}.`),
   stoppedConflicts: (pick: boolean, count: number) => {
     const kind = pick ? "cherry-pick" : "revert";
@@ -109,6 +125,25 @@ export const PICK = {
   },
   stopped: (pick: boolean) => `The ${pick ? "cherry-pick" : "revert"} stopped. Read the Git output, then select Continue or Abort in the Notices band.`,
 };
+
+/** Feature 017 plan.md D12 G40 to G46: the menu and the cherry-pick of several commits. */
+export const SEVERAL = {
+  menu: (count: number) => `Actions for ${count} commits`,
+  item: (count: number) => `Cherry-pick ${count} commits…`,
+  copy: "Copy commit IDs",
+  selectOne: "Select one commit.",
+  title: (count: number, branch: string) => `Cherry-pick ${count} commits to ${branch}?`,
+  order: (oids: readonly string[]) => `Git applies the commits oldest first: ${oids.map(shortId).join(", ")}.`,
+  done: (count: number) => `Cherry-picked ${count} commits.`,
+  merge: "A merge commit cannot be in a selection of several commits. Cherry-pick it alone.",
+  onBranch: (oid: string) => `${shortId(oid)} is already on this branch.`,
+  wrongOrder: "A selected commit comes after its descendant. Select the commits again.",
+  tooLarge: "These commits are too large for the check of the review. Select fewer commits.",
+};
+/** Feature 017 G43 and contract Δ3 `ignoredReplaced`. */
+export const PICK_ORIGIN = 'Add a "cherry picked from" line';
+export const PICK_IGNORED = (pick: boolean, several: boolean, count: number) =>
+  `Git replaces ${count === 1 ? "1 ignored file with a file" : `${n(count)} ignored files with files`} of the ${pick ? (several ? "picked commits" : "picked commit") : "reverted commit"}.`;
 
 /** D11 "Expiry". `action` is the close-prompt name of D11 "Trust sentences and close-prompt names". */
 export const EXPIRED = (action: string) => `The review expired. Arbareto changed nothing. Select ${action} again.`;

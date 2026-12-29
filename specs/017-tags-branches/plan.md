@@ -6,9 +6,9 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Code base**: `014-file-history-tree` `c669d6df` (main v0.1.6 with 013, 014 in progress, and 015). Line references cite `c669d6df`.
+**Code base**: `014-file-history-tree` `c669d6df` (main v0.1.6 with 013, 014 in progress, and 015). Line references cite `c669d6df`. Note 2026-12-20: these line references are historical; tasks.md names the shipped files.
 
-**Mockup**: not yet built. Boards B1 to B4 (D13) wait for the batched user review. Every UI task waits for that approval.
+**Mockup**: boards B1 to B4 (D13) are approved (2026-12-11, late batch).
 
 ## Summary
 
@@ -44,7 +44,7 @@ Four facts drive the design:
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md` version 4.1.0, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28".
+Checked against principles I to IX of `.specify/memory/constitution.md` version 4.1.0, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28". Version 4.2.1 is in force since 2026-12-14. Repeated 2026-12-25: 4.2.0 adds one bullet to principle V, and 4.2.1 changes only its wording. The bullet keeps the hooks of a local push target outside the trust gate. FR-015 meets it. The check finds no violation. The open "Not verified" rows stay.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -53,8 +53,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md` version 
 | III. Validated boundaries | Typed payloads with zod schemas and the ref-name rules before any Git process. Lists have bounds: `MERGED_BATCH_ROWS`, `PICK_COMMITS`, `SYNC_LEASE_COMMITS`. | Pass |
 | IV. Real Git verification | Every story test compares refs, remote refs, and configuration bytes with Git's own command on a copy (D11). | Pass |
 | V. Untrusted repositories | Hooks run only after approval of the `workbench` or `sync` class (D9). Remote reason text shows as plain text and never decides. | Pass |
-| VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Pass |
-| VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Pass |
+| VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Not verified (v0.1.8): T045 open parts. T043 is done (amended 2026-12-24) |
+| VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Not verified (v0.1.8): T046 (budgets not measured), T045 (contrast, text sizes) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/017-tags-branches`. Earlier specs change only through dated notes in WP9 (D14). | Pass |
 
@@ -178,8 +178,8 @@ tests/
 - `ConflictActions.tsx`: show Skip for a cherry-pick sequence. The Abort confirmation body uses G48.
 - Steps: `[L, "cherry-pick", "--skip"]`, `--abort`, `--continue`.
 - Delegated technical default of 2026-12-11 (research.md D-4): Skip binds `skippedCommit` from `CHERRY_PICK_HEAD`. `sequencer-active` keeps `no-operation` (open question Q-US6-1).
-- User decision 2026-12-11 (late batch): Q-US6-1 is closed. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation` and offers no Continue.
-- Layout (approved 2026-12-11): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase. Skip commit (G47) runs at once with no confirmation. Its tooltip is G47a.
+- User decision 2026-12-11 (late batch): Q-US6-1 is closed. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation` and offers no Continue. Amended (2026-12-22): it offers an end of the operation, `abort` with `quit: true` (spec FR-062).
+- Layout (approved 2026-12-11): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase. Skip commit (G47) runs at once only when the review finds no loss and no unchecked file (spec FR-061, amended 2026-12-22). Its tooltip is G47a.
 - Technical default 2026-12-11 (main session, T041): `sequence: true` marks `cherry-picking` with the `sequencer` marker. The `readWorkspace` snapshot carries it, so the band shows Skip before a review. The Abort, Continue, and Skip plans carry it, so the Abort body uses G48. Both read the 001 `sequencer` marker fact. A single cherry-pick has no such field.
 
 ### D9 Trust, shell, and network
@@ -205,7 +205,7 @@ Proposed on 2026-12-10, before any measured run. User decision 2026-12-11: appro
 | SC-008e | Multi-select key to paint | 001 large fixture | 40 keys | p95 ≤ 100 ms |
 | SC-008f | Tag push and remote delete, local bare remote | M-T | 10 + 1 | median ≤ 1.5 s |
 
-Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annotated), and a local bare remote over a file path.
+Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annotated), and a local bare remote over a file path. Amended 2026-12-24: the fixture is in `tests/windows/tags-fixture.ts` (T044).
 
 ### D11 Tests
 
@@ -315,12 +315,39 @@ Note 2026-12-12 (user decision): the user approved text pack 3 section 2 as draf
 | G46 | <short> is already on this branch. |
 | G47 | Skip commit |
 | G47a | Skip leaves the current commit out. Git goes on with the next commit. (Skip tooltip) (approved 2026-12-11) |
-| G48 | Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch. |
-| G49 | More than 100 commits are selected. |
+| G48 | Git returns the branch to its commit before the cherry-pick started. All commits since the start leave the branch. (Approved 2026-12-26: Abort also removes commits that the user made since the start.) |
+| G60 | Arbareto could not check all files. Git can delete files that it does not track. This includes nested repositories and submodules. (warning in the Skip, Abort, Continue, and Cherry-pick confirmations, contract Δ4 `laterUnchecked`; below the count of ignored files when there is one) (approved 2026-12-26) |
+| G49 | More than 100 commits are selected. Amended (2026-12-22): the code shows "A selection holds at most 100 commits. The selection did not change." (approved 2026-12-26) |
 | G57 | The review expired. Arbareto changed nothing. Select <action> again. (`UNKNOWN_TARGET` of a run: the service does not hold the review token; `<action>` is Delete tag, Push tag, or Delete tag on remote) (approved 2026-12-12) Note 2026-12-12: an open review can also give `UNKNOWN_TARGET` for other causes, so a review refusal keeps the coded form. |
-| G58 | This action runs programs of this repository. Trust the repository first with the trust chip in the status bar. (declined trust ask of a tag action; reused from `integrate/texts.ts`) (approved 2026-12-12) |
+| G58 | This action runs programs of this repository. Trust the repository first with the trust chip in the status bar. (declined trust ask of a tag action; reused from `integrate/texts.ts`) (approved 2026-12-12). Update 2026-12-25: the shared text is now "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar." (approved 2026-12-26) |
 | G59 | Git printed more remote settings than Arbareto reads. Use Git in a terminal. (`OUTPUT_LIMIT`) (approved 2026-12-12) Contract gap 2026-12-12: the trust listing and `git remote` also give `OUTPUT_LIMIT` with no reason. The code cannot tell the remote-settings reads from them, so it keeps the coded form. |
 | G56 | A Git operation is running. Its progress and Cancel are in the status bar. (reason while another Git action runs) (approved 2026-12-11) Note 2026-12-11 (user decision): G56 is the existing app text `RUNNING_REASON` in src/frontend/components/running-tooltip.tsx. The review quoted "Another Git action runs. Wait until it ends.", a text the app does not have. The 2026-12-11 open choice is closed. |
+| G61 | End cherry-pick or revert / Ending cherry-pick or revert / End cherry-pick or revert details (button and status bar name, running text, and details heading) (approved 2026-12-26) |
+| G62 | Commits already made stay. Git does not apply the remaining commits. (tooltip of G61) (approved 2026-12-26) |
+| G63 | The operation ended. Commits already made stay. (approved 2026-12-26) |
+| G64 | Git discards your changes in these files: (then the list, and "and <n> more") (approved 2026-12-26) |
+| G65 | Git replaces <n> ignored files with tracked files. Count of 1: "Git replaces 1 ignored file with a tracked file." (approved 2026-12-26) |
+| G66 | <title without its question mark> and discard your changes? (title of the Skip and Abort confirmations when the review lists files) (approved 2026-12-26) |
+| G67 | Continue the cherry-pick? / Continue the rebase? / Continue the merge? / Continue the revert? (title of the Continue confirmation) (approved 2026-12-26) |
+| G68 | Skip is unavailable: Git names no commit at this stop. (approved 2026-12-26) |
+| G69 | The commit was skipped. Git stopped again at the next commit. (approved 2026-12-26) |
+| G70 | Git did not go on. It stopped at the same commit. (approved 2026-12-26) |
+| G71 | Git reported an error. Check the history. (approved 2026-12-26) |
+| G72 | Git did not return the branch to its old commit. Check the history. (approved 2026-12-26) |
+| G73 | HEAD moved outside Arbareto, so Git did not return the branch to its old commit. Check the history. (`abortEnd` `head-moved`) (approved 2026-12-26) |
+| G74 | Git reported an error, but no operation is in progress. Check the history. (`abortEnd` `no-operation-left`) (approved 2026-12-26) |
+| G75 | Git did not abort. / Git did not abort. Git's message: (without and with an output tail) (approved 2026-12-26) |
+| G76 | <action> is unavailable: Git lists more than Arbareto reads for its check. Finish the operation in a terminal. (`OUTPUT_LIMIT`) (approved 2026-12-26) |
+| G77 | <action> is unavailable: Arbareto cannot check the files of this repository. Finish the operation in a terminal. (`UNSUPPORTED_REPOSITORY`) (approved 2026-12-26) |
+| G78 | <action> is unavailable: there is no change to commit. (`nothing-to-commit`) (approved 2026-12-26) |
+| G79 | This commit makes no change. Select Skip commit to go on. (approved 2026-12-26) |
+| G80 | The cherry-pick stopped. Read the Git output, then select an action in the Notices band. If the commit makes no change, select Skip commit. (approved 2026-12-26) |
+| G81 | A selected commit comes after its descendant. Select the commits again. (approved 2026-12-26) |
+| G82 | These commits are too large for the check of the review. Select fewer commits. (approved 2026-12-26) |
+| G83 | Git replaces <n> ignored files with files of the picked commits. One commit: "of the picked commit". Revert: "of the reverted commit". Count of 1: "1 ignored file with a file". (approved 2026-12-26) |
+| G84 | Git would overwrite these untracked files: <paths>. Move or delete them first. (approved 2026-12-26) |
+| G85 | Select several commits, for Cherry-pick / Keep only the focused commit selected (rows of the keyboard shortcut list) (approved 2026-12-26) |
+| G86 | Another {branch or tag} has the name {name} in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again. (`letter-case`; also 004 and 011) (added 2026-12-25 from the code; approved 2026-12-26) |
 
 ### D13 Mockup boards (arbareto-ux skill §4, "mockup needed")
 

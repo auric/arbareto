@@ -88,6 +88,8 @@ export interface StatusParser {
   end(): StatusParseResult;
   // True once a contract §5 status bound ends the parse. Later bytes change nothing.
   readonly limited: boolean;
+  // The `branch.oid` header. Null: no header yet, or `(initial)`.
+  readonly head: string | null;
 }
 
 // Unicode Table 3-7 "Well-Formed UTF-8 Byte Sequences": the length of the sequence at `at`, or 0.
@@ -205,9 +207,8 @@ export function statusCollector(parser: StatusParser): Collector {
   };
 }
 
-// `branchHeaders`: the arguments pass `--branch`, so a complete output holds both headers.
 // `onRecord`: each complete record goes to it, in output order, and the parser keeps no record.
-export function createStatusParser(objectFormat: ObjectFormat, branchHeaders = true, onRecord?: (record: StatusRecord) => void): StatusParser {
+export function createStatusParser(objectFormat: ObjectFormat, onRecord?: (record: StatusRecord) => void): StatusParser {
   const oidLength = objectIdLength(objectFormat);
   const branch: BranchHeaders = { oid: null, head: null, upstream: null, ahead: null, behind: null };
   const records: StatusRecord[] = [];
@@ -276,7 +277,8 @@ export function createStatusParser(objectFormat: ObjectFormat, branchHeaders = t
       sawHead = true;
     } else if (key === "branch.upstream") {
       branch.upstream = value;
-    } else {
+    } else if (value !== "+? -?") {
+      // wt-status.c `wt_porcelain_v2_print_tracking`: `+? -?` is the `--no-ahead-behind` form of an unequal upstream.
       const match = AHEAD_BEHIND.exec(value);
       const ahead = Number(match?.[1]);
       const behind = Number(match?.[2]);
@@ -424,11 +426,14 @@ export function createStatusParser(objectFormat: ObjectFormat, branchHeaders = t
     get limited(): boolean {
       return final?.state === "limited";
     },
+    get head(): string | null {
+      return branch.oid;
+    },
     end(): StatusParseResult {
       if (final !== null) return final;
       // An unfinished record means truncated output.
-      // `statusArgs` passes `--branch`, so Git always prints both headers.
-      if (phase !== "start" || (branchHeaders && (!sawOid || !sawHead))) return (final = { state: "failed", code: "MALFORMED_GIT_OUTPUT" });
+      // Each caller passes `--branch`, so Git always prints both headers.
+      if (phase !== "start" || !sawOid || !sawHead) return (final = { state: "failed", code: "MALFORMED_GIT_OUTPUT" });
       return (final = { state: "complete", branch: { ...branch }, records });
     },
   };

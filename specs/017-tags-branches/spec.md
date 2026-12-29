@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Stories 1 to 5 shipped in 0.1.8, without the tag menu on History tag labels. That menu is on the trunk for 0.1.9 (FR-001, T010). User Story 6 is in 0.1.9 (status updated 2026-12-24)
 
 **Input**: User description (2026-12-10): close the Git Extensions gaps for tags and branches, as feature 017. Delete a tag. Push one selected tag. Delete a tag on a remote. Create annotated and signed tags if not already shipped. Delete merged branches as a batch. Set or unset the upstream of any branch. Merge options (no fast-forward, squash, don't commit). Cherry-pick several commits with `-x` and a mainline. User decision 2026-12-10: tag push and remote tag delete are explicit only, from the tag's own menu, with a confirmation. A branch push never sends tags. This amends 010 FR-034. User decision 2026-12-10: implement all missing Git Extensions features in parallel; the orchestrator picks recommended defaults and asks only real product choices. Input: the Git Extensions gap scan of 2026-12-10 (local scratch).
 
@@ -63,7 +63,7 @@ The user approved these items on 2026-12-11, about 23:30, as recommended. Each d
 - Q: Does the batch delete confirmation mention remote branches? → A: Yes. It adds "The remote branches stay." (FR-034, plan D12 G33e).
 - Q: Which texts does the multi-commit pick use? → A: Title "Cherry-pick <n> commits to <branch>?", announcement "<n> commits selected.", and the Skip tooltip "Skip leaves the current commit out. Git goes on with the next commit." (plan D12 G40b, G40c, G47a).
 - Q: In which order does the sequence band show its buttons? → A: The current order: Resolve conflicts or Continue, Abort, Skip, as for a rebase (FR-060, plan D8).
-- Q: Does Skip commit ask for a confirmation? → A: No. Skip runs at once (FR-061, plan D8).
+- Q: Does Skip commit ask for a confirmation? → A: No. Skip runs at once (FR-061, plan D8). Amended (2026-12-22): Skip asks first when files are lost or not checked (FR-061).
 - Q: How do texts with a count of 1 read? → A: In the singular form, for example "1 branch stays." (FR-074, plan D12).
 - Q: Does a cherry-pick sequence that stopped between two commits offer Continue (research.md Q-US6-1)? → A: No. A `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the `no-operation` refusal. Only the undocumented `.git/sequencer/opts` names the sequence kind (FR-062, research.md Q-US6-1).
 
@@ -163,6 +163,8 @@ A developer selects "Set upstream…" on a local branch. A docked panel lists th
 
 Scope note 2026-12-15 (user decision): this story moves to 0.1.9. 0.1.8 does not ship it. The requirements of this story stay.
 
+Status 2026-12-20: 0.1.8 contains the service part of this story with no screen (commit 4d0157c0): `PICK_COMMITS`, the `merge-in-selection` reason, the widened `cherry-pick` with `commits`, and the Skip step. The renderer sends one commit only, so no 0.1.8 screen reaches this story.
+
 A developer selects several commits in History with Ctrl or Shift and opens the commit menu. "Cherry-pick 3 commits…" opens a popover. The developer optionally checks "Add a 'cherry picked from' line" and confirms. Git applies the commits oldest first.
 
 **Why this priority**: Backports take several commits. Git Extensions offers it.
@@ -182,6 +184,8 @@ A developer selects several commits in History with Ctrl or Shift and opens the 
 ### User Story 7 - Use the actions in a WSL repository (Priority: P3)
 
 The same actions work with the WSL Git selection with the same results (006).
+
+Scope note 2026-12-20: not verified in 0.1.8. Amended 2026-12-24: `tests/wsl/tags-branches-wsl.test.ts` exists, and T043 is done.
 
 **Why this priority**: WSL parity is a product rule. It adds no new action.
 
@@ -243,12 +247,12 @@ The same actions work with the WSL Git selection with the same results (006).
 
 - **FR-003**: The review MUST bind the full tag ref and its object ID. It MUST count the commits that only this tag holds, with Git's commit count. It MUST state whether the tag is annotated, from Git's object type.
 - **FR-004**: The confirmation MUST be a modal alert dialog with Cancel focused and no default button. It MUST name the tag, its object ID, its commit, and the commit count. It MUST state that the remote copy stays. For an annotated tag, it MUST state that the tag message is lost.
-- **FR-005**: The step MUST delete the tag only when the ref still holds the reviewed object ID. Otherwise Git MUST change nothing, and the outcome MUST state the change.
+- **FR-005**: The step MUST delete the tag only when the ref still holds the reviewed object ID. Otherwise Git MUST change nothing, and the outcome MUST state the change. Amended 2026-12-25: a tag whose ref file belongs to a tag in another letter case MUST refuse with `letter-case` (contract Δ6).
 - **FR-006**: The review MUST refuse while a mutation runs. It MUST use trust class `workbench`.
 
 #### Push one tag
 
-- **FR-010**: "Push tag…" MUST open a confirmation popover anchored to the tag row or label, with Cancel and Push. It names the tag, its object ID, its commit, and the remote choice. Push MUST send only `refs/tags/<name>` to `refs/tags/<name>`.
+- **FR-010**: "Push tag…" MUST open a confirmation popover anchored to the tag row or label, with Cancel and Push. It names the tag, its object ID, its commit, and the remote choice. Push MUST send only `refs/tags/<name>` to `refs/tags/<name>`. Amended (2026-12-25, 2f7ea016): When the tag moves before the push, the popover MUST show the tag that Push sends.
 - **FR-011**: The step MUST pass no follow-tags, no force, and no lease. Git's configuration MUST NOT add another ref.
 - **FR-012**: The remote choice MUST list the configured remotes from Git's configuration read. The preselected remote MUST be the remote of the current branch's upstream. Without one, a single remote MUST be preselected. Otherwise no remote is preselected, and Push MUST stay unavailable until the user picks one.
 - **FR-013**: The review MUST apply the 011 refusals for the chosen remote: several push URLs, a mirror remote, and a remote helper. The review MUST NOT use the network.
@@ -269,7 +273,7 @@ The same actions work with the WSL Git selection with the same results (006).
 #### Delete merged branches
 
 - **FR-030**: Each local branch and each remote-tracking branch menu MUST offer "Delete branches merged into <branch>…". It MUST open a docked panel for that target.
-- **FR-031**: The panel MUST list the local branches whose tips the target holds, from one Git ref listing with a merged filter on the target object ID. The current branch and the target MUST NOT be listed. A branch that another worktree holds MUST show unavailable with the 004 FR-017 reason.
+- **FR-031**: The panel MUST list the local branches whose tips the target holds, from one Git ref listing with a merged filter on the target object ID. The current branch and the target MUST NOT be listed. A branch that another worktree holds MUST show unavailable with the 004 FR-017 reason. Amended 2026-12-25: a branch whose ref file belongs to another letter case MUST show unavailable with `letter-case` (contract Δ6).
 - **FR-032**: Every available row MUST start checked. A row whose upstream is the branch that `refs/remotes/<remote>/HEAD` names MUST start unchecked and show the note from plan D12.
 - **FR-033**: The panel MUST list at most 1,000 branches. More MUST refuse with the limit.
 - **FR-034**: Delete MUST open one modal alert dialog that states the count and names each checked branch. Cancel MUST have the first focus. With no checked row, Delete MUST stay unavailable with its reason. Note 2026-12-11 (user decision, late batch): the dialog also states "The remote branches stay." (plan D12 G33e).
@@ -291,9 +295,9 @@ The same actions work with the WSL Git selection with the same results (006).
 
 #### Cherry-pick several commits
 
-- **FR-050**: The History list MUST support selection of several commit rows with Ctrl+click, Shift+click, and Shift+Up and Shift+Down. The list MUST stay one Tab stop. The details dock MUST show the focused row. A plain click or a plain arrow key MUST select one row. Escape MUST keep only the focused row. Ctrl+A MUST NOT select rows. The Working directory, Commit index, "More commits exist.", and Loading rows MUST NOT join a selection.
+- **FR-050**: The History list MUST support selection of several commit rows with Ctrl+click, Shift+click, and Shift+Up and Shift+Down. The list MUST stay one Tab stop. The details dock MUST show the focused row. A plain click or a plain arrow key MUST select one row. Escape MUST keep only the focused row. Ctrl+A MUST NOT select rows. The Working directory, Commit index, "More commits exist.", Loading, and stash rows MUST NOT join a selection. Shift+Up and Shift+Down MUST step over stash rows.
 - **FR-051**: With several rows selected, the commit menu MUST show "Cherry-pick <n> commits…" and "Copy commit IDs". Every other item MUST be unavailable with the reason "Select one commit.".
-- **FR-052**: The review MUST refuse a merge commit in a selection of two or more with `merge-in-selection`. It MUST refuse each commit that HEAD holds with `already-on-branch` and name it. The other 010 FR-051 refusals apply.
+- **FR-052**: The review MUST refuse a merge commit in a selection of two or more with `merge-in-selection`. It MUST refuse each commit that HEAD holds with `already-on-branch` and name it. The other 010 FR-051 refusals apply. Amended (2026-12-22): the review MUST also refuse a commit after its descendant, an untracked file in the way, and a selection above a review bound (contract Δ3).
 - **FR-053**: Git MUST apply the commits in the reverse History row order, oldest first.
 - **FR-054**: A selection MUST hold at most 100 commits.
 - **FR-055**: Every cherry-pick popover MUST offer the check box "Add a 'cherry picked from' line". It MUST start unchecked. When checked, the step MUST pass `-x`.
@@ -303,15 +307,15 @@ The same actions work with the WSL Git selection with the same results (006).
 #### Cherry-pick sequence
 
 - **FR-060**: During `cherry-picking` with a `.git/sequencer` folder, the notices band MUST show Resolve conflicts, Skip, Abort, and Continue. The 004 FR-102 order rule applies. Note 2026-12-11 (user decision, late batch): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase.
-- **FR-061**: Skip, Abort, and Continue MUST run Git's own sequence commands. The Abort confirmation MUST state that Git returns the branch to the state before the sequence started. Note 2026-12-11 (user decision, late batch): Skip runs at once, with no confirmation. Its tooltip is plan D12 G47a.
-- **FR-062**: A revert sequence and a `sequencer-active` state without `CHERRY_PICK_HEAD` MUST keep the 010 `sequence` refusal. Note 2026-12-11 (user decision, late batch, research.md Q-US6-1): a `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the 010 `no-operation` refusal, not `sequence`. It offers no Continue. A revert sequence keeps `sequence`.
+- **FR-061**: Skip, Abort, and Continue MUST run Git's own sequence commands. The Abort confirmation MUST state that Git returns the branch to the state before the sequence started. Note 2026-12-11 (user decision, late batch): Skip runs at once, with no confirmation. Its tooltip is plan D12 G47a. Amended (2026-12-22, 017 T035 to T038): Skip MUST ask first when the review lists local changes that Git discards, a resolved or hand-edited conflict included, or counts ignored files that Git replaces. Otherwise it MUST run at once. The Abort confirmation MUST name the listed files. Both MUST state the count of the files that the list does not show, and the count of the replaced ignored files. Skip and Continue MUST also ask first when the review holds `laterUnchecked`. Continue MUST ask first when the review counts replaced ignored files. After a stale Skip or Abort of a sequence, Arbareto MUST review again and ask.
+- **FR-062**: A revert sequence and a `sequencer-active` state without `CHERRY_PICK_HEAD` MUST keep the 010 `sequence` refusal. Note 2026-12-11 (user decision, late batch, research.md Q-US6-1): a `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the 010 `no-operation` refusal, not `sequence`. It offers no Continue. A revert sequence keeps `sequence`. Amended (2026-12-22, 017 T035 to T038): The `sequencer-active` state MUST offer an end of the operation (`git cherry-pick --quit`). It keeps HEAD, the index, and the files. The text MUST state that the commits already made stay.
 
 #### Common rules
 
 - **FR-070**: Every outcome MUST come from a documented Git exit code, Git's machine-readable output, an OS fact, or a fresh read (010 FR-001). A gap MUST give a typed refusal.
 - **FR-071**: Each action MUST have a review step and a run step. Each MUST count as a mutation for 001 FR-015 and FR-016. A review MUST expire after 60 s.
 - **FR-072**: Each action MUST respect hooks and signing. It MUST pass no hook bypass and no signing override.
-- **FR-073**: A failed step MUST show its bounded output tail as plain text (64 KiB).
+- **FR-073**: A failed step MUST show its bounded output tail as plain text (16 KiB). Changed 2026-12-24 (orchestrator decision; the user is told): the earlier limit was 64 KiB. The 001 contract (`outputTail`) and the code stop at 16 KiB.
 - **FR-074**: Every visible text MUST come from plan D12. Every new control MUST have keyboard access, visible focus, and an accessible name. It MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale. Note 2026-12-11 (user decision, late batch): plan D12 holds the approved mockup texts. A text with a count of 1 uses the singular form.
 - **FR-075**: Every action MUST work with the WSL Git selection with the same argument arrays and outcome rules (006).
 - **FR-076**: A credential MUST NOT show in any display, diagnostic, log, or command (003 SC-005).
@@ -329,6 +333,8 @@ The same actions work with the WSL Git selection with the same results (006).
 ### Measurable Outcomes
 
 Scope note 2026-12-15 (user decision): SC-006 and SC-008e move to 0.1.9 with User Story 6. 0.1.8 does not claim them. SC-007 covers stories 1 to 5 in 0.1.8.
+
+Scope note 2026-12-20: the contrast-theme and 150% and 225% text parts of SC-007 moved to 0.1.9 (user decision 2026-12-16, commit 8a773c2d). SC-008a to SC-008d and SC-008f are not verified in 0.1.8: no 017 perf test exists (T044, T046). Target 0.1.9 (user decision 2026-12-20).
 
 - **SC-001**: Each tag delete, tag push, and remote tag delete fixture matches the same Git command on a copy. The check compares local refs, remote refs, and configuration bytes.
 - **SC-002**: In every moved-target fixture (tag, remote tag, batch branch, upstream), no ref and no configuration key changes.

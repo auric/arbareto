@@ -8,26 +8,28 @@ import { constants } from "node:fs";
 import { open as fsOpen, type FileHandle } from "node:fs/promises";
 import type { ConfigScope } from "../contracts/operations";
 import { COMMIT_MESSAGE_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, EARLIER_MESSAGES_BYTES, EARLIER_MESSAGES_ENTRIES } from "../contracts/limits";
-import { NATIVE } from "../contracts/native-path";
+import { NATIVE, PATH_RULES } from "../contracts/native-path";
+import { linuxPathOf } from "../contracts/wsl-route";
 import { authorValue, type ChangedResult, type CommitOptions } from "../contracts/commit-options";
 import { IDENTITY_KEYS } from "../contracts/envelope";
 import { commitIdentArgs, commitTemplateArgs, earlierMessagesArgs, isAncestorArgs, isObjectId } from "./commands";
-import { createCollector, type GitRunner } from "./git-runner";
+import { createCollector, type GitRunner, type WslRunner } from "./git-runner";
 import { captureHead } from "./history";
 import { failureOf, isStop, type Fact, type ObserveContext } from "./hunk-publish";
 import { readHandleBounded, runRead, strictUtf8, type ReadTarget } from "./read-steps";
 import { environmentValue, lastBool, type ConfigEntry, type ServiceEnvironment, type TrustListing } from "./trust";
+import { wslTemplate, type WslContext } from "./wsl-files";
 
 const NUL = 0x00;
 
 export type IdentityKey = (typeof IDENTITY_KEYS)[number];
-export type IdentityValue = { name: string; email: string; nameKey: string; emailKey: string } | { missing: "name" | "email" | "both"; keys: IdentityKey[] };
+export type IdentityValue = { name: string; email: string; nameKey: string; emailKey: string } | { missing: "name" | "email" | "both"; keys: IdentityKey[]; unusable?: IdentityKey[] };
 export interface CommitIdentity {
   author: IdentityValue;
   committer: IdentityValue;
 }
 
-export type OptionsContext = ObserveContext & { environment: ServiceEnvironment };
+export type OptionsContext = ObserveContext & { runner: GitRunner & Pick<WslRunner, "wslFiles">; environment: ServiceEnvironment };
 
 // The last value of `key`, as for `git config get`. Undefined: no entry. Null: Git cannot use the value (a key without `=`, or bytes that are no valid UTF-8).
 function lastValue(entries: readonly ConfigEntry[], key: string): string | null | undefined {
@@ -43,19 +45,19 @@ function lastValue(entries: readonly ConfigEntry[], key: string): string | null 
 // Git can build a name or an email from the system, so Arbareto refuses that case.
 // Git refuses an empty name and uses an empty email as-is. `missing` names the source that blocks Git.
 // `environment` is null for a WSL repository: the shell sends an empty `WSLENV`, so no Windows variable reaches a distro Git.
-export function identityField(entries: readonly ConfigEntry[], environment: ServiceEnvironment | null, role: "author" | "committer", field: "name" | "email"): { value: string; key: string } | { missing: IdentityKey } {
+export function identityField(entries: readonly ConfigEntry[], environment: ServiceEnvironment | null, role: "author" | "committer", field: "name" | "email"): { value: string; key: string } | { missing: IdentityKey; unusable?: true } {
   const env = (name: string) => (environment === null ? undefined : environmentValue(environment, name));
-  const usable = (value: string, key: IdentityKey) => (value === "" && field === "name" ? { missing: key } : { value, key });
+  const usable = (value: string, key: IdentityKey) => (value === "" && field === "name" ? { missing: key, unusable: true as const } : { value, key });
   const variable = `GIT_${role.toUpperCase()}_${field.toUpperCase()}` as IdentityKey;
   const fromEnv = env(variable);
   if (fromEnv !== undefined) return usable(fromEnv, variable);
   const ownKey = `${role}.${field}` as IdentityKey;
   const own = lastValue(entries, ownKey);
-  if (own === null) return { missing: ownKey };
+  if (own === null) return { missing: ownKey, unusable: true };
   if (own !== undefined && own !== "") return { value: own, key: ownKey };
   const userKey = `user.${field}` as IdentityKey;
   const user = lastValue(entries, userKey);
-  if (user === null) return { missing: userKey };
+  if (user === null) return { missing: userKey, unusable: true };
   if (user !== undefined) return usable(user, userKey);
   if (field === "name") return { missing: userKey };
   if (lastValue(entries, "author.email") !== undefined || lastValue(entries, "committer.email") !== undefined) return { value: "", key: userKey };
@@ -70,8 +72,9 @@ export function identityOf(entries: readonly ConfigEntry[], environment: Service
     const name = identityField(entries, environment, role, "name");
     const email = identityField(entries, environment, role, "email");
     if ("value" in name && "value" in email) return { name: name.value, email: email.value, nameKey: name.key, emailKey: email.key };
-    if ("missing" in name && "missing" in email) return { missing: "both", keys: [name.missing, email.missing] };
-    return "missing" in name ? { missing: "name", keys: [name.missing] } : { missing: "email", keys: [(email as { missing: IdentityKey }).missing] };
+    const blocked = [name, email].filter((f) => "missing" in f);
+    const unusable = blocked.filter((f) => f.unusable).map((f) => f.missing);
+    return { missing: blocked.length === 2 ? "both" : "missing" in name ? "name" : "email", keys: blocked.map((f) => f.missing), ...(unusable.length === 0 ? {} : { unusable }) };
   };
   return { author: of("author"), committer: of("committer") };
 }
@@ -192,8 +195,36 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 export type TemplateOpener = (path: string) => Promise<FileHandle>;
 const openTemplate: TemplateOpener = (path) => fsOpen(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
 
+type TemplateFile = { text: string } | { reason: Extract<TemplateValue, { state: "refused" }>["reason"]; errno?: string };
+
+function templateText(bytes: Uint8Array): TemplateFile {
+  try {
+    const text = strictUtf8.decode(bytes);
+    return text.includes("\0") ? { reason: "TEMPLATE_NOT_TEXT" } : { text };
+  } catch {
+    return { reason: "TEMPLATE_NOT_TEXT" };
+  }
+}
+
+// The shell gives `access-denied` for `EACCES` and `io-error` for `EIO` (`code` of `wsl-process.json`).
+const WSL_REFUSALS = {
+  missing: { reason: "TEMPLATE_MISSING" },
+  "not-file": { reason: "TEMPLATE_NOT_FILE" },
+  "too-large": { reason: "TEMPLATE_TOO_LARGE" },
+  "access-denied": { reason: "TEMPLATE_READ_FAILED", errno: "EACCES" },
+  "io-error": { reason: "TEMPLATE_READ_FAILED", errno: "EIO" },
+  "other-error": { reason: "TEMPLATE_READ_FAILED" },
+} as const;
+
+export async function wslTemplateFile(ctx: WslContext, value: string): Promise<Fact<TemplateFile>> {
+  const read = await wslTemplate(ctx, value);
+  if (!("value" in read)) return read;
+  const { bytes, refused } = read.value;
+  return { value: refused === undefined ? templateText(Buffer.from(bytes!, "base64")) : WSL_REFUSALS[refused] };
+}
+
 // Research.md R7 on one handle: the type and the size from `fstat`, a bounded read, then the size again. Git follows a link, so the handle does too.
-async function templateFile(path: string, opener: TemplateOpener): Promise<{ text: string } | { reason: Extract<TemplateValue, { state: "refused" }>["reason"]; errno?: string }> {
+async function templateFile(path: string, opener: TemplateOpener): Promise<TemplateFile> {
   if (NATIVE.isDevice(path)) return { reason: "TEMPLATE_NOT_FILE" };
   let handle: FileHandle;
   try {
@@ -210,13 +241,7 @@ async function templateFile(path: string, opener: TemplateOpener): Promise<{ tex
     if (before.size > COMMIT_MESSAGE_BYTES) return { reason: "TEMPLATE_TOO_LARGE" };
     const bytes = await readHandleBounded(handle, COMMIT_MESSAGE_BYTES);
     if (bytes === "over" || (await handle.stat()).size > COMMIT_MESSAGE_BYTES) return { reason: "TEMPLATE_TOO_LARGE" };
-    let text: string;
-    try {
-      text = strictUtf8.decode(bytes);
-    } catch {
-      return { reason: "TEMPLATE_NOT_TEXT" };
-    }
-    return text.includes("\0") ? { reason: "TEMPLATE_NOT_TEXT" } : { text };
+    return templateText(bytes);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? "";
     return { reason: "TEMPLATE_READ_FAILED", ...(code === "" ? {} : { errno: code.slice(0, 32) }) };
@@ -225,8 +250,17 @@ async function templateFile(path: string, opener: TemplateOpener): Promise<{ tex
   }
 }
 
+// Research.md R6: `git commit` runs at the worktree top, so a relative value resolves there. Null: the worktree root has no Linux form.
+// POSIX.1-2024 XBD 4.16: `..` after a link leaves the target of the link. So the shown Linux path keeps each `..` of the value.
+function templatePath(w: ObserveContext["workspace"], value: string): string | null {
+  if (w.wsl === undefined) return NATIVE.path.resolve(w.worktreeRoot, value);
+  if (PATH_RULES.posix.isAbsolute(value)) return value;
+  const top = linuxPathOf(w.worktreeRoot);
+  return top === null ? null : `${top}/${value}`;
+}
+
 // Contract Δ6 and plan.md D7. Research.md R6: `config get` exit 1 is an unset key, and exit 0 prints `scope NUL origin NUL value NUL`.
-export async function readCommitTemplate(ctx: ObserveContext, load: boolean, opener: TemplateOpener = openTemplate): Promise<Fact<TemplateValue>> {
+export async function readCommitTemplate(ctx: OptionsContext, load: boolean, opener: TemplateOpener = openTemplate): Promise<Fact<TemplateValue>> {
   const listing = await gated(ctx);
   if (!("value" in listing)) return listing;
   const read = await step(ctx, commitTemplateArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
@@ -244,14 +278,14 @@ export async function readCommitTemplate(ctx: ObserveContext, load: boolean, ope
   }
   if (text.length !== 3 || !SCOPES.includes(text[0]!) || text[2] === "") return { code: "MALFORMED_GIT_OUTPUT" };
   const [scope, origin, value] = text as [ConfigScope, string, string];
-  const w = ctx.workspace;
-  // Research.md R6: `git commit` runs at the worktree top, so a relative value resolves there.
-  const path = w.wsl === undefined ? NATIVE.path.resolve(w.worktreeRoot, value) : value;
-  if (CONTROL.test(path) || path.length > 4096) return { code: "WORKBENCH_UNAVAILABLE" };
-  if (!OWN_SCOPES.includes(scope) && !load) return { value: { state: "repositoryScoped", path, scope } };
-  // shortcut: a WSL template file has no read route yet, upgrade with feature 020 T039 (distro file fact with bytes).
-  if (w.wsl !== undefined) return { code: "WORKBENCH_UNAVAILABLE" };
-  const file = await templateFile(path, opener);
+  const path = templatePath(ctx.workspace, value);
+  if (path === null || CONTROL.test(path) || path.length > 4096) return { code: "WORKBENCH_UNAVAILABLE" };
+  // FR-028: the repository can ship the file of a relative value. `--type=path` expanded `~/`, `%(prefix)/`, and one `:(optional)`, so only an absolute value is fixed.
+  const fixed = (ctx.workspace.wsl === undefined ? NATIVE : PATH_RULES.posix).isAbsolute(value);
+  if (!(OWN_SCOPES.includes(scope) && fixed) && !load) return { value: { state: "repositoryScoped", path, scope } };
+  const found = ctx.workspace.wsl === undefined ? { value: await templateFile(path, opener) } : await wslTemplateFile(ctx, value);
+  if (!("value" in found)) return found;
+  const file = found.value;
   if ("text" in file) return { value: { state: "loaded", path, scope, origin: origin.slice(0, /[\uD800-\uDBFF]/.test(origin[4095] ?? "") ? 4095 : 4096), text: file.text } };
   return { value: { state: "refused", path, scope, ...file } };
 }

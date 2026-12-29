@@ -13,6 +13,7 @@ import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout, TARGET } from "./history-fake";
 import { latinKeyCode } from "./key-codes";
 import { hoverTooltip } from "./sync-fake";
+import { expectTextRows, rowsOf } from "./text-heights";
 
 printOrigin("../../src/frontend/blame/BlameView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/blame/blame-time.ts", import.meta.dir);
@@ -36,6 +37,7 @@ const { BlameView } = await import("../../src/frontend/blame/BlameView");
 const { relativeDate, ageSteps } = await import("../../src/frontend/blame/blame-time");
 const { HistoryListSlot } = await import("../../src/frontend/views/HistoryView");
 const { createInspection } = await import("../../src/frontend/state/history-view");
+const { mountWorkbench, HEAD } = await import("./inspection-workbench");
 type Inspection = import("../../src/frontend/state/history-view").Inspection;
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -151,7 +153,7 @@ const THREE = () =>
   );
 
 type Mounted = { host: HTMLElement; inspection: Inspection; d: ReturnType<typeof double>; selected: string[]; backs: number[] };
-async function mountBlame(): Promise<Mounted> {
+async function mountBlame(at?: number): Promise<Mounted> {
   const d = double();
   const inspection = createInspection(d.bridge, TARGET);
   const selected: string[] = [];
@@ -163,12 +165,12 @@ async function mountBlame(): Promise<Mounted> {
       </div>
     </HistoryListSlot>,
   );
-  await act(async () => inspection.openBlame({ source: SOURCE, path: "src/login.ts", oid: C1 }));
+  await act(async () => inspection.openBlame({ source: SOURCE, path: "src/login.ts", oid: C1 }, at));
   await settle();
   return { host, inspection, d, selected, backs };
 }
-async function answered(result: unknown = THREE()) {
-  const m = await mountBlame();
+async function answered(result: unknown = THREE(), at?: number) {
+  const m = await mountBlame(at);
   await act(async () => m.d.last().resolve(succeeded(result)));
   await settle();
   return { ...m, result: result as ReturnType<typeof blameResult> };
@@ -177,6 +179,17 @@ const view = (host: HTMLElement) => host.querySelector<HTMLElement>('section[dat
 const lines = (host: HTMLElement) => [...view(host).querySelectorAll<HTMLElement>('[role="option"]')];
 const line = (host: HTMLElement, n: number) => lines(host).find((e) => e.dataset.line === String(n))!;
 const button = (host: HTMLElement, name: string) => [...view(host).querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? text(b)) === name)!;
+
+test("the blame requests keep a leading U+FEFF of the path, and the content and the author drop it (014 T076)", async () => {
+  const name = b64("\ufeffbom");
+  const base = blameResult([{ oid: C1, author: "\ufeffAnn", time: NOW_S - DAY }], [{ commit: 0, count: 1 }], { pathBytes: name, content: b64("\ufeffline 1\n") });
+  const m = await answered({ ...base, commits: base.commits.map((c) => ({ ...c, filenameBytes: name, previous: { oid: P, pathBytes: name } })) });
+  const shown = view(m.host).textContent!;
+  expect([shown.includes("\ufeffbom"), shown.includes("Ann"), shown.includes("\ufeffAnn"), shown.includes("line 1"), shown.includes("\ufeffline 1")]).toEqual([true, true, false, true, false]);
+  expect(m.inspection.previousOf()?.path).toBe("\ufeffbom");
+  await act(async () => m.inspection.setBlameOptions({ ignoreWhitespace: true }));
+  expect(m.inspection.getState().blame?.request.path).toBe("\ufeffbom");
+});
 
 describe("blame-time.ts (plan.md D12 Relative date text)", () => {
   const ago = (seconds: number) => relativeDate(NOW_S - seconds, NOW);
@@ -256,6 +269,18 @@ describe("forced colors (plan.md D16, T072)", () => {
 });
 
 describe("gutter and age (spec FR-055)", () => {
+  test("018 FR-017: the rows follow the font and the text size", async () => {
+    const m = await answered();
+    await expectTextRows(20, lines(m.host).length, () => rowsOf(view(m.host), '[role="option"]'));
+  });
+
+  test("018 FR-017: the columns follow the font sizes, and the number column holds the digits of the last line", async () => {
+    const m = await answered(blameResult([{ oid: C1, author: "Ann Lee", time: NOW_S - 2 * DAY, previous: P }], [{ commit: 0, count: 120 }]));
+    expect(lines(m.host)[0]!.style.gridTemplateColumns).toBe(
+      "4px max(236px, min(60%, calc((14 * var(--font-ui) + 10 * var(--font-code)) * var(--text-scale) - 76px))) max(16px, 1.2em) max(40px, calc(3ch + 8px)) minmax(0, 1fr)",
+    );
+  });
+
   test("the first line of each run shows the short ID, the author, and the relative date; the tooltip gives the author, the date, and the other path (T071)", async () => {
     const m = await answered();
     const gutter = (n: number) => line(m.host, n).querySelector<HTMLElement>('[data-slot="blame-gutter"]')!;
@@ -267,15 +292,28 @@ describe("gutter and age (spec FR-055)", () => {
     const date = (s: number) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(s * 1000);
     // 001 plan.md "Icons": the house tooltip replaces the native title, and the line description holds the same facts.
     expect(view(m.host).querySelector("[title]")).toBeNull();
-    expect(await hoverTooltip(gutter(1))).toEqual(["Ann Lee", date(NOW_S - 2 * DAY)]);
-    expect(await hoverTooltip(gutter(3))).toEqual(["Bo Chen", date(NOW_S - 400 * DAY), "Path in this commit: src/auth.ts"]);
-    expect(line(m.host, 3).getAttribute("aria-description")).toBe(`line 3\n${date(NOW_S - 400 * DAY)}\nPath in this commit: src/auth.ts`);
+    expect(await hoverTooltip(gutter(1))).toEqual(["summary", "Ann Lee", date(NOW_S - 2 * DAY)]);
+    expect(await hoverTooltip(gutter(3))).toEqual(["summary", "Bo Chen", date(NOW_S - 400 * DAY), "Path in this commit: src/auth.ts"]);
+    expect(line(m.host, 3).getAttribute("aria-description")).toBe(`line 3\nsummary\n${date(NOW_S - 400 * DAY)}\nPath in this commit: src/auth.ts`);
     expect(line(m.host, 2).getAttribute("aria-description")).toBe("line 2");
     // Two distinct times: the older gets step 1, the newer step floor(7 × 1 / 2) + 1 = 4.
     expect(line(m.host, 1).querySelector<HTMLElement>('[data-slot="age-bar"]')!.dataset.age).toBe("4");
     expect(line(m.host, 3).querySelector<HTMLElement>('[data-slot="age-bar"]')!.dataset.age).toBe("1");
     expect(line(m.host, 1).getAttribute("aria-label")).toBe(`Line 1, ${C1.slice(0, 12)}, Ann Lee, 2 days ago`);
-    expect(line(m.host, 1).getAttribute("aria-description")).toBe(`line 1\n${date(NOW_S - 2 * DAY)}`);
+    expect(line(m.host, 1).getAttribute("aria-description")).toBe(`line 1\nsummary\n${date(NOW_S - 2 * DAY)}`);
+  });
+
+  test("UX9: the tooltip starts with the commit title as plain text on one line with an end ellipsis; a commit without a title starts with the author", async () => {
+    const date = (s: number) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(s * 1000);
+    const title = "<b>Fix</b> " + "long ".repeat(400) + "end";
+    const base = THREE();
+    const m = await answered({ ...base, commits: base.commits.map((c, i) => ({ ...c, summary: b64(i === 0 ? title : "") })) });
+    const gutter = (n: number) => line(m.host, n).querySelector<HTMLElement>('[data-slot="blame-gutter"]')!;
+    expect(await hoverTooltip(gutter(1))).toEqual([title, "Ann Lee", date(NOW_S - 2 * DAY)]);
+    expect(await hoverTooltip(gutter(3))).toEqual(["Bo Chen", date(NOW_S - 400 * DAY), "Path in this commit: src/auth.ts"]);
+    // The 018 rule for a long untrusted text: 1,024 characters and the count of the rest.
+    expect(line(m.host, 1).getAttribute("aria-description")).toBe(`line 1\n${title.slice(0, 1024)}… ${(title.length - 1024).toLocaleString("en-US")} more characters\n${date(NOW_S - 2 * DAY)}`);
+    expect(line(m.host, 3).getAttribute("aria-description")).toBe(`line 3\n${date(NOW_S - 400 * DAY)}\nPath in this commit: src/auth.ts`);
   });
 
   test("the legend and its group name", async () => {
@@ -554,6 +592,20 @@ describe("focus after a state change (001 spec FR-005, plan.md D15 Blame focus)"
 });
 
 describe("virtual rows (spec FR-068)", () => {
+  test("UX9: a short file without virtual rows also opens with its line in view", async () => {
+    const original = Element.prototype.scrollIntoView;
+    const seen: (string | undefined)[] = [];
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(this.dataset.line);
+    };
+    try {
+      await answered(THREE(), 5);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    expect(seen).toEqual(["5"]);
+  });
+
   test("a 100,000-line blame creates rows only near the visible area", async () => {
     const m = await answered(blameResult([{ oid: C3, time: NOW_S - DAY }], [{ commit: 0, count: 100_000 }]));
     expect(lines(m.host).length).toBeLessThan(200);
@@ -604,7 +656,6 @@ describe("virtual rows (spec FR-068)", () => {
 
 describe("workbench dock swap", () => {
   test("Blame in the History diff replaces the History list; the dock shows the commit of the selected line; Escape returns", async () => {
-    const { mountWorkbench, HEAD } = await import("./inspection-workbench");
     const w = await mountWorkbench(() => blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") }));
     unmounts.push(w.unmount);
     await w.selectCommit();
@@ -639,16 +690,14 @@ describe("select the line's commit (spec FR-056)", () => {
     const history = createHistoryView(fake.bridge, TARGET);
     await act(async () => void (await history.open("all", false)));
     // The loaded rows lack the commit, so the plain row read cannot select it.
-    expect(await history.selectOid(oid(5_000))).toBe("unknown");
     let target: unknown;
-    await act(async () => void (target = await history.revealOid(oid(5_000))));
+    await act(async () => void (target = await history.goToOid(oid(5_000))));
     expect(target).toBe("found");
     expect(history.getState().selection).toEqual({ id: oid(5_000), index: 5_000, mode: "full" });
   });
 });
 
 const harness = async () => {
-  const { mountWorkbench, HEAD } = await import("./inspection-workbench");
   const w = await mountWorkbench(() => blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") }));
   unmounts.push(w.unmount);
   await w.selectCommit();
@@ -659,6 +708,45 @@ const harness = async () => {
   const blameShown = () => document.querySelector('section[aria-label="History"] section[data-slot="blame-view"]') !== null;
   return { w, openBlame, blameShown };
 };
+
+// Track 27 UX8: the blame view hides the History list, so it shows the notice itself.
+describe("UX8: a blame line whose commit filter mode hides", () => {
+  test("the click gives the notice in the blame view, the dock shows the commit of the line, and Clear filter selects it", async () => {
+    const { mountWorkbench, HEAD, PARENT } = await import("./inspection-workbench");
+    const w = await mountWorkbench(() => blameResult([{ oid: HEAD, time: NOW_S - DAY }, { oid: PARENT, time: NOW_S - 2 * DAY }], [{ commit: 0, count: 1 }, { commit: 1, count: 1 }], { commit: HEAD, pathBytes: b64("src/a.txt") }));
+    unmounts.push(w.unmount);
+    await w.selectCommit();
+    const box = document.querySelector<HTMLInputElement>('input[aria-label="Filter commit messages"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "Commit 0");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await key(box, "Enter");
+    await w.serve();
+    expect(document.querySelectorAll(`[data-history-list] [data-row-id="${PARENT}"]`)).toHaveLength(0);
+    await click([...document.querySelectorAll<HTMLButtonElement>('[data-slot="history-diff"] button')].find((b) => text(b) === "Blame")!);
+    await w.serve();
+    const shown = () => document.querySelector<HTMLElement>('section[data-slot="blame-view"]')!;
+    const second = shown().querySelector<HTMLElement>('[role="option"][data-line="2"]')!;
+    await click(second);
+    await w.serve();
+    const sentence = `Commit ${PARENT.slice(0, 12)} is not in the shown history.`;
+    expect(text(shown().querySelector('[data-slot="nav-notice"]')!)).toContain(sentence);
+    expect([...shown().querySelectorAll('p[role="status"]')].map(text)).toContain(sentence);
+    expect(document.activeElement === second).toBe(true);
+    const dock = () => text(document.querySelector('section[aria-label="Dock"]')!);
+    expect([dock().includes(PARENT), dock().includes("Commit 1"), dock().includes("Commit 0")]).toEqual([true, true, false]);
+
+    const clear = [...shown().querySelectorAll("button")].find((b) => text(b) === "Clear filter")!;
+    clear.focus();
+    await click(clear);
+    await w.serve();
+    expect(shown().querySelector('[data-slot="nav-notice"]')).toBeNull();
+    expect(document.activeElement === shown().querySelector('[role="option"][data-line="2"]')).toBe(true);
+    expect(document.querySelector(`[data-history-list] [data-row-id="${PARENT}"]`)?.getAttribute("aria-selected")).toBe("true");
+    expect(box.value).toBe("");
+  });
+});
 
 describe("workbench state across the blame view", () => {
   test("the Pierre pool stays mounted when the History diff leaves the dock", async () => {
@@ -748,7 +836,6 @@ describe("options re-blame the shown result (plan.md D12)", () => {
   });
 
   test("a toggle after a History refresh sends the shown result's blameId", async () => {
-    const { mountWorkbench, HEAD } = await import("./inspection-workbench");
     const results: { blameId: string }[] = [];
     const w = await mountWorkbench(() => {
       const r = blameResult([{ oid: HEAD, time: NOW_S - DAY }], [{ commit: 0, count: 2 }], { commit: HEAD, pathBytes: b64("src/a.txt") });

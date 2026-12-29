@@ -15,12 +15,13 @@ import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { distroGitHost } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslHost } from "../wsl/wsl-host";
-import { connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, holdIpc, INSIDE_WINDOW, keyEvents, MOD, stillPicture, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
 import { appendRecords, commit, copyRepo, entries, entryShape, gitText, initRepo, parseStashList, STASH_LIST, stashPush, stashRows, stateOf, writeFiles, type StashRow, type State } from "./stash-fixture";
 import { acceleratorKey, close, contrastThemeOn, ControlType, expand, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
@@ -73,7 +74,7 @@ const T = {
   restoreIndex: "Restore staged changes",
   localChanges: "The working tree has local changes. Git stops and changes nothing when the entry touches a changed file.",
   inTheWaySummary: "Untracked files are in the way.",
-  inTheWayBody: "The entry holds untracked files with these names, and these files exist:",
+  inTheWayBody: "The entry writes files at or above these paths, and other files exist there:",
   inTheWayRemedy: "Move or delete these files, then try again.",
   stagedChanges: (selector: string) => `Git cannot restore the staged state of ${selector} while other changes are staged. Nothing changed.`,
   stagedChangesRemedy: 'Commit or unstage your staged changes first. Or clear "Restore staged changes".',
@@ -159,8 +160,8 @@ const GROUP_ROOT = `document.querySelector('[data-slot=stashes-group]')`;
 const GROUP_HEADING = `(${GROUP_ROOT})?.querySelector('button')?.getAttribute('aria-label') ?? null`;
 const LISTBOX = `document.querySelector('[data-slot=stashes-group] [role=listbox]')`;
 const OPTIONS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')]`;
-// StashesGroup.tsx: the row children are the icon, then the selector, message, and relative date spans.
-const GROUP_ROWS = `${OPTIONS}.map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.textContent ?? null, label: r.getAttribute('aria-label'), selected: r.getAttribute('aria-selected') === 'true', id: r.id, tabindex: r.getAttribute('tabindex') }; })`;
+// StashesGroup.tsx: the row holds the icon, the selector span, and one span around the message and the relative date.
+const GROUP_ROWS = `${OPTIONS}.map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.firstElementChild?.textContent ?? null, label: r.getAttribute('aria-label'), selected: r.getAttribute('aria-selected') === 'true', id: r.id, tabindex: r.getAttribute('tabindex') }; })`;
 type DomRow = { selector: string | null; message: string | null; label: string | null; selected: boolean; id: string; tabindex: string | null };
 // Plan.md "Texts" row name: `{selector}, {message}, commit {commit ID}, {absolute date}`. The date is a locale form, so the check stops at the commit ID.
 const rowsOf = (dom: DomRow[]) =>
@@ -254,14 +255,14 @@ async function emulate(c: Cdp, scheme: Exclude<Scheme, "windows-contrast">): Pro
   await settle(c);
 }
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -362,7 +363,7 @@ function threeParts(repo: string, count: number): string[] {
 }
 
 describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actions", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {
@@ -374,19 +375,17 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The 012 discovery form: without `ARBARETO_APP_DIR`, no case starts an app. The installed package does not hold feature 015.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
@@ -419,7 +418,7 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
@@ -1281,12 +1280,11 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
     caseTimeout(60),
   );
 
-  const inside = "const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;";
   // The group, the menu, the Drop dialog, the Apply popover, and the Stash panel lie inside the window with no horizontal overflow.
   async function geometry(s: Session, label: string, repo: string, row: StashRow, before: State): Promise<void> {
     const box = async (what: string, expression: string) => {
       await settle(s.c);
-      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean } | null>(`(() => { ${inside} const e = ${expression}; if (!e) return null; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
+      const r = await s.c.evaluate<{ inside: boolean; overflow: boolean } | null>(`(() => { ${INSIDE_WINDOW} const e = ${expression}; if (!e) return null; return { inside: inside(e.getBoundingClientRect()), overflow: e.scrollWidth > e.clientWidth }; })()`);
       console.log(`GEOMETRY ${TASK}: ${label} ${what} ${js(r)}`);
       expect({ label, what, r }).toEqual({ label, what, r: { inside: true, overflow: false } });
     };
@@ -1359,13 +1357,14 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         const { repo, h, row, before } = themeRepo(`k-scale-${size}`);
         const s = await session(`scale-${size}`, repo, headShown(h));
         try {
+          await assertTextScale(s.c, `${TASK} ${id}`, size);
           await groupIs(s, [row], "one entry");
           await geometry(s, `${size}%`, repo, row, before);
           await toStashes(s);
           await press(s.c, "F10", MOD.Shift);
           await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === T.apply);
           // 004 plan.md D16: a menu taller than the space beside its row scrolls. Chromium ScrollIntoView rounds to whole device pixels, so an item edge can pass the popup edge by at most 0.5 device pixel.
-          const geometryOf = `(() => { ${inside} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r }; })()`;
+          const geometryOf = `(() => { ${INSIDE_WINDOW} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r }; })()`;
           const highlighted = `(${MENU})?.querySelector('[role=menuitem][data-highlighted]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
           const outside: string[] = [];
           for (const [index, label] of MENU_LABELS.entries()) {

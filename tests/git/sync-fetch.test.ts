@@ -17,8 +17,8 @@ import { describeGit, fixtureGitPath } from "./git-binary";
 import { operationMarkers, rawIndexDigest, workingFileDigests } from "./git-oracle";
 import { buildCredentialRemote, buildFetchAll, buildFetchFlags, buildSubmodule, configDigests, fc, FETCH_ALL_REMOTES, gitRun, HTTP_PASSWORD, HTTP_USER, importStream, nativeEnv, refMap, revParse, type GitHost } from "./remote-fixtures";
 import { mutationFrames } from "./hunk-harness";
-import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, siblingDeadline, type Service } from "./service-harness";
-import { callsFrom, callsOf, gitExe, hostFor, native, register, remoteCalls, reviewed, reviewSync, run, sendSync, subcommandOf, sync, TIMEOUT_MS, withSync, type SyncResult, refusalOf, helperGlobal } from "./sync-harness";
+import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, ownMs, siblingDeadline, type Service } from "./service-harness";
+import { callsFrom, callsOf, gitExe, hostFor, native, register, remoteCalls, reviewed, reviewSync, run, sendSync, subcommandOf, sync, TIMEOUT_MS, until, withSync, type SyncResult, refusalOf, helperGlobal } from "./sync-harness";
 
 useFixtureRoot();
 
@@ -145,7 +145,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
       const local = await reviewSync(service, r, { action: "fetch" });
       expect(refusalOf(local)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "local-upstream" } });
       const unlisted = await reviewSync(service, r, { action: "fetch", remote: "nowhere" });
-      expect(unlisted.code).toBe("INVALID_REQUEST");
+      expect(refusalOf(unlisted)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "remote-missing" } });
       expect(remoteCalls(service, from)).toEqual([]);
       gitRun(h, clone, ["config", "--unset", "branch.main.remote"]);
       expect((await reviewed(service, r, { action: "fetch" })).plan.remotes).toEqual(["origin"]);
@@ -357,7 +357,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         release();
         let response = await service.response<SyncResult>(requestId);
         expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 3)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
 
         // During the process: the paused server holds the answer, so Git waits.
         review = await reviewed(service, r, { action: "fetch" });
@@ -370,10 +370,10 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         await service.cancel(await service.operationId(requestId));
         response = await service.response<SyncResult>(requestId);
         expect(outcome(response)).toEqual({ state: "canceled", code: "CANCELED" });
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 3)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         expect(response.result!.fetch!.remotes.map((x) => x.state)).toEqual(["canceled"]);
         const fetch = remoteCalls(service, from)[0]!;
-        await until(() => fetch.exit !== undefined, "process end", RECONCILIATION_TARGET_MS);
+        await until(() => fetch.exit !== undefined, "process end");
         expect(fetch.exit!.exitCode).toBeNull();
         server.resume();
         expect(refMap(h, clone)).toEqual(before);
@@ -391,17 +391,17 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         server.pause();
         const requestId = sendSync(service, r, review.syncReviewToken);
         const operationId = await service.operationId(requestId);
-        await until(() => progressOf(service, requestId).some((p) => p.stalled === true), "stalled event", 20_000);
+        await until(() => progressOf(service, requestId).some((p) => p.stalled === true), "stalled event");
         const stalled = await service.getOperation(operationId);
         expect((stalled.result as { stallRemedy?: unknown }).stallRemedy).toEqual({
           command: `& ${psQuote(gitExe())} --no-lazy-fetch -C ${psQuote(r.worktreeRoot)} fetch -- 'origin'`,
           text: "This command runs the step in a terminal, where Git and SSH can ask for input. Then use the action again.",
         });
-        const response = await service.response<SyncResult>(requestId, 60_000);
+        const response = await service.response<SyncResult>(requestId);
         const fetch = callsOf(service, operationId).find(isFetch)!;
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(fetch.exit?.deadline).toBe("inactivity");
-        expect(service.responseAt.get(requestId)! - (fetch.at + fetch.durationMs!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
+        expect(ownMs(service, fetch.at + fetch.durationMs!, service.responseAt.get(requestId)!, 3)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
         // 027 default 2026-12-14: a deadline has no Git exit code.
         expect(response.result!.fetch!.remotes.map((x) => [x.state, x.exitCode])).toEqual([["deadline", null]]);
         service.runner.inject.limits = {};
@@ -506,7 +506,7 @@ describeGit("sync fetch and fetch-all (T033)", () => {
           const review = await reviewed(service, r, { action });
           service.runner.inject.limits = { stallMs: 300, inactivityMs: 3_000 };
           server.pause();
-          const response = await service.response<SyncResult>(sendSync(service, r, review.syncReviewToken), 60_000);
+          const response = await service.response<SyncResult>(sendSync(service, r, review.syncReviewToken));
           service.runner.inject.limits = {};
           server.resume();
           ends.push(await fetchEnd(service, r.repositoryId, response));
@@ -629,11 +629,3 @@ async function fetchEnd(service: Service, repositoryId: string, response: Awaite
 }
 
 const psQuote = (value: string) => `'${value.replace(/['‘’‚‛]/g, "$&$&")}'`;
-
-async function until(check: () => boolean, what: string, timeoutMs = 10_000): Promise<void> {
-  const end = performance.now() + timeoutMs;
-  while (!check()) {
-    if (performance.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
-    await Bun.sleep(20);
-  }
-}

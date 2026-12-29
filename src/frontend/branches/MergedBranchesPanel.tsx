@@ -9,10 +9,11 @@ import type { BridgeResponse, createBridge } from "../bridge";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { DockedPanel } from "../components/docked-panel";
 import { RUNNING_REASON } from "../components/running-tooltip";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { MERGED, OUTCOME, REASONS, refusalText } from "./texts";
 
 // Feature 017 spec FR-030 to FR-039, plan.md D5 and D12 (G20, G31 to G36, G31a, G31b, G33a to G33e, G34a, G34b, G35a), data-model §3, board B3.
@@ -97,20 +98,19 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
   const list = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
+  const mounted = useShownForm(true);
   const latest = useRef({ target, askTrust });
   latest.current = { target, askTrust };
   const repositoryId = target()?.repositoryId ?? null;
 
-  const send = (payload: Parameters<MergedBranchesPanelProps["bridge"]["reviewWorkbench"]>[1]) => {
-    const t = latest.current.target();
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(latest.current.target() ?? t, payload), WORKBENCH_TRUST["delete-merged-branches"], latest.current.askTrust);
-  };
+  const send = (payload: Parameters<MergedBranchesPanelProps["bridge"]["reviewWorkbench"]>[1]) =>
+    reviewHere(() => latest.current.target(), (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST["delete-merged-branches"], latest.current.askTrust, () => mounted.current !== null);
 
   // Plan.md D5: the open review gives the rows and no token. The newest request wins.
   useEffect(() => {
     const mine = ++seq.current;
-    void send({ action: "delete-merged-branches", target: branch.ref })?.then((response) => {
-      if (mine === seq.current) setReview(reviewOf(response, name));
+    void send({ action: "delete-merged-branches", target: branch.ref }).then((response) => {
+      if (response !== null && mine === seq.current) setReview(reviewOf(response, name));
     });
     // `send` reads the newest target and trust callback through a ref.
   }, [bridge, repositoryId, branch.ref, name, readKey, epoch]);
@@ -187,7 +187,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
     const line = done !== null ? null : response.code === "STALE_REVIEW" ? await staleLine(plan, refs) : null;
     setRunning(false);
     // Only a rejected run did not start. Any other run without its lists states its code.
-    const failed = response.state === "rejected" ? refusalText(response, name) : OUTCOME.failed(MERGED.confirm, response.code ?? response.state);
+    const failed = response.state === "rejected" ? refusalText(response, name) : OUTCOME.failed(MERGED.confirm, response);
     setOutcome(done ?? { line: line ?? failed, lists: null });
     setEpoch((e) => e + 1);
   }
@@ -221,7 +221,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
           {rows.length === 0 ? null : (
             <div ref={list} role="group" aria-label={MERGED.title(name)} className="flex flex-col" onKeyDown={rove}>
               {rows.map((row, i) => {
-                const note = row.reason !== null ? (REASONS[row.reason]?.({ worktree: row.worktree }, short(row.ref)) ?? row.reason) : row.defaultOf !== null ? MERGED.defaultOf(row.defaultOf) : null;
+                const note = row.reason !== null ? (REASONS[row.reason]?.({ worktree: row.worktree, operation: row.operation }, short(row.ref)) ?? row.reason) : row.defaultOf !== null ? MERGED.defaultOf(row.defaultOf) : null;
                 const noteId = `${row.ref}-note`;
                 return (
                   <label key={row.ref} className="list-row flex min-w-0 items-start gap-2 px-2 py-0.5">

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import { compareParts, OTHER_VERSION, VERSION, versionParts } from "../contracts/git-version";
 import { REGISTER_VERSION_BYTES } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
 import { WSL_MINIMUM_GIT_VERSION } from "../contracts/wsl-route";
@@ -14,22 +15,6 @@ export type GitAdmission =
   | { admission: "admitted"; detectedVersion: string; minimumVersion: string; qualification: "unverified" }
   | { admission: "unsupported"; gitCode: "GIT_UNSUPPORTED"; detectedVersion?: string; minimumVersion: string; qualification: "unverified" }
   | { gitCode: "GIT_UNAVAILABLE"; minimumVersion: string; qualification: "unverified" };
-
-const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:\.windows\.(\d+))?$/;
-// T412 and T413: the image header decides the build, so any suffix passes, as in `checkWslVersion`. The register `version` field is printable ASCII.
-const OTHER_VERSION = /^(\d+)\.(\d+)\.(\d+)[\x21-\x7e]*$/;
-
-// Numeric parts of a version. The Windows rule needs `windows.N`. The other rule compares `major.minor.patch`.
-function versionParts(version: string, windows: boolean): bigint[] | null {
-  if (!windows) return OTHER_VERSION.exec(version)?.slice(1, 4).map(BigInt) ?? null;
-  const m = VERSION.exec(version);
-  return m && m[4] !== undefined ? m.slice(1, 5).map(BigInt) : null;
-}
-
-function compare(a: bigint[], b: bigint[]): number {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
-  return 0;
-}
 
 const WINDOWS_PARTS = versionParts(WINDOWS_MINIMUM, true)!;
 const OTHER_PARTS = versionParts(WSL_MINIMUM_GIT_VERSION, false)!;
@@ -62,6 +47,6 @@ export function admitGitProbe(output: string | null, windows = isWindows): GitAd
   const detectedVersion = token !== undefined && token.length <= REGISTER_VERSION_BYTES && (windows ? VERSION : OTHER_VERSION).test(token) ? token : undefined;
   const unsupported = { admission: "unsupported" as const, gitCode: "GIT_UNSUPPORTED" as const, ...(detectedVersion ? { detectedVersion } : {}), ...base };
   const parts = detectedVersion === undefined ? null : versionParts(detectedVersion, windows);
-  if (!parts || compare(parts, windows ? WINDOWS_PARTS : OTHER_PARTS) < 0) return unsupported;
+  if (!parts || compareParts(parts, windows ? WINDOWS_PARTS : OTHER_PARTS) < 0) return unsupported;
   return { admission: "admitted", detectedVersion: detectedVersion!, ...base };
 }

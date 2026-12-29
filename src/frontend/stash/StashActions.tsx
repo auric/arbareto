@@ -20,7 +20,8 @@ import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { reviewHere, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
+import { UNCHECKED } from "../sync/conflict-texts";
 import { stashOutcome, withLock, type StashAction, type StashOutcome, type StashRunFacts } from "./outcome";
 import type { StashEntry, StashList } from "./StashesGroup";
 import { APPLY, BRANCH, DROP, MENU, OUTCOME, REFUSAL, RUN_TEXTS } from "./texts";
@@ -32,7 +33,7 @@ type Target = { repositoryId: string; repositoryGeneration: number };
 type Payload = Parameters<Bridge["reviewWorkbench"]>[1];
 export type InTheWay = { paths: string[]; more: number };
 /** The reviewed plan (data-model §6). The title, the entry line, and the outcome texts read `selector` and `message`. */
-type Plan = { selector: string; message: string; localChanges: boolean; start: string | undefined };
+type Plan = { selector: string; message: string; localChanges: boolean; start: string | undefined; ignoredReplaced: number; laterUnchecked: boolean };
 
 type Overlay =
   | { kind: "apply"; pop: boolean; entry: StashEntry; anchor: Element | null; restoreIndex: boolean; token: string | null; plan: Plan | null; refusal: string | null; staged: boolean; inTheWay: InTheWay | null }
@@ -60,7 +61,7 @@ function reviewedOf(response: BridgeResponse): { plan: Plan; token: string } | n
   const r = isObject(response.result) ? response.result : {};
   const p = isObject(r.plan) ? r.plan : {};
   if (response.state !== "succeeded" || typeof r.workbenchToken !== "string" || typeof p.selector !== "string" || typeof p.message !== "string") return null;
-  return { token: r.workbenchToken, plan: { selector: p.selector, message: p.message, localChanges: p.localChanges === true, start: typeof p.start === "string" ? p.start : undefined } };
+  return { token: r.workbenchToken, plan: { selector: p.selector, message: p.message, localChanges: p.localChanges === true, start: typeof p.start === "string" ? p.start : undefined, ignoredReplaced: typeof p.ignoredReplaced === "number" ? p.ignoredReplaced : 0, laterUnchecked: p.laterUnchecked === true } };
 }
 export const inTheWayOf = (response: BridgeResponse): InTheWay | null => {
   const r = isObject(response.result) ? response.result : {};
@@ -97,6 +98,8 @@ function refusalOf(response: BridgeResponse, name = ""): string | null {
           return `${REFUSAL.path} ${REFUSAL.nothingChanged}`;
         case "local-changes":
           return BRANCH["local-changes"];
+        case "dirty-tree":
+          return APPLY["dirty-tree"];
         case "name-exists":
           return BRANCH["name-exists"](name);
         case "invalid-name":
@@ -108,7 +111,7 @@ function refusalOf(response: BridgeResponse, name = ""): string | null {
   return null;
 }
 // A refusal with no approved stash text takes the 004 code form.
-const refusalText = (response: BridgeResponse, name = "") => refusalOf(response, name) ?? withLock(response, fallbackText(response, name));
+const refusalText = (response: BridgeResponse, action: keyof typeof RUN_TEXTS, name = "") => refusalOf(response, name) ?? withLock(response, fallbackText(response, name, ["stash", RUN_TEXTS[action][0]]));
 
 // Plan.md D10 0.1.8 flow (T117, T118). Terminal states that keep the panel or the popover open.
 export const REFUSED_STATES: readonly string[] = ["rejected", "failed", "canceled"];
@@ -130,7 +133,7 @@ export function runRefusalOf(response: BridgeResponse, name: string): string | n
 function branchRunText(response: BridgeResponse, name: string): string {
   const r = isObject(response.result) ? response.result : {};
   if (inputRefusalOf(response) === "name-exists" && typeof r.ref === "string") return BRANCH["name-exists"](shortRef(r.ref));
-  return runRefusalOf(response, RUN_TEXTS["stash-branch"][0]) ?? refusalText(response, name);
+  return runRefusalOf(response, RUN_TEXTS["stash-branch"][0]) ?? refusalText(response, "stash-branch", name);
 }
 /** The F6 run options: the run with its fallback, the first step phase, the close rule, and the text of a refused run. */
 type RunFlow = { send(onProgress: OnProgress): Promise<BridgeResponse>; phase: string; close(): void; refused(response: BridgeResponse): string };
@@ -156,13 +159,12 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
 
   // Latest wins: a newer review, an opened or closed overlay, or another repository drops the pending response.
   async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void): Promise<boolean> {
-    const t = target();
-    if (t === null) return false;
+    if (target() === null) return false;
     const mine = ++seq.current;
-    const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
-    const latest = mine === seq.current && target()?.repositoryId === t.repositoryId;
-    if (latest) apply(response);
-    return latest;
+    const response = await reviewHere(target, (t) => bridge.reviewWorkbench(t, payload), WORKBENCH_TRUST[payload.action], askTrust, () => mine === seq.current);
+    if (response === null || mine !== seq.current || target() === null) return false;
+    apply(response);
+    return true;
   }
   const show = (next: Overlay | null) => {
     seq.current++;
@@ -214,7 +216,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       const inTheWay = inTheWayOf(response);
       const staged = response.code === "WORKBENCH_UNAVAILABLE" && isObject(response.result) && response.result.reason === "staged-changes";
       // The popover title shows the list selector until a plan returns, so the refusal names the same selector.
-      const refusal = inTheWay !== null ? APPLY.inTheWaySummary : staged ? APPLY["staged-changes"](entry.selector) : refusalText(response);
+      const refusal = inTheWay !== null ? APPLY.inTheWaySummary : staged ? APPLY["staged-changes"](entry.selector) : refusalText(response, pop ? "stash-pop" : "stash-apply");
       setOverlay((o) =>
         o?.kind === "apply" && o.entry.oid === entry.oid && o.restoreIndex === restoreIndex
           ? reviewed !== null
@@ -241,7 +243,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     if (reviewed !== null) return { ...o, token: reviewed.token, plan: reviewed.plan, refusal: null, detail: false, inTheWay: null };
     const inTheWay = inTheWayOf(response);
     const reason = isObject(response.result) ? response.result.reason : undefined;
-    return { ...o, token: null, plan: null, refusal: inTheWay === null ? refusalText(response) : REFUSAL.checkoutSummary, detail: reason === "local-changes", inTheWay };
+    return { ...o, token: null, plan: null, refusal: inTheWay === null ? refusalText(response, "stash-branch") : REFUSAL.checkoutSummary, detail: reason === "local-changes", inTheWay };
   };
   // The open review checks no name, so a name edit sends no review.
   function reviewBranch(entry: StashEntry) {
@@ -261,17 +263,20 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     const mine = ++seq.current;
     const open = () => seq.current === mine;
     const { entry, name, token } = o;
+    const { ignoredReplaced, laterUnchecked } = o.plan;
     setOverlay({ ...o, pending: true, nameRefusal: null, failure: null });
     const facts: StashRunFacts = { oid: entry.oid, selector: o.plan.selector, branch: name, ...(o.plan.start === undefined ? {} : { start: o.plan.start }) };
     const runWith = (workbenchToken: string, onProgress: OnProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken, start: true, name }, onProgress);
-    // The refused review of the one fallback.
+    // The review of the one fallback that stops the run.
     let stopped: BridgeResponse | null = null;
     const send = async (onProgress: OnProgress) => {
       const first = await runWith(token, onProgress);
       if (!fallbackOf(first) || !open()) return first;
-      const again = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust);
+      const again = await reviewHere(target, (now) => bridge.reviewWorkbench(now, { action: "stash-branch", stash: entry.oid, name: null }), WORKBENCH_TRUST["stash-branch"], askTrust, open);
+      if (again === null) return first;
       const reviewed = reviewedOf(again);
-      if (!open() || reviewed === null) {
+      // A sentence that the popover did not show needs another confirm.
+      if (!open() || reviewed === null || reviewed.plan.ignoredReplaced !== ignoredReplaced || reviewed.plan.laterUnchecked !== laterUnchecked) {
         stopped = again;
         return first;
       }
@@ -306,7 +311,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     onNotice(INTEGRATE.pending);
     void reviewLatest({ action: "stash-drop", stash: entry.oid }, (response) => {
       const reviewed = reviewedOf(response);
-      if (reviewed === null) return onNotice(refusalText(response));
+      if (reviewed === null) return onNotice(refusalText(response, "stash-drop"));
       onNotice(null);
       show({ kind: "drop", entry, anchor, token: reviewed.token, plan: reviewed.plan });
     }).then((applied) => {
@@ -420,7 +425,7 @@ export function PathList({ inTheWay, body, remedy }: { inTheWay: InTheWay; body:
   return (
     <div className="flex min-h-0 flex-col gap-1">
       {body === null ? null : <p id={id}>{body}</p>}
-      <ul aria-labelledby={body === null ? undefined : id} className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+      <ul aria-labelledby={body === null ? undefined : id} className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
         {inTheWay.paths.map((path) => (
           <li key={path} className="break-all">
             {path}
@@ -441,6 +446,13 @@ function Refusal({ text }: { text: string }) {
     </p>
   );
 }
+
+const Replaced = ({ plan }: { plan: Plan | null }) => (
+  <>
+    {plan === null || plan.ignoredReplaced === 0 ? null : <p>{APPLY.ignoredReplaced(plan.ignoredReplaced)}</p>}
+    {plan?.laterUnchecked ? <p>{UNCHECKED}</p> : null}
+  </>
+);
 
 type PopoverParts = { finalFocus(): HTMLElement | boolean; onConfirm(): void; onCancel(): void };
 
@@ -476,6 +488,7 @@ function ApplyPopover({ o, finalFocus, onChange, onConfirm, onCancel }: PopoverP
         </div>
         {o.pop ? <p>{APPLY.popNote}</p> : null}
         {ready && o.plan?.localChanges === true ? <p>{APPLY.localChanges}</p> : null}
+        <Replaced plan={o.plan} />
         {o.refusal === null ? null : <Refusal text={o.refusal} />}
         {o.staged ? <p>{APPLY.stagedChangesRemedy}</p> : null}
         {o.inTheWay === null ? null : <PathList inTheWay={o.inTheWay} body={APPLY.inTheWayBody} remedy={APPLY.inTheWayRemedy} />}
@@ -526,6 +539,7 @@ function BranchPopover({ o, finalFocus, onChange, onConfirm, onCancel }: Popover
           </div>
         )}
         <p>{BRANCH.info(shortId(o.entry.parents[0] ?? ""))}</p>
+        <Replaced plan={o.plan} />
         {runFailure === null ? null : <Refusal text={runFailure} />}
         {o.detail ? <p>{BRANCH.localChangesDetail}</p> : null}
         {/* The checkout check and the parent-3 check give the same refusal form, so no body names the cause. */}

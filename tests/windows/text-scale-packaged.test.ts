@@ -13,8 +13,9 @@ import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { release } from "node:os";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
-import { connectPage, freePort, type Cdp } from "./cdp";
-import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { processEntries } from "../git/win32";
+import { assertTextScale, connectPage, freePort, type Cdp } from "./cdp";
+import { appEnv, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { MAX_WAIT_MS } from "./uia";
 
 for (const helper of ["./cdp.ts", "./installed-app.ts"]) printOrigin(helper, import.meta.dir);
@@ -27,7 +28,6 @@ const WINDOW_TITLE = "Arbareto";
 // Microsoft Learn "GetDpiForWindow": 96 is the DPI of scale 100%.
 const BASE_DPI = 96;
 const TEXT_UNITS = 256;
-const POLL_MS = 100;
 
 const { ptr: P, i32, u32 } = FFIType;
 const open = () =>
@@ -74,14 +74,14 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
-  afterAll(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  afterAll(stopOwned, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason = installed === null ? (discovery as { skip: string }).skip : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} installed app: ${reason}`);
 
@@ -99,11 +99,7 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
       const c = await connectPage(port, MAX_WAIT_MS);
       sockets.add(c);
 
-      const TEXT_SCALE = `document.documentElement.style.getPropertyValue('--text-scale')`;
-      let textScale = "";
-      for (const end = performance.now() + MAX_WAIT_MS; (textScale = await c.evaluate<string>(TEXT_SCALE)) === ""; await Bun.sleep(POLL_MS)) {
-        if (performance.now() >= end) throw new Error(`--text-scale stayed empty for ${MAX_WAIT_MS} ms`);
-      }
+      const textScale = await assertTextScale(c, TASK, size);
       const windows = topWindows(app.pid, WINDOW_TITLE);
       expect(windows.length).toBe(1);
       const dpi = win().GetDpiForWindow(windows[0]!);
@@ -112,7 +108,6 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
       console.log(`RECORD ${TASK}: os=${release()} webview2=${product} textSize=${size}% dpi=${dpi} dpr=${page.dpr} inner=${page.width}x${page.height} --text-scale=${textScale}`);
 
       expect(Math.fround(page.dpr)).toBe(Math.fround(dpi / BASE_DPI));
-      expect(Number(textScale)).toBe(size / 100);
     },
     2 * MAX_WAIT_MS + 2 * PROBE_TIMEOUT_MS + 2 * WAIT_MS,
   );

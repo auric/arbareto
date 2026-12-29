@@ -9,7 +9,7 @@ import { act, type ReactNode } from "react";
 import { SearchHistoryResult } from "../../src/contracts/envelope";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { createFake, oid, operationIdOf, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
+import { createFake, oid, operationIdOf, stubLayout, stubListWidth, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 import { keyboardFocus, tooltipText } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/HistoryFilter.tsx", import.meta.dir);
@@ -17,6 +17,7 @@ registerDom();
 const { createRoot } = await import("react-dom/client");
 const { HistoryList } = await import("../../src/frontend/history/HistoryList");
 const { createHistoryView } = await import("../../src/frontend/state/history-view");
+type HistoryViewStore = ReturnType<typeof createHistoryView>;
 
 let restore: () => void = () => {};
 beforeAll(() => void (restore = stubLayout(800)));
@@ -44,12 +45,13 @@ const text = (element: Element | null) => (element?.textContent ?? "").replace(/
 
 async function mount(options: FakeOptions) {
   const fake = createFake(options);
-  const view = createHistoryView(fake.bridge, TARGET);
-  const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" onSelect={() => {}} onScope={() => {}} />);
+  let openHistory = fake.bridge.openHistory;
+  const view = createHistoryView({ ...fake.bridge, openHistory: (...args) => openHistory(...args) }, TARGET);
+  const host = await show(<HistoryList view={view} entries={[]} density="compact" onSelect={() => {}} onScope={() => {}} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   const input = host.querySelector<HTMLInputElement>('input[aria-label="Filter commit messages"]')!;
-  return { fake, view, host, input };
+  return { fake, view, host, input, gate: (next: typeof openHistory) => void (openHistory = next) };
 }
 async function type(input: HTMLInputElement, value: string) {
   await act(async () => {
@@ -336,7 +338,7 @@ describe("Windows text size (014 T067)", () => {
   test("the filter is 256 DIPs times --text-scale wide and can shrink; the name and tooltip keep the full text", async () => {
     const { input } = await mount({ total: 30, loaded: 30 });
     const classes = input.className.split(" ");
-    expect(classes).toContain("w-[calc(256px*var(--text-scale))]");
+    expect(classes).toContain("w-[max(calc(256px*var(--text-scale)),19em)]");
     expect(classes).toContain("min-w-0");
     expect(classes.filter((c) => /^w-\d/.test(c))).toEqual([]);
     for (const wrapper of [input.parentElement!, input.parentElement!.parentElement!]) {
@@ -347,12 +349,240 @@ describe("Windows text size (014 T067)", () => {
   });
 
   test("the author cap is 192 DIPs times --text-scale, and the option name holds the full author", async () => {
-    const { host } = await mount({ total: 30, loaded: 30 });
+    const restoreWidth = stubListWidth(1000);
+    const { host } = await mount({ total: 30, loaded: 30 }).finally(restoreWidth);
     const authors = [...host.querySelectorAll<HTMLElement>("[data-row-id] span")].filter((s) => s.textContent === "Ada");
     expect(authors.length).toBeGreaterThan(0);
     for (const author of authors) {
-      expect(author.className.split(" ")).toContain("max-w-[calc(192px*var(--text-scale))]");
+      expect(author.className.split(" ")).toContain("max-w-[max(calc(192px*var(--text-scale)),14em)]");
       expect(author.closest('[role="option"]')!.getAttribute("aria-label")).toContain("Ada");
     }
+  });
+});
+
+// Track 27 UX10: the history view owns the text of the box.
+describe("UX10: the box says what the list shows, or holds the text that the user types", () => {
+  const BASE: FakeOptions = { total: 100, loaded: 100, matches: (i) => i % 10 === 0 };
+  const applied = async (options: FakeOptions = BASE) => {
+    const m = await mount(options);
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    expect(m.view.getState().search).toMatchObject({ text: "Commit", state: "finished" });
+    return m;
+  };
+  const run = async (action: () => unknown) => {
+    await act(async () => void (await action()));
+    await settle();
+  };
+
+  test("a search that the store starts shows its text", async () => {
+    const { view, input } = await mount(BASE);
+    await run(() => view.search("Commit", "filter"));
+    expect(input.value).toBe("Commit");
+  });
+
+  test("a refresh and a scope switch keep typed text that has no search yet", async () => {
+    const { view, input } = await mount(BASE);
+    await type(input, "Com");
+    await run(() => view.refresh());
+    expect([input.value, view.getState().search]).toEqual(["Com", null]);
+    await run(() => view.setScope("current"));
+    expect([input.value, view.getState().search]).toEqual(["Com", null]);
+  });
+
+  test("a path filter and its end keep typed text that has no search yet", async () => {
+    const { view, input } = await mount(BASE);
+    await type(input, "Com");
+    await run(() => view.setPaths(["a.txt"]));
+    expect(input.value).toBe("Com");
+    await run(() => view.clearPaths());
+    expect(input.value).toBe("Com");
+  });
+
+  test("a typed character renders no list row again", async () => {
+    const { view, input } = await mount(BASE);
+    const before = view.getState();
+    await type(input, "C");
+    expect(input.value).toBe("C");
+    expect(view.getState()).toBe(before);
+  });
+
+  for (const [name, open] of [["another repository", (view: HistoryViewStore) => view.open("all", false)], ["a repository close", (view: HistoryViewStore) => view.close()]] as const)
+    test(`${name} empties the box, applied or not`, async () => {
+      const first = await applied();
+      await run(() => open(first.view));
+      expect([first.input.value, first.view.getState().search]).toEqual(["", null]);
+      const second = await mount(BASE);
+      await type(second.input, "Com");
+      await run(() => open(second.view));
+      expect(second.input.value).toBe("");
+    });
+
+  test("Clear filter in the notice empties the box", async () => {
+    const { view, input, host } = await applied();
+    await run(() => view.goToOid(oid(5)));
+    const clear = [...host.querySelectorAll<HTMLElement>('[data-slot="nav-notice"] button')].find((b) => text(b) === "Clear filter")!;
+    await act(async () => clear.click());
+    await settle();
+    expect([input.value, view.getState().search, view.getState().selection?.id]).toEqual(["", null, oid(5)]);
+  });
+
+  test("Escape empties the box and shows the full history", async () => {
+    const { view, input } = await applied();
+    await key(input, "Escape");
+    expect([input.value, view.getState().search]).toEqual(["", null]);
+  });
+
+  test("Back and Forward keep typed text that is not applied; without such text the box shows the applied filter", async () => {
+    const { view, input } = await mount(BASE);
+    await act(async () => (view.select(oid(10), 10), view.select(oid(20), 20)));
+    await type(input, "Com");
+    await run(() => view.back());
+    expect([input.value, view.getState().search]).toEqual(["Com", null]);
+    await type(input, "Commit");
+    await key(input, "Enter");
+    await run(() => view.forward());
+    expect([input.value, view.getState().search?.text]).toEqual(["Commit", "Commit"]);
+  });
+
+  // The open of the new view waits until `open()`.
+  const refreshing = async (first: (m: Awaited<ReturnType<typeof mount>>) => Promise<void>) => {
+    const m = await mount(BASE);
+    await first(m);
+    const now = m.fake.bridge.openHistory;
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    m.gate(async (...args) => (await gate, now(...args)));
+    await act(async () => void m.view.refresh());
+    await settle();
+    expect(m.view.getState().opening).toBe(true);
+    return { ...m, open: () => run(open) };
+  };
+
+  test("Enter during a refresh runs the search when the view is open", async () => {
+    const m = await refreshing(async () => {});
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    await m.open();
+    expect(m.view.getState().search).toMatchObject({ text: "Commit", state: "finished" });
+    expect(m.input.value).toBe("Commit");
+  });
+
+  test("the newest filter action during a refresh wins over the older one and over the filter before the refresh", async () => {
+    const m = await refreshing(async ({ input }) => {
+      await type(input, "Commit");
+      await key(input, "Enter");
+    });
+    await type(m.input, "Commit 1");
+    await key(m.input, "Enter");
+    await key(m.input, "Escape");
+    await m.open();
+    expect([m.input.value, m.view.getState().search]).toEqual(["", null]);
+  });
+
+  test("Escape and deleted text during a refresh empty the box at once", async () => {
+    for (const empty of [(m: { input: HTMLInputElement }) => key(m.input, "Escape"), (m: { input: HTMLInputElement }) => type(m.input, "")]) {
+      const m = await refreshing(async () => {});
+      await type(m.input, "Commit");
+      await key(m.input, "Enter");
+      await empty(m);
+      expect(m.input.value).toBe("");
+      await m.open();
+      expect([m.input.value, m.view.getState().search]).toEqual(["", null]);
+    }
+  });
+
+  test("Back during a refresh does not empty the box of an applied filter", async () => {
+    const m = await refreshing(async ({ input }) => {
+      await type(input, "Commit");
+      await key(input, "Enter");
+    });
+    await act(async () => void m.view.back());
+    expect(m.input.value).toBe("Commit");
+    await m.open();
+    expect([m.input.value, m.view.getState().search?.text]).toEqual(["Commit", "Commit"]);
+  });
+
+  test("a repository switch drops an Enter that waits", async () => {
+    const m = await refreshing(async () => {});
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    await act(async () => void m.view.open("all", false));
+    await settle();
+    await m.open();
+    expect([m.input.value, m.view.getState().search, m.view.getState().opening]).toEqual(["", null, false]);
+  });
+
+  // One table for the rule: the box shows the draft, else the applied filter, and the applied filter is the last one that the service got.
+  type Step = [action: string, box: string, applied: string | null, shows?: string];
+  const SEQUENCES: [name: string, options: Partial<FakeOptions>, steps: Step[]][] = [
+    ["Enter during a load, Back, Forward", { hold: { load: true, cancel: true } }, [["type Commit", "Commit", null], ["enter", "Commit", null], ["back", "Commit", null], ["forward", "Commit", null], ["end load", "Commit", "Commit"], ["back", "Commit", "Commit"]]],
+    ["Enter during a load, refresh", { hold: { load: true, cancel: true } }, [["type Commit", "Commit", null], ["enter", "Commit", null], ["refresh", "Commit", "Commit"], ["escape", "", null]]],
+    ["Enter during a load, path filter", { hold: { load: true, cancel: true } }, [["type Commit", "Commit", null], ["enter", "Commit", null], ["path", "Commit", null], ["end load", "Commit", "Commit"]]],
+    ["Cancel, refresh, path filter, Enter", { hold: { search: true } }, [["type Commit", "Commit", null], ["enter", "Commit", "Commit"], ["cancel", "Commit", null, "Search stopped"], ["refresh", "Commit", null, "Search stopped"], ["path", "Commit", ""], ["refresh", "Commit", ""], ["show all files", "Commit", null, "Search stopped"], ["enter", "Commit", "Commit"]]],
+    ["a refused text keeps its reason", {}, [["type a\\Eb", "a\\Eb", null], ["enter", "a\\Eb", null, "\\E"], ["refresh", "a\\Eb", null, "\\E"], ["back", "a\\Eb", null, "\\E"], ["type Commit", "Commit", null], ["enter", "Commit", "Commit"]]],
+    ["Blame and return, refresh, new text, refresh", {}, [["type Commit", "Commit", null], ["enter", "Commit", "Commit"], ["blame return", "Commit", "Commit"], ["refresh", "Commit", "Commit"], ["type Com", "Com", null], ["back", "Com", null], ["blame return", "Com", null], ["refresh", "Com", null], ["enter", "Com", "Com"]]],
+    ["a chip", {}, [["author", "", ""], ["type Commit", "Commit", null, "Search stopped"], ["refresh", "Commit", null, "Search stopped"], ["enter", "Commit", "Commit"], ["type Com", "Com", null, "Search stopped"], ["remove chip", "Com", null], ["enter", "Com", "Com"]]],
+  ];
+  for (const [name, options, steps] of SEQUENCES)
+    test(`box and applied filter: ${name}`, async () => {
+      const m = await mount({ ...BASE, ...options, ...(options.hold?.load ? { loaded: 30 } : {}) });
+      await act(async () => (m.view.select(oid(10), 10), m.view.select(oid(20), 20)));
+      if (options.hold?.load) {
+        await act(async () => void m.view.end());
+        expect(m.view.getState().load).not.toBeNull();
+      }
+      const actions: Record<string, () => unknown> = {
+        enter: () => key(m.input, "Enter"),
+        escape: () => key(m.input, "Escape"),
+        back: () => act(async () => void m.view.back()),
+        forward: () => act(async () => void m.view.forward()),
+        refresh: () => act(async () => void m.view.refresh()),
+        cancel: () => act(async () => m.view.cancelSearch()),
+        path: () => act(async () => void m.view.setPaths(["a.txt"])),
+        "show all files": () => act(async () => void m.view.clearPaths()),
+        "end load": () => act(async () => m.fake.release()),
+        "blame return": () => act(async () => m.view.revealSelection()),
+        author: () => act(async () => void m.view.search("", "filter", { author: "Ann" })),
+        "remove chip": () => act(async () => void m.view.dropFields(["author"])),
+      };
+      for (const [action, box, applied, shows] of steps) {
+        await (action.startsWith("type ") ? type(m.input, action.slice(5)) : actions[action]!());
+        await settle();
+        const search = m.view.getState().search;
+        const live = search?.state === "running" || search?.state === "finished" ? search : null;
+        expect({ action, box: m.input.value, applied: live?.text ?? null }).toEqual({ action, box, applied });
+        if (live !== null) {
+          const sent = m.fake.of("searchHistory").at(-1)!;
+          expect({ action, viewId: sent.viewId, text: sent.text ?? "" }).toEqual({ action, viewId: m.view.getState().view!.viewId, text: live.text });
+        }
+        for (const reason of ["Search stopped", "\\E"]) expect({ action, reason, shown: text(m.host).includes(reason) }).toEqual({ action, reason, shown: shows === reason });
+      }
+    });
+
+  test("a second filter does not mark a row by the index of the first one", async () => {
+    let n = 0;
+    const m = await mount({ ...BASE, matches: (i) => (n === 0 ? i % 10 === 0 : i % 5 === 0) });
+    await type(m.input, "Commit");
+    await key(m.input, "Enter");
+    await run(() => m.view.goToOid(oid(30)));
+    expect(m.view.selectedIndex()).toBe(3);
+    n = 1;
+    await type(m.input, "Commit ");
+    const lists: (string | null)[] = [];
+    m.view.subscribe(() => {
+      const at = m.view.selectedIndex();
+      if (at !== null) lists.push(`${m.view.getState().selection!.id}:${at}`);
+    });
+    await key(m.input, "Enter");
+    expect(m.view.selectedIndex()).toBe(6);
+    expect(new Set(lists)).toEqual(new Set([`${oid(30)}:30`, `${oid(30)}:6`]));
+  });
+
+  test("a refused text stays in the box", async () => {
+    const { view, input } = await mount(BASE);
+    await type(input, "a\\Eb");
+    await key(input, "Enter");
+    expect([input.value, view.getState().search?.state]).toEqual(["a\\Eb", "refused"]);
   });
 });

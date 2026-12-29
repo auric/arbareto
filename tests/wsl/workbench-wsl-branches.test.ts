@@ -126,7 +126,7 @@ describe("switch through the distro Git (quickstart.md Q5 to Q8)", () => {
       const r = await open(s, w, f.repo);
       const from = s.runner.calls.length;
       expect(outcome(await reviewRun(s, r, switchTo("keep", { track: { ref: "refs/remotes/one/topic", name: "topic" } })))).toEqual(SUCCEEDED);
-      expect(steps(s, from)).toEqual([[L, "checkout", "--no-guess", "--no-recurse-submodules", "-b", "topic", "--track=direct", "refs/remotes/one/topic", "--"]]);
+      expect(steps(s, from)).toEqual([[L, "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", "topic", "--track=direct", "refs/remotes/one/topic", "--"]]);
       const rz = await open(s, w, z.repo);
       const next = s.runner.calls.length;
       expect(refusalOf(await review(s, rz, switchTo("keep", { track: { ref: "refs/remotes/zero/topic", name: "typed-zero" } })))).toEqual(unavailable("no-tracking-refspec"));
@@ -148,7 +148,7 @@ describe("switch through the distro Git (quickstart.md Q5 to Q8)", () => {
       const r = await open(s, w, f.repo);
       const from = s.runner.calls.length;
       expect(outcome(await reviewRun(s, r, switchTo("keep", { track: { ref: "refs/remotes/two/x/topic", name: "typed-two" } })))).toEqual(SUCCEEDED);
-      expect(steps(s, from)).toEqual([[L, "checkout", "--no-guess", "--no-recurse-submodules", "-b", "typed-two", "--track=direct", "refs/remotes/two/x/topic", "--"]]);
+      expect(steps(s, from)).toEqual([[L, "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", "typed-two", "--track=direct", "refs/remotes/two/x/topic", "--"]]);
     });
     own(o, ["checkout", "-q", "-b", "typed-two", "--track", "two/x/topic", "--"]);
     expect(shapeState(at(f))).toEqual(shapeState(at(o)));
@@ -173,8 +173,8 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
       expect(outcome(await reviewRun(s, r, { action: "create-branch", name: "new-b", start, switchTo: true }))).toEqual(SUCCEEDED);
       expect(outcome(await reviewRun(s, r, { action: "rename-branch", ref: "refs/heads/unmerged", name: "renamed" }))).toEqual(SUCCEEDED);
       expect(steps(s, from)).toEqual([
-        [L, "branch", "--end-of-options", "new-a", start],
-        [L, "checkout", "--no-recurse-submodules", "-b", "new-b", start, "--"],
+        [L, "branch", "--end-of-options", "new-a", `${start}^{commit}`],
+        [L, "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", "new-b", `${start}^{commit}`, "--"],
         [L, "branch", "-m", "--end-of-options", "unmerged", "renamed"],
       ]);
       const rv = await token(s, r, { action: "delete-branch", ref: "refs/heads/feature/a/b" });
@@ -203,7 +203,8 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
         expect({ fixture, flags, ...outcome(await runToken(s, r, rv.workbenchToken)) }).toEqual({ fixture, flags, ...SUCCEEDED });
         const preview = rv.plan.preview as string | null;
         const message = flags.length > 0 ? [] : ["--no-log", "-m", preview!.replace(/\n$/, "")];
-        expect(steps(s, from)).toEqual([[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, "--end-of-options", "refs/heads/topic"]]);
+        const guard = fixture === "merge-ff" ? ["--no-overwrite-ignore"] : [];
+        expect(steps(s, from)).toEqual([[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, ...guard, "--end-of-options", "refs/heads/topic"]]);
       });
       gitRun(o.h, o.repo, ["merge", "--no-edit", ...flags, "topic"]);
       expect({ fixture, flags, state: shapeState(at(f)) }).toEqual({ fixture, flags, state: shapeState(at(o)) });
@@ -251,7 +252,7 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
         if (fixture === "rebase-update-refs") expect(rv.plan.movedBranches).toEqual({ refs: movedRefs, more: 0 });
         const from = s.runner.calls.length;
         expect({ fixture, flags, ...outcome(await runToken(s, r, rv.workbenchToken)) }).toEqual({ fixture, flags, ...SUCCEEDED });
-        expect(steps(s, from).filter((a) => a[1] === "rebase")).toEqual([[L, "rebase", ...flags, "--end-of-options", "refs/heads/up"]]);
+        expect(steps(s, from).filter((a) => a.includes("rebase"))).toEqual([[L, "-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8", "rebase", ...flags, "--end-of-options", "refs/heads/up"]]);
       });
       expect({ fixture, flags, state: shapeState(at(f)) }).toEqual({ fixture, flags, state: shapeState(at(o)) });
     }
@@ -290,7 +291,7 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
       const response = await s.response<RunResult>(requestId, RESPONSE_MS);
       // The fresh reads see the external move as an effect, and `update-ref` exited nonzero, so the delete failed.
       expect({ ...outcome(response), refs: response.result!.refs }).toEqual({ ...WITH_EFFECTS, refs: [{ ref: "refs/heads/unmerged" }] });
-      expect(s.runner.calls.slice(from).find((c) => c.arguments[1] === "update-ref")!.exit!.exitCode).not.toBe(0);
+      expect(s.runner.calls.slice(from).find((c) => c.arguments[1] === "update-ref")!.exit!.exitCode).toBeGreaterThan(0);
       expect(steps(s, from).map((a) => a[1])).toEqual(["update-ref"]);
       expect(shapeState(at(g))).toEqual(external);
     });
@@ -318,7 +319,8 @@ describe("branches, merge, and rebase through the distro Git (quickstart.md Q9 t
         const from = s.runner.calls.length;
         expect({ label, ...outcome(await runToken(s, r, rv.workbenchToken)) }).toEqual({ label, ...SUCCEEDED });
         const message = flags.includes("--squash") ? [] : ["--no-log", "-m", (rv.plan.preview as string).replace(/\n$/, "")];
-        expect({ label, steps: steps(s, from) }).toEqual({ label, steps: [[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, "--end-of-options", "refs/heads/topic"]] });
+        const guard = fixture === "merge-ff" && !flags.includes("--no-ff") ? ["--no-overwrite-ignore"] : [];
+        expect({ label, steps: steps(s, from) }).toEqual({ label, steps: [[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, ...guard, "--end-of-options", "refs/heads/topic"]] });
       });
       gitRun(o.h, o.repo, ["merge", "--no-edit", ...flags, "topic"]);
       expect({ label, state: shapeState(at(f)) }).toEqual({ label, state: shapeState(at(o)) });

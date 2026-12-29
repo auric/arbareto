@@ -355,6 +355,8 @@ describe("contract Δ9 codes", () => {
       "remote-missing",
       "remote-exists",
       "remote-name-overlap",
+      "remote-name-case",
+      "remote-refs-exist",
       "invalid-remote-name",
       "invalid-url",
       "credentials-in-url",
@@ -368,6 +370,8 @@ describe("contract Δ9 codes", () => {
       "merge-in-selection",
       "no-remote-branch",
       "no-upstream",
+      // 0.1.9: a shared ref file.
+      "letter-case",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -558,6 +562,8 @@ describe("contract Δ3 payloads", () => {
     { action: "merge", ref: "refs/remotes/origin/topic", result: "merge", noFastForward: false, noCommit: false, message: "Merge topic\n\nBody" },
     { action: "merge", ref: "refs/heads/topic", result: "squash", noFastForward: false, noCommit: false, message: null },
     { action: "rebase", ref: "refs/remotes/origin/main", autostash: true, autosquash: false },
+    { action: "merge", ref: "refs/heads/topic", result: "merge", noFastForward: false, noCommit: false, message: null, expectBranch: "refs/heads/main" },
+    { action: "rebase", ref: "refs/heads/topic", autostash: false, autosquash: false, expectBranch: "refs/heads/main" },
     { action: "choose-side", ...shown(), side: "ours" },
     { action: "choose-side", ...shown(), side: "theirs" },
     { action: "mergetool", ...shown() },
@@ -622,6 +628,9 @@ describe("contract Δ3 payloads", () => {
       { action: "merge", ref: "refs/heads/t", result: "merge", noFastForward: false, noCommit: false, message: " \n\t" },
       { action: "merge", ref: "refs/heads/t", result: "merge", noFastForward: false, noCommit: false },
       { action: "rebase", ref: "refs/heads/t", autostash: true },
+      { action: "merge", ref: "refs/heads/t", result: "merge", noFastForward: false, noCommit: false, message: null, expectBranch: "main" },
+      { action: "rebase", ref: "refs/heads/t", autostash: true, autosquash: false, expectBranch: "main" },
+      { action: "rebase", ref: "refs/heads/t", autostash: true, autosquash: false, expectBranch: null },
       { action: "rebase", ref: "refs/heads/t", autostash: true, autosquash: false, interactive: true },
       { action: "choose-side", entryId: id(), side: "ours" },
       { action: "choose-side", ...shown(), side: "both" },
@@ -910,6 +919,7 @@ describe("contract Δ6 private requests", () => {
       mergeTools: names({ tool: "fixture", scope: "global" }, 0),
       signing: names({ key: "gpg.program", scope: "local" }, 0),
       other: names({ key: "core.sshcommand", scope: "local" }, 1),
+      connection: names({ key: "http.proxy", scope: "local" }, 1),
     };
     const v2 = { type: "confirm", callId: id(), worktreeRoot: REPO, adminDirectory: GIT_DIR, commonDirectory: GIT_DIR, gitSelectedPath: GIT_PATH, policyVersion: 2, action: "commit", details };
     // T057 puts the version 2 frame in `TrustRequest` (contract Δ6).

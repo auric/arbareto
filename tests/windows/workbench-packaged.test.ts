@@ -2,27 +2,29 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // T082: the feature 004 checks in the installed package (SC-003, SC-010, SC-014, FR-070, FR-085, research.md R21 N1 to N6).
+// The live case "T149" also covers the 001 T149 step "Stage one hunk with the keyboard only".
 // The cases without input use UI Automation patterns only. They send no keyboard or pointer input.
 // The cases with keyboard or pointer input run only with ARBARETO_LIVE_INPUT=1 in the measurement account. Otherwise they print SKIP with the reason live-input.
 // Injected input reaches the foreground window, so each send first checks that the app owns the foreground.
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { CFunction, dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
-import { KEYS } from "../../src/frontend/keyboard/shortcuts";
+import { KEYS, sectionOrder } from "../../src/frontend/keyboard/shortcuts";
 import { REPO } from "../groups";
 import { printOrigin } from "../origin";
-import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
+import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
+import { buildF02 } from "../git/fixtures";
 import { GIT } from "../git/git-binary";
-import { processCreationTime, terminateRecorded } from "../git/win32";
+import { processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { buildWorkbench, repoOf, wb, type WbFixture, type WbFixtureName } from "../git/workbench-fixtures";
 import { CaptureError, DISPLAY_OFF, displayState, encodePng, keepDisplayOn, openDuplication, releaseDisplay } from "./capture";
-import { connectPage, freePort, keyEvents, type Cdp } from "./cdp";
+import { connectPage, freePort, keyEvents, MOD, showReferences, stillPicture, watchIpc, type Cdp } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD, type Image } from "./contrast";
 import { encodeInputs, INPUT_BYTES, keystroke } from "./inject";
-import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, localRow, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, HOOK_LIMIT_MS, localRow, PROBE_TIMEOUT_MS, processRecords, selectGit, SETTLED, shellOwnerSkip, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { running, TOOL_NAME, TOOL_READY_MS, toolCommand, waitEnded, waitReady, writeGuiCopy, type Member } from "./merge-tool-fixture";
 import {
   acceleratorKey,
@@ -32,7 +34,7 @@ import {
   ControlType,
   descendantNames,
   find,
-  focus,
+  focusedWindowClass,
   foregroundPid,
   foregroundSkip,
   hasKeyboardFocus,
@@ -53,7 +55,7 @@ import {
   type Rect,
 } from "./uia";
 
-for (const helper of ["./uia.ts", "./installed-app.ts", "./inject.ts", "./capture.ts", "./contrast.ts", "./cdp.ts", "./merge-tool-fixture.ts", "./native-facts.test.ts", "../git/win32.ts", "../git/workbench-fixtures.ts", "../../src/frontend/keyboard/shortcuts.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./uia.ts", "./installed-app.ts", "./inject.ts", "./capture.ts", "./contrast.ts", "./cdp.ts", "./merge-tool-fixture.ts", "./native-facts.test.ts", "../git/win32.ts", "../git/workbench-fixtures.ts", "../git/fixtures.ts", "./make-fixture.ts", "../../src/frontend/keyboard/shortcuts.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T082";
 console.log(`OS ${TASK}: os=${release()}`);
@@ -73,6 +75,7 @@ const OPEN_FOLDER = "Open folder… (Ctrl+O)";
 const COMMIT = "Commit (Ctrl+Enter)";
 const MESSAGE = "Commit message";
 const AMEND = "Amend last commit";
+const STAGED_EMPTY = "The Staged list is empty.";
 const amendStatement = (oid: string) => `Commit replaces commit ${oid.slice(0, 12)}.`;
 // src/frontend/changes/ChangesPane.tsx: the Changes list header button. A file row has the path as its name (`aria-label={entry.path}`).
 const STAGE_ALL = "Stage all changes";
@@ -87,6 +90,8 @@ const HIDE_DETAILS = "Hide details";
 // src/frontend/trust/TrustChip.tsx.
 const NOT_TRUSTED_CHIP = "Not trusted. Git does not run this repository's own programs.";
 const TRUST_ITEM = "Trust this repository…";
+const READS_TRUST_TEXT = "Arbareto reads no changes until you trust this repository.";
+const READS_TRUST_BUTTON = "Trust…";
 const COMMIT_TRUST_TEXT = "Commit needs trust. Select Not trusted in the status bar to trust this repository.";
 // src/frontend/branches/texts.ts and BranchActions.tsx `menuGroups`.
 const DELETE_BUTTON = "Delete";
@@ -96,6 +101,7 @@ const NEW_NAME = "New name";
 const SHOW_BRANCH_HISTORY = "Show only this branch's history";
 // src/frontend/integrate/texts.ts.
 const CLOSE_MERGE = "Close merge panel";
+const MERGE = "Merge (Ctrl+Enter)";
 // src/frontend/changes/ChangesPane.tsx.
 const SHOW_IN_EXPLORER = "Show in Explorer";
 // src/frontend/resolve/texts.ts `openTool` and `cancel`.
@@ -222,23 +228,23 @@ function keys(pid: number, ...strokes: string[]): void {
 
 // winuser.h, x64: INPUT has `type` at 0 and MOUSEINPUT at 8, with `dwFlags` at 12 in MOUSEINPUT.
 const INPUT_MOUSE = 0;
-const MOUSEEVENTF_RIGHTDOWN = 0x8;
-const MOUSEEVENTF_RIGHTUP = 0x10;
+// MOUSEEVENTF_LEFTDOWN, _LEFTUP, _RIGHTDOWN, and _RIGHTUP.
+const CLICK = { left: [0x2, 0x4], right: [0x8, 0x10] } as const;
 
 // The click goes to the window under the pointer, so that pixel must belong to the app.
-function rightClick(pid: number, rect: Rect): void {
+function click(pid: number, rect: Rect, button: keyof typeof CLICK): void {
   requireForeground(pid);
   const x = rect.x + (rect.width >> 1);
   const y = rect.y + (rect.height >> 1);
   if (!ownsPixels(pid, { x, y, width: 1, height: 1 })) throw new Error(`the app (PID ${pid}) does not own the pixel ${x},${y}, so the case sends no input`);
   if (!win().SetCursorPos(x, y)) throw new Error(`SetCursorPos(${x}, ${y}) failed`);
   const bytes = Buffer.alloc(2 * INPUT_BYTES);
-  for (const [i, flags] of [MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP].entries()) {
+  for (const [i, flags] of CLICK[button].entries()) {
     bytes.writeUInt32LE(INPUT_MOUSE, i * INPUT_BYTES);
     bytes.writeUInt32LE(flags, i * INPUT_BYTES + 8 + 12);
   }
-  insert(2, bytes, "right-click");
-  console.log(`INPUT ${TASK}: right-click at ${x},${y}`);
+  insert(2, bytes, `${button}-click`);
+  console.log(`INPUT ${TASK}: ${button}-click at ${x},${y}`);
 }
 
 // ---- Fixture helpers ----
@@ -254,6 +260,23 @@ function addHook(f: WbFixture): string {
   return marker;
 }
 const hookRuns = (marker: string) => (existsSync(marker) ? readFileSync(marker, "utf8").split("\n").filter((l) => l !== "").length : 0);
+
+// 001 T149: the `SNAPSHOT` line of `bun tests/windows/make-fixture.ts --snapshot <fixture path>`.
+interface Snapshot {
+  entries: { path: string; stage: number; mode: string; oid: string }[];
+  files: Record<string, string>;
+  refs: Record<string, string>;
+  headTarget: unknown;
+  history: unknown;
+}
+const SNAPSHOT_MS = 60_000;
+function snapshot(repo: string): Snapshot {
+  const proc = Bun.spawnSync([process.execPath, join(import.meta.dir, "make-fixture.ts"), "--snapshot", repo], { cwd: REPO, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: SNAPSHOT_MS });
+  const lines = proc.stdout.toString().split(/\r?\n/).filter((l) => l.startsWith("SNAPSHOT "));
+  if (proc.exitCode !== 0 || lines.length !== 1) throw new Error(`make-fixture.ts --snapshot exited ${proc.exitCode} with ${lines.length} SNAPSHOT lines: ${proc.stderr.toString()}`);
+  console.log(`T149 ${lines[0]}`);
+  return JSON.parse(lines[0]!.slice("SNAPSHOT ".length)) as Snapshot;
+}
 
 async function waitFor<T>(what: string, ms: number, probe: () => T | null | undefined | false): Promise<T> {
   for (const end = performance.now() + ms; ; await Bun.sleep(POLL_MS)) {
@@ -340,12 +363,6 @@ async function focusedOrSkip(pid: number, name: string, label: string): Promise<
   }
 }
 
-// Moves the UIA focus to `name` and waits until it holds it.
-async function focusOn(pid: number, name: string, label: string, controlType?: number): Promise<true | null> {
-  await found(pid, name, controlType, focus);
-  return focusedOrSkip(pid, name, label);
-}
-
 // A render can replace the row between the search and the call, and then no menu opens. A menu item of that menu in the tree is the open state.
 async function openRowMenu(pid: number, row: string, item: string): Promise<void> {
   for (const end = performance.now() + MAX_WAIT_MS; ; ) {
@@ -407,19 +424,19 @@ const JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x1000;
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
 
 describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order, also when a test timeout leaves its body running. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order, also when a test timeout leaves its body running. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   afterAll(() => {
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
   // UIA rectangles, SetCursorPos, and desktop duplication then share physical pixels.
   win().SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -427,16 +444,18 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   if (liveReason !== null) console.log(`SKIP live-input cases: ${liveReason}`);
   for (const line of MANUAL) console.log(`MANUAL ${TASK}: ${line}`);
 
-  async function start(fixture: WbFixture, label: string): Promise<OwnedProcess> {
+  // `gated`: the repository needs trust for reads. The page then knows no worktree root before the approval, so the trigger has no folder name.
+  async function start(fixture: WbFixture, label: string, gated = false): Promise<OwnedProcess> {
     const app = startInstalledApp(installed!, appEnv(fixtureDir(`${label}-app`), false));
     owned.add(app);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await found(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await found(app.pid, "Use this Git", undefined, invoke);
     await found(app.pid, OPEN_FOLDER, undefined, invoke);
     // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
     await found(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, fixture.repo));
     await found(app.pid, "Select Folder", ControlType.Button, invoke);
+    if (gated) return app;
     // `RepositorySwitcher.tsx`: the trigger label is the folder name and the Git worktree root.
     const top = git(fixture, ["rev-parse", "--show-toplevel"]);
     await found(app.pid, `${basename(top)}, ${top}`, ControlType.Button);
@@ -627,7 +646,39 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     caseTimeout(30),
   );
 
+  // 001 operations.md §7 "Include keys". Control mutation for an app build: remove `includes` from `all` in `buildListing` (src/git-service/trust.ts).
   test.skipIf(reason !== null)(
+    "001 T453: an include key of the repository needs approval, and the trust dialog names the key",
+    async () => {
+      const f = fixture("amend-no-upstream", "include-repo");
+      git(f, ["config", "include.path", "../absent.gitconfig"]);
+      writeFileSync(join(f.repo, "m.txt"), "3\n");
+      expect(existsSync(join(f.repo, "absent.gitconfig"))).toBe(false);
+      expect(git(f, ["diff-files", "--name-only"])).toBe("m.txt");
+      const app = await start(f, "include", true);
+      try {
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        await found(app.pid, READS_TRUST_TEXT);
+        expect(await present(app.pid, "m.txt", ControlType.TreeItem)).toBe(false);
+        await found(app.pid, READS_TRUST_BUTTON, ControlType.Button, invoke);
+        await found(app.pid, TRUST_MAIN);
+        await found(app.pid, SHOW_DETAILS, undefined, invoke);
+        // dialogs.rs `trust_confirmation`: the details are one text, with the worktree root as Git prints it.
+        await found(app.pid, `Folder: ${git(f, ["rev-parse", "--show-toplevel"])}\nOther program: include.path (repository settings)\nArbareto remembers your choice for this folder.`);
+        await found(app.pid, TRUST, ControlType.Button, invoke);
+        await gone(app.pid, TRUST_MAIN);
+        await found(app.pid, "m.txt", ControlType.TreeItem);
+        await gone(app.pid, READS_TRUST_TEXT);
+      } finally {
+        await stop(app);
+      }
+    },
+    caseTimeout(16),
+  );
+
+  const shellSkip = reason === null ? shellOwnerSkip() : null;
+  if (shellSkip !== null) console.log(`SKIP N5: ${shellSkip} (unverified)`);
+  test.skipIf(reason !== null || shellSkip !== null)(
     "N5: Show in Explorer on a changed file opens its folder with the file selected",
     async () => {
       const f = fixture("amend-no-upstream", "reveal-repo");
@@ -677,18 +728,18 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     return { f, paths };
   }
 
-  async function cdpStart(fixture: WbFixture, label: string): Promise<{ app: OwnedProcess; c: Cdp }> {
+  async function cdpStart(fixture: WbFixture | { repo: string; top: string }, label: string): Promise<{ app: OwnedProcess; c: Cdp }> {
     const env = appEnv(fixtureDir(`${label}-app`), false);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
     const app = startInstalledApp(installed!, env);
     owned.add(app);
-    await found(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await found(app.pid, "Use this Git", undefined, invoke);
     await found(app.pid, OPEN_FOLDER, undefined, invoke);
     await found(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, fixture.repo));
     await found(app.pid, "Select Folder", ControlType.Button, invoke);
-    const top = git(fixture, ["rev-parse", "--show-toplevel"]);
+    const top = "top" in fixture ? fixture.top : git(fixture, ["rev-parse", "--show-toplevel"]);
     await found(app.pid, `${basename(top)}, ${top}`, ControlType.Button);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
@@ -705,11 +756,19 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     if (!done(value)) throw new Error(`${what} did not happen within ${MAX_WAIT_MS} ms: ${js(value)}`);
     return value;
   }
-  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the `readBranches` entries are loaded. A current row has it also without them.
-  // Without the entries, a row menu request shows "The branches are still loading." and opens no menu (BranchActions.tsx `onRef`).
-  const MERGED_ROW_ACTIONS = `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow("merged"))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
-  function branchActions(c: Cdp): Promise<string | null> {
-    return until<string | null>(c, "the branch actions of the merged row", MERGED_ROW_ACTIONS, (v) => v === "menu");
+  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the newest `readBranches` entries hold its branch. A current row has it also without them.
+  // Without its entry, a row menu request shows a status text and opens no menu (BranchActions.tsx `onRef`).
+  const rowActions = (branch: string) => `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow(branch))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
+  const rowReady = (c: Cdp, branch: string) => until<string | null>(c, `the branch actions of the ${branch} row`, rowActions(branch), (v) => v === "menu");
+  // Workbench.tsx `mutationReason` refuses each branch action while an operation runs or the state is blocked. Git shows a new ref before the operation ends.
+  // The footer has Cancel only while an operation runs (OperationStatus.tsx).
+  async function actionsReady(c: Cdp, branch: string): Promise<void> {
+    await until<boolean>(c, "the end of the operation", `![...document.querySelectorAll('[data-slot=status-region] footer button')].some((e) => e.textContent.trim() === 'Cancel') && ${SETTLED}`, (v) => v);
+    await rowReady(c, branch);
+  }
+  async function branchActions(c: Cdp, branch = "merged"): Promise<string | null> {
+    await showReferences(c, MAX_WAIT_MS);
+    return rowReady(c, branch);
   }
   // cdp.ts has no Space key. These are the CDP parameters of one typed Space press.
   async function press(c: Cdp, name: string, modifiers = 0): Promise<void> {
@@ -753,8 +812,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     await c.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
     const focus = await c.evaluate<{ outline: string; width: string; shadow: string }>(FOCUS_STYLE);
     expect({ scheme, focusVisible: (focus.outline !== "none" && Number.parseFloat(focus.width) > 0) || focus.shadow !== "none" }).toEqual({ scheme, focusVisible: true });
-    const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-    const png = Buffer.from(shot.data, "base64");
+    const { data, places } = await stillPicture(c, `T135 ${scheme}`, targets);
+    const png = Buffer.from(data, "base64");
     const file = join(fixtureDir("evidence"), `t135-${scheme}-${crypto.randomUUID()}.png`);
     writeFileSync(file, png);
     console.log(`CAPTURE_PNG T135: ${file}`);
@@ -764,8 +823,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       console.log(`CAPTURE_PNG T135: ${join(shotsDir, basename(file))}`);
     }
     const image = decodePng(new Uint8Array(png));
-    for (const [pair, expression] of targets) {
-      const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+    for (const [i, [pair]] of targets.entries()) {
+      const r = places[i] ?? null;
       if (r === null) throw new Error(`no element for ${pair}`);
       const x = Math.max(0, Math.round(r.x * r.dpr));
       const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -963,6 +1022,115 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     caseTimeout(12),
   );
 
+  test.skipIf(reason !== null)(
+    "Clone panel: Browse… puts the picked folder into the destination, and a relative destination shows its reason and keeps Clone unavailable",
+    async () => {
+      const f = fixture("amend-no-upstream", "clone-panel-repo");
+      const parent = fixtureDir("clone-panel-parent");
+      const { app, c } = await cdpStart(f, "clone-panel");
+      try {
+        await found(app.pid, REPOSITORY, ControlType.MenuItem, expand);
+        await found(app.pid, "Clone…", ControlType.MenuItem, invoke);
+        const panel = "document.querySelector('[data-slot=clone-panel]')";
+        const input = (name: string) => `${panel}?.querySelector('input[name=${name}]')`;
+        // The state of the Clone button, and the reason that describes the destination field.
+        const STATE = `(() => { const b = ${panel} && ${buttonNamed("Clone", panel)}; const d = ${input("destination")}; return { clone: b ? !b.disabled && b.getAttribute('aria-disabled') !== 'true' : null, reason: document.getElementById(d?.getAttribute('aria-describedby') ?? '')?.textContent ?? null, destination: d?.value ?? null }; })()`;
+        type State = { clone: boolean | null; reason: string | null; destination: string | null };
+        await until<boolean>(c, "the clone panel", `!!${input("url")}`, (v) => v);
+        expect(await found(app.pid, "Browse…", ControlType.Button, isEnabled)).toBe(true);
+        // No clone starts, so nothing reads this URL.
+        await found(app.pid, "Remote URL", ControlType.Edit, (field) => setValue(field, "https://example.invalid/team/widget.git"));
+        await found(app.pid, "Destination folder", ControlType.Edit, (field) => setValue(field, "other"));
+        // `FULL_PATH` in src/frontend/clone/CloneDialog.tsx.
+        const refused = await until<State>(c, "the reason of a relative destination", STATE, (v) => v.reason !== null && v.destination === "other");
+        expect(refused).toEqual({ clone: false, reason: "Enter the full path, for example C:\\Projects\\app.", destination: "other" });
+        // The same Windows folder picker as Open folder. The picked parent replaces the typed destination.
+        await found(app.pid, "Browse…", ControlType.Button, invoke);
+        await found(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, parent));
+        await found(app.pid, "Select Folder", ControlType.Button, invoke);
+        const picked = await until<State>(c, "the picked destination", STATE, (v) => v.destination !== "other" && v.clone === true);
+        // Windows paths ignore case.
+        expect({ ...picked, destination: picked.destination?.toLowerCase() }).toEqual({ clone: true, reason: null, destination: join(parent, "widget").toLowerCase() });
+        expect(readdirSync(parent)).toEqual([]);
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(18),
+  );
+
+  const SWITCHER = `document.querySelector('button[aria-keyshortcuts="Control+R"]')`;
+  const onSwitcher = (c: Cdp, what: string) => until<string | null>(c, what, `document.activeElement === ${SWITCHER} ? null : (document.activeElement?.outerHTML.slice(0, 200) ?? 'none')`, (v) => v === null);
+
+  test.skipIf(reason !== null)(
+    "Focus: after a clone the repository switcher shows the clone and has the focus; Escape in Settings gives the focus back to the control before the menu",
+    async () => {
+      const f = fixture("amend-no-upstream", "clone-focus-repo");
+      const target = join(fixtureDir("clone-focus-parent"), "copy");
+      const { app, c } = await cdpStart(f, "clone-focus");
+      try {
+        await found(app.pid, REPOSITORY, ControlType.MenuItem, expand);
+        await found(app.pid, "Clone…", ControlType.MenuItem, invoke);
+        await found(app.pid, "Remote URL", ControlType.Edit, (field) => setValue(field, f.repo));
+        await found(app.pid, "Destination folder", ControlType.Edit, (field) => setValue(field, target));
+        await invokeEnabled(app.pid, "Clone");
+        await waitGit("the clone", () => existsSync(join(target, "m.txt")));
+        await until<string | null>(c, "the clone in the switcher", `${SWITCHER}?.getAttribute('aria-label') ?? null`, (v) => v?.startsWith("copy, ") === true);
+        await onSwitcher(c, "the focus on the switcher after the clone");
+        expect(git({ ...f, repo: target }, ["rev-parse", "--verify", "HEAD"])).toBe(head(f));
+        const heading = "document.activeElement?.tagName === 'H2'";
+        await found(app.pid, REPOSITORY, ControlType.MenuItem, expand);
+        await found(app.pid, "Settings…", ControlType.MenuItem, invoke);
+        await until<boolean>(c, "the focus on the Settings heading", heading, (v) => v);
+        await press(c, "Escape");
+        await onSwitcher(c, "the focus on the switcher after Settings");
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(20),
+  );
+
+  test.skipIf(reason !== null)(
+    "A held Ctrl+Enter in the Commit box makes one commit and sends one commit request",
+    async () => {
+      const f = fixture("amend-no-upstream", "held-enter-repo");
+      writeFileSync(join(f.repo, "m.txt"), "held\n");
+      git(f, ["add", "--", "m.txt"]);
+      const [before, tree] = [head(f), git(f, ["write-tree"])];
+      const { app, c } = await cdpStart(f, "held-enter");
+      try {
+        const ipc = await watchIpc(c);
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        const field = `document.querySelector('[data-view="commit"] textarea[aria-label="${MESSAGE}"]')`;
+        await until<boolean>(c, "the message field", `!!${field}`, (v) => v);
+        await c.evaluate(`${field}.focus(); true`);
+        await c.send("Input.insertText", { text: "held key" });
+        await actUntil(app.pid, COMMIT, ControlType.Button, isEnabled, () => {});
+        expect(await c.evaluate<boolean>(`document.activeElement === ${field}`)).toBe(true);
+        // Windows repeats only the last key that is down, so Ctrl gives one event.
+        const [ctrlDown, enterDown, ...ups] = keyEvents("Enter", MOD.Ctrl);
+        for (const params of [ctrlDown!, enterDown!, ...Array.from({ length: 8 }, () => ({ ...enterDown!, autoRepeat: true }))]) await c.send("Input.dispatchKeyEvent", params);
+        await waitGit("the commit", () => head(f) !== before);
+        // The key stays down until the page shows the end of the commit.
+        await until<string | null>(c, "the empty message field", `${field}?.value ?? null`, (v) => v === "");
+        await found(app.pid, STAGED_EMPTY);
+        for (const params of [{ ...enterDown!, autoRepeat: true }, ...ups]) await c.send("Input.dispatchKeyEvent", params);
+        expect({ added: git(f, ["log", "--format=%P %T %s", `${before}..HEAD`]), status: git(f, ["status", "--porcelain"]) }).toEqual({ added: `${before} ${tree} held key`, status: "" });
+        expect(ipc.calls().filter((call) => call.command === "commit")).toHaveLength(1);
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(14),
+  );
+
   // ---- Live input ----
 
   test.skipIf(liveReason !== null)(
@@ -974,7 +1142,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const before = head(f);
       const app = await start(f, "live-trust");
       const openFromChip = async () => {
-        await found(app.pid, NOT_TRUSTED_CHIP, ControlType.Button, invoke);
+        // TrustChip.tsx: the chip is a menu trigger, so UIA gives it ExpandCollapse and no Invoke.
+        await found(app.pid, NOT_TRUSTED_CHIP, ControlType.Button, expand);
         await invokeEnabled(app.pid, TRUST_ITEM, ControlType.MenuItem);
         await found(app.pid, TRUST_MAIN);
       };
@@ -1010,19 +1179,22 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     async () => {
       const f = fixture("branches", "live-menu-repo");
       const row = localRow("merged");
-      const app = await start(f, "live-menu");
+      const { app, c } = await cdpStart(f, "live-menu");
       try {
-        if ((await focusOn(app.pid, row, "N2 right-click")) === null) return;
-        rightClick(app.pid, await found(app.pid, row, undefined, boundingRect));
+        await branchActions(c);
+        await pageFocus(app.pid, c, row);
+        click(app.pid, await found(app.pid, row, undefined, boundingRect), "right");
         await found(app.pid, "Switch", ControlType.MenuItem);
         keys(app.pid, "Escape");
         await gone(app.pid, "Switch", ControlType.MenuItem);
-        if ((await focusOn(app.pid, row, "N2 Shift+F10")) === null) return;
+        await pageFocus(app.pid, c, row);
         keys(app.pid, "Shift+F10");
         await waitFocus(app.pid, "Switch", MAX_WAIT_MS);
         keys(app.pid, "Escape");
         await gone(app.pid, "Switch", ControlType.MenuItem);
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
@@ -1043,8 +1215,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const tools: Member[] = [];
       try {
         await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
-        // The Conflicted row selection opens the resolve view (ResolveView.tsx).
-        await actUntil(app.pid, "uu.txt", ControlType.TreeItem, isSelected, select);
+        // The Conflicted row selection opens the resolve view (ResolveView.tsx). The row name states the conflict kind (ChangesPane.tsx `label`).
+        await actUntil(app.pid, "uu.txt, conflicted, both modified", ControlType.TreeItem, isSelected, select);
         await invokeEnabled(app.pid, OPEN_TOOL);
         await found(app.pid, TRUST_MAIN);
         // Plan.md D14: the user starts the tool from the Arbareto window, so the app must hold the foreground at the start.
@@ -1095,35 +1267,58 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     "SC-003, SC-014 US1 and US2: a toolbar switch in three inputs, then create, rename, and delete a branch by keyboard",
     async () => {
       const f = fixture("branches", "live-branch-repo");
-      const app = await start(f, "live-branch");
+      const { app, c } = await cdpStart(f, "live-branch");
       try {
+        const ipc = await watchIpc(c);
+        await branchActions(c);
         // SC-003: open the list, type, and press Enter. The UIA focus on the branch button is the start state, not an input.
-        if ((await focusOn(app.pid, BRANCH_BUTTON, "SC-003", ControlType.Button)) === null) return;
+        await pageFocus(app.pid, c, BRANCH_BUTTON);
         keys(app.pid, "Enter");
-        await waitFocus(app.pid, BRANCH_FILTER, MAX_WAIT_MS);
-        keys(app.pid, "text:feature", "Enter");
+        // The filter sets `aria-activedescendant` (switcher-popover.tsx), so UIA reports the active option as the focus. The page gives the real focus.
+        await until<boolean>(c, "the focus on the branch filter", `document.hasFocus() && document.activeElement?.getAttribute('aria-label') === ${js(BRANCH_FILTER)}`, (v) => v);
+        keys(app.pid, "text:feature");
+        // Enter picks the active option. Before the branches load, that is the footer option.
+        await until<string | null>(c, "the active option feature/a/b", `document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? '')?.getAttribute('aria-label') ?? null`, (v) => v === "feature/a/b, local branch, No upstream");
+        keys(app.pid, "Enter");
         await waitGit("the switch to feature/a/b", () => git(f, ["symbolic-ref", "HEAD"]) === "refs/heads/feature/a/b");
         // US2: Ctrl+B on a row creates a branch there and switches to it (the default of the create popover).
-        if ((await focusOn(app.pid, localRow("merged"), "US2 create")) === null) return;
+        await actionsReady(c, "merged");
+        await pageFocus(app.pid, c, localRow("merged"));
         keys(app.pid, "Ctrl+B");
         await waitFocus(app.pid, BRANCH_NAME, MAX_WAIT_MS);
         keys(app.pid, "text:t082-new", "Enter");
         await waitGit("the new branch", () => branchOid(f, "t082-new") === f.oids.second && git(f, ["symbolic-ref", "HEAD"]) === "refs/heads/t082-new");
         // F2 renames the row branch.
-        if ((await focusOn(app.pid, localRow("merged"), "US2 rename")) === null) return;
+        await actionsReady(c, "merged");
+        await pageFocus(app.pid, c, localRow("merged"));
         keys(app.pid, "F2");
         await waitFocus(app.pid, NEW_NAME, MAX_WAIT_MS);
         keys(app.pid, "Ctrl+A", "text:t082-renamed", "Enter");
         await waitGit("the rename", () => branchOid(f, "merged") === "" && branchOid(f, "t082-renamed") === f.oids.second);
         // Delete opens the confirmation with Cancel focused. Tab moves to Delete.
-        if ((await focusOn(app.pid, localRow("t082-renamed"), "US2 delete")) === null) return;
+        await until<(string | null)[]>(c, "the renamed branch in the new branch list", `[${rowActions("merged")}, ${rowActions("t082-renamed")}]`, ([old, renamed]) => old === "no row" && renamed === "menu");
+        await actionsReady(c, "t082-renamed");
+        await pageFocus(app.pid, c, localRow("t082-renamed"));
+        // The status read must not refresh the index of the reviewed repository.
+        const status = () => git(f, ["--no-optional-locks", "status", "--porcelain=v2", "-z"]);
+        const before = status();
+        const runs = ipc.finished("run_workbench").length;
         keys(app.pid, "Delete");
         await waitFocus(app.pid, "Cancel", MAX_WAIT_MS);
         keys(app.pid, "Tab");
         await waitFocus(app.pid, DELETE_BUTTON, MAX_WAIT_MS);
+        const windowAtEnter = focusedWindowClass();
         keys(app.pid, "Enter");
-        await waitGit("the delete", () => branchOid(f, "t082-renamed") === "");
+        await waitGit("the delete", () => branchOid(f, "t082-renamed") === "").catch(async (error: Error) => {
+          const call = ipc.finished("run_workbench")[runs];
+          const reply = await fact(async () => (call === undefined ? "no reply" : (({ state, code }) => ({ state, code }))(await ipc.body<{ state?: string; code?: string }>(call))));
+          const windowNow = focusedWindowClass();
+          const page = await fact(() => c.evaluate<unknown>("({ hasFocus: document.hasFocus(), footer: document.querySelector('[data-slot=status-region] footer')?.textContent ?? null, dialogs: [...document.querySelectorAll('[role=dialog],[role=alertdialog]')].map((d) => d.textContent) })"));
+          throw new Error(`${error.message}: ${js({ reply, page, windowAtEnter, windowNow, active: await fact(() => active(c)), before, after: await fact(status) })}`);
+        });
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
@@ -1134,15 +1329,20 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     "SC-014 US3: Ctrl+M on a branch row opens the merge panel, and Ctrl+Enter fast-forwards",
     async () => {
       const f = fixture("merge-ff", "live-merge-repo");
-      const app = await start(f, "live-merge");
+      const { app, c } = await cdpStart(f, "live-merge");
       try {
-        if ((await focusOn(app.pid, localRow("topic"), "US3 merge")) === null) return;
+        await branchActions(c, "topic");
+        await pageFocus(app.pid, c, localRow("topic"));
         keys(app.pid, "Ctrl+M");
         await found(app.pid, CLOSE_MERGE, ControlType.Button);
+        // The panel takes Ctrl+Enter only after its review makes Merge available.
+        await actUntil(app.pid, MERGE, ControlType.Button, isEnabled, () => {});
         keys(app.pid, "Ctrl+Enter");
         await waitGit("the merge", () => branchOid(f, "main") === f.oids.topic);
         expect(git(f, ["symbolic-ref", "HEAD"])).toBe("refs/heads/main");
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
@@ -1155,23 +1355,29 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const f = fixture("amend-no-upstream", "live-commit-repo");
       writeFileSync(join(f.repo, "m.txt"), "3\n");
       const base = head(f);
-      const app = await start(f, "live-commit");
+      const { app, c } = await cdpStart(f, "live-commit");
       try {
         await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
-        if ((await focusOn(app.pid, "m.txt", "US4 stage")) === null) return;
+        await pageFocus(app.pid, c, "m.txt");
         keys(app.pid, "Space");
         await waitGit("the stage", () => staged(f, "m.txt"));
-        if ((await focusOn(app.pid, MESSAGE, "US4 commit", ControlType.Edit)) === null) return;
-        keys(app.pid, "text:T082 keyboard", "Ctrl+Enter");
+        await pageFocus(app.pid, c, MESSAGE);
+        keys(app.pid, "text:T082 keyboard");
+        await actUntil(app.pid, COMMIT, ControlType.Button, isEnabled, () => {});
+        keys(app.pid, "Ctrl+Enter");
         await waitGit("the commit", () => head(f) !== base);
         const committed = head(f);
         expect({ parent: git(f, ["rev-parse", "HEAD^"]), subject: git(f, ["log", "-1", "--format=%s"]) }).toEqual({ parent: base, subject: "T082 keyboard" });
         // US11: Space checks Amend last commit. The amend statement names the replaced commit.
-        if ((await focusOn(app.pid, AMEND, "US11 amend")) === null) return;
+        // CommitTray.tsx shows this reason only after the status read of the commit.
+        await found(app.pid, STAGED_EMPTY);
+        await pageFocus(app.pid, c, AMEND);
         keys(app.pid, "Space");
         await found(app.pid, amendStatement(committed));
-        if ((await focusOn(app.pid, MESSAGE, "US11 message", ControlType.Edit)) === null) return;
-        keys(app.pid, "Ctrl+A", "text:T082 amended", "Ctrl+Enter");
+        await pageFocus(app.pid, c, MESSAGE);
+        keys(app.pid, "Ctrl+A", "text:T082 amended");
+        await actUntil(app.pid, COMMIT, ControlType.Button, isEnabled, () => {});
+        keys(app.pid, "Ctrl+Enter");
         await waitGit("the amend", () => head(f) !== committed);
         expect({ parent: git(f, ["rev-parse", "HEAD^"]), subject: git(f, ["log", "-1", "--format=%s"]), tree: git(f, ["rev-parse", "HEAD^{tree}"]) }).toEqual({
           parent: base,
@@ -1179,9 +1385,158 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
           tree: git(f, ["rev-parse", `${committed}^{tree}`]),
         });
       } finally {
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
     caseTimeout(20) + 3 * GIT_WAIT_MS,
+  );
+
+  test.skipIf(liveReason !== null)(
+    "SC-014 US4: Space on the shown file, then at once a click into the commit message and typing: only this file gets staged, the message holds the whole text, and the focus stays there",
+    async () => {
+      const f = fixture("amend-no-upstream", "live-space-click-repo");
+      const files = ["f0.txt", "f1.txt", "f2.txt"];
+      for (const file of files) writeFileSync(join(f.repo, file), "1\n");
+      git(f, ["add", "--", ...files]);
+      git(f, ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", "commit", "-q", "--no-verify", "-m", "three files"]);
+      for (const file of files) writeFileSync(join(f.repo, file), "2\n");
+      const FOOTER = "(document.querySelector('[data-slot=status-region] footer')?.textContent ?? '')";
+      // The outcome of the action and the count of the status read after it.
+      const ended = (count: string) => `${FOOTER}.includes('File staged') && ${FOOTER}.includes(${js(count)}) && ${SETTLED}`;
+      const { app, c } = await cdpStart(f, "live-space-click");
+      try {
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        // The stage of f0.txt selects f1.txt and moves the focus to it.
+        await pageFocus(app.pid, c, "f0.txt");
+        keys(app.pid, "Space");
+        // Workbench.tsx `shownComparison`: Stage file is available only while the current comparison of the selected file is shown.
+        await until<boolean>(c, "the selected f1.txt with its comparison", `(() => { const a = document.activeElement; return a?.getAttribute('aria-label') === 'f1.txt' && a.getAttribute('aria-selected') === 'true' && [...document.querySelectorAll('[data-view="commit"] button')].some((b) => b.textContent.trim() === 'Stage file (Space)' && !b.disabled && b.getAttribute('aria-disabled') !== 'true') && ${ended("1 staged file.")}; })()`, (v) => v);
+        const box = await found(app.pid, MESSAGE, ControlType.Edit, boundingRect);
+        const text = "one two three";
+        keys(app.pid, "Space");
+        click(app.pid, box, "left");
+        keys(app.pid, `text:${text}`);
+        await until<boolean>(c, "the end of the stage of f1.txt", ended("2 staged files."), (v) => v);
+        await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+        const message = `document.querySelector('textarea[aria-label="${MESSAGE}"]')`;
+        expect({ staged: git(f, ["diff", "--cached", "--name-only"]).trim().split("\n"), text: await c.evaluate<string>(`${message}.value`), focused: await c.evaluate<boolean>(`document.activeElement === ${message}`) }).toEqual({ staged: ["f0.txt", "f1.txt"], text, focused: true });
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+    },
+    caseTimeout(20),
+  );
+
+  // Injected keys reach the page only while `document.hasFocus()` is true.
+  // A Windows Sandbox probe (2026-12-22) found that UIA `SetFocus` can move the Win32 focus to the other WebView2 child window, and then the page has no focus. DOM.focus keeps the Win32 focus.
+  async function pageFocus(pid: number, c: Cdp, name: string, role?: string): Promise<void> {
+    // CDP `Accessibility.queryAXTree` finds the element by the accessible name that UIA also gives.
+    type Node = { ignored: boolean; backendDOMNodeId?: number; properties?: { name: string; value: { value?: unknown } }[] };
+    const { root } = (await c.send("DOM.getDocument", { depth: 0 })) as { root: { backendNodeId: number } };
+    for (const end = performance.now() + MAX_WAIT_MS; ; await Bun.sleep(50)) {
+      const { nodes } = (await c.send("Accessibility.queryAXTree", { backendNodeId: root.backendNodeId, accessibleName: name, ...(role === undefined ? {} : { role }) })) as { nodes: Node[] };
+      const targets = nodes.filter((n) => !n.ignored && n.properties?.some((p) => p.name === "focusable" && p.value.value === true));
+      if (targets.length > 1) throw new Error(`${targets.length} focusable elements have the name ${js(name)}`);
+      if (targets.length === 1) {
+        await c.send("DOM.focus", { backendNodeId: targets[0]!.backendDOMNodeId });
+        break;
+      }
+      if (performance.now() >= end) throw new Error(`no focusable element has the name ${js(name)} after ${MAX_WAIT_MS} ms`);
+    }
+    try {
+      await until<boolean>(c, "the page focus", "document.hasFocus()", (v) => v);
+    } finally {
+      // Without the foreground, the page has no focus. This error names the window owner.
+      requireForeground(pid);
+    }
+    await waitFocus(pid, name, MAX_WAIT_MS);
+  }
+
+  interface Focused {
+    label: string | null;
+    section: string | null;
+    moved: boolean;
+  }
+  // `window.__t149` holds the element that had focus before the last stroke. The label is the accessible name: `aria-label`, else the text.
+  const FOCUSED = `(() => { const a = document.activeElement; return { label: a?.getAttribute('aria-label') ?? a?.textContent?.trim() ?? null, section: a?.closest('[data-section]')?.dataset.section ?? null, moved: a !== window.__t149 }; })()`;
+
+  // Sends `stroke` until `done` holds for the focused element. Each stroke must move the DOM focus. `bound` caps the strokes.
+  async function walk(pid: number, c: Cdp, stroke: string, bound: number, done: (f: Focused) => boolean): Promise<void> {
+    if (done(await c.evaluate<Focused>(FOCUSED))) return;
+    for (let i = 0; i < bound; i++) {
+      await c.evaluate("window.__t149 = document.activeElement; true");
+      keys(pid, stroke);
+      const now = await until<Focused>(c, `the focus move after ${stroke}`, FOCUSED, (f) => f.moved);
+      console.log(`FOCUS T149: ${stroke} -> ${js(now)}`);
+      if (done(now)) return;
+    }
+    throw new Error(`${bound} strokes of ${stroke} did not reach the target`);
+  }
+
+  // The `navButton` labels and the HunkControls `label` in src/frontend/changes/HunkControls.tsx.
+  const PREVIOUS_HUNK = "Previous hunk";
+  const NEXT_HUNK = "Next hunk";
+  const STAGE_SELECTED_HUNK = "Stage selected hunk";
+  // The `disabled` or `aria-disabled` state of the comparison buttons with the label, in DOM order. HunkButton sets `focusableWhenDisabled`.
+  const hunkButtons = (label: string) =>
+    `[...document.querySelectorAll('[data-section=comparison] button')].filter((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${js(label)}).map((b) => b.disabled || b.getAttribute('aria-disabled') === 'true')`;
+
+  test.skipIf(liveReason !== null)(
+    "T149: injected keys stage one hunk of F02, and --snapshot shows only that hunk in the index and no working-file change",
+    async () => {
+      const built = buildF02(GIT!, "t149-f02", "base");
+      const repo = join(built.root, "repo");
+      const top = fixtureGit(GIT!, repo, ["rev-parse", "--show-toplevel"]).trimEnd();
+      // tests/git/fixtures.ts `buildF02`: 40 lines, each change is its own hunk. The index holds the `staged` lines, the working file all lines.
+      const { staged: inIndex, unstaged } = (built.facts.notes.hunks as Record<string, { staged: number[]; unstaged: number[] }>)["multi.txt"]!;
+      // HunkControls.tsx `stepTarget`: from no selection, Next hunk selects the first hunk of the Unstaged diff.
+      const changed = [...inIndex, unstaged[0]!];
+      const text = Array.from({ length: 40 }, (_, i) => (changed.includes(i + 1) ? `line ${i + 1} changed\n` : `line ${i + 1}\n`)).join("");
+      const expected = fixtureGit(GIT!, repo, ["hash-object", "--no-filters", "--stdin"], text).trimEnd();
+      const before = snapshot(repo);
+      expect(before.entries.find((e) => e.path === "multi.txt")?.oid).not.toBe(expected);
+      const { app, c } = await cdpStart({ repo, top }, "t149");
+      try {
+        await found(app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        await pageFocus(app.pid, c, COMMIT_VIEW, "button");
+        // Keys only from here. The Unstaged list holds one row, multi.txt. F6 gives it the focus, and Enter selects it.
+        const stops = sectionOrder("commit").length;
+        await walk(app.pid, c, "F6", stops, (f) => f.section === "workingChanges" && f.label === "multi.txt");
+        keys(app.pid, "Enter");
+        // keys-cdp.test.ts T124: the first diff of a session remounts the comparison view, and the focus can go to BODY. So the row state comes from the DOM.
+        const row = `[...document.querySelectorAll('[data-file-tree=changes] [role=treeitem]')].filter((e) => e.getAttribute('aria-label') === 'multi.txt').map((e) => e.getAttribute('aria-selected') === 'true')`;
+        await until<boolean[]>(c, "the selection of the Unstaged multi.txt row", row, (v) => v.length === 1 && v[0] === true);
+        await until<boolean[]>(c, "the hunk controls", hunkButtons(NEXT_HUNK), (v) => v.length === 1 && v[0] === false);
+        await walk(app.pid, c, "F6", stops, (f) => f.section === "comparison");
+        // The Tab stops of a section, the bound of the walk. A `focusableWhenDisabled` control has `aria-disabled` and stays a Tab stop, so this list holds it.
+        // `TABBABLE` in src/frontend/app/Workbench.tsx, the F6 focus target, leaves it out.
+        const TABBABLE = 'input:not([disabled]), button:not([disabled]), textarea, [tabindex="0"]:not([disabled]), [role="option"][tabindex="0"]';
+        const stopsIn = (section: string) => c.evaluate<number>(`document.querySelectorAll(${js(TABBABLE.split(", ").map((s) => `[data-section=${section}] ${s}`).join(", "))}).length`);
+        await walk(app.pid, c, "Tab", await stopsIn("comparison"), (f) => f.section === "comparison" && f.label === NEXT_HUNK);
+        await waitFocus(app.pid, NEXT_HUNK, MAX_WAIT_MS);
+        keys(app.pid, "Enter");
+        // Previous hunk is unavailable only at the first hunk.
+        await until<boolean[]>(c, "the selection of the first hunk", `[${hunkButtons(PREVIOUS_HUNK)}, ${hunkButtons(STAGE_SELECTED_HUNK)}].flat()`, (v) => v.length === 2 && v[0] === true && v[1] === false);
+        await walk(app.pid, c, "Tab", await stopsIn("comparison"), (f) => f.section === "comparison" && f.label === STAGE_SELECTED_HUNK);
+        await waitFocus(app.pid, STAGE_SELECTED_HUNK, MAX_WAIT_MS);
+        keys(app.pid, "Enter");
+        await waitGit("the hunk stage", () => fixtureGit(GIT!, repo, ["ls-files", "-s", "-z", "--", "multi.txt"]).startsWith(`100644 ${expected} 0\t`));
+        // The line 36 hunk stays unstaged. ChangesPane.tsx `TreeList` sets `data-file-tree` to the list name. The workingChanges section also holds the Staged list.
+        const rows = `['staged', 'changes'].map((l) => document.querySelectorAll('[data-file-tree=' + l + '] [role=treeitem][aria-label="multi.txt"]').length)`;
+        await until<number[]>(c, "multi.txt in Staged and in Unstaged", rows, (v) => v[0] === 1 && v[1] === 1);
+      } finally {
+        c.close();
+        sockets.delete(c);
+        await stop(app);
+      }
+      const after = snapshot(repo);
+      const pick = (s: Snapshot) => ({ entries: s.entries, files: s.files, refs: s.refs, headTarget: s.headTarget, history: s.history });
+      expect(pick(after)).toEqual({ ...pick(before), entries: before.entries.map((e) => (e.path === "multi.txt" ? { ...e, oid: expected } : e)) });
+    },
+    caseTimeout(50) + GIT_WAIT_MS + 2 * SNAPSHOT_MS,
   );
 });

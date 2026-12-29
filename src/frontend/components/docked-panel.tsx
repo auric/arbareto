@@ -42,10 +42,14 @@ export type DockedPanelProps = {
   opener?: Element | null;
   /** Removes the panel. Focus then returns to the opener. */
   onClose(): void;
+  /** Cancel, Close, and Escape run this in place of `onClose` while a step runs. The panel stays open and keeps the focus. */
+  onStop?: (() => void) | undefined;
+  /** Makes Cancel, Close, and Escape unavailable with this reason. The panel stays open and keeps the focus. */
+  closeReason?: string | null;
   children: ReactNode;
 };
 
-export function DockedPanel({ title, icon, closeLabel, primary, actions, secondary, cancelLabel = "Cancel", opener: given, onClose, children }: DockedPanelProps) {
+export function DockedPanel({ title, icon, closeLabel, primary, actions, secondary, cancelLabel = "Cancel", opener: given, onClose, onStop, closeReason = null, children }: DockedPanelProps) {
   const ids = { heading: useId(), reason: useId(), secondReason: useId() };
   const [opener] = useState(() => given ?? (typeof document === "undefined" ? null : document.activeElement));
   const section = useRef<HTMLElement>(null);
@@ -61,6 +65,8 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
     };
   }, []);
   const close = () => {
+    if (closeReason !== null) return;
+    if (onStop !== undefined) return onStop();
     flushSync(onClose);
     restore();
   };
@@ -73,7 +79,9 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
       aria-labelledby={ids.heading}
       className="flex max-h-full min-h-0 flex-col"
       onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.nativeEvent.isComposing) return;
+        // Base UI prevents the default of each key on a disabled button that keeps the focus. Escape still closes the panel.
+        if (event.defaultPrevented && !(event.key === "Escape" && (event.target as Element).getAttribute("aria-disabled") === "true")) return;
         if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
           event.preventDefault();
           close();
@@ -94,14 +102,14 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
           {title}
         </h2>
         {actions}
-        <IconButton icon={Cancel01Icon} label={closeLabel} keys={{ aria: "Escape", text: "Esc" }} onClick={close} />
+        <IconButton icon={Cancel01Icon} label={closeLabel} keys={{ aria: "Escape", text: "Esc" }} note={closeReason ?? undefined} aria-description={closeReason ?? undefined} disabled={closeReason !== null} focusableWhenDisabled onClick={close} />
       </div>
-      {/* The panel takes its content height. Only this part scrolls, so the head and the foot stay visible. */}
-      <div data-slot="panel-body" className="flex min-h-0 flex-col gap-2 overflow-auto p-3">
+      {/* The panel takes its content height. Only this part scrolls, so the head and the foot stay visible. In a dock lower than one line of it, the dock scrolls. */}
+      <div data-slot="panel-body" className="flex min-h-[calc(1lh+24px)] flex-col gap-2 overflow-auto p-3">
         {children}
       </div>
       {primary === undefined ? null : (
-        <div data-slot="panel-foot" className="flex shrink-0 items-center justify-end gap-2 border-t border-divider px-3 py-2">
+        <div data-slot="panel-foot" className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-divider px-3 py-2">
           {primary.reason === null ? null : (
             <span id={ids.reason} className={quiet ? "sr-only" : "mr-auto text-muted-text"}>
               {primary.reason}
@@ -112,7 +120,7 @@ export function DockedPanel({ title, icon, closeLabel, primary, actions, seconda
               {secondary.reason}
             </span>
           )}
-          <Button variant="outline" onClick={close}>
+          <Button variant="outline" aria-description={closeReason ?? undefined} disabled={closeReason !== null} focusableWhenDisabled onClick={close}>
             {cancelLabel}
           </Button>
           {secondary === undefined ? null : (

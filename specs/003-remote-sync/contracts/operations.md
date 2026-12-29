@@ -5,7 +5,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 ## Δ1 Transport (001 §1)
 
 - New renderer operations: `readTracking`, `reviewSync`, `sync`, `clone`, `connectInTerminal`. Each has one Tauri command and one zod schema.
-- New shell-only operations: `readSyncSettings`, `setSshClient`, `setDefaultPullAction`, `chooseSyncPath`, `clearSyncPath`, `launchPuttygen`. The shell answers natively and never forwards them.
+- New shell-only operations: `readSyncSettings`, `setSshClient`, `setDefaultPullAction`, `chooseSyncPath`, `clearSyncPath`, `launchPuttygen`, `chooseCloneParent` (T102, 2026-12-22). The shell answers natively and never forwards them.
 - `clone` is native-first, as `chooseRepository` is (001 §3).
 - Keep explicit range checks in Rust (001 §1).
 
@@ -39,9 +39,11 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
   - `{action: "fetch", remote?}`, where `remote` must be in `git remote`;
   - `{action: "fetch-all"}`;
   - `{action: "pull", mode?: "rebase" | "merge"}`;
-  - `{action: "integrate", mode: "rebase" | "merge"}`;
+  - `{action: "integrate", mode?: "rebase" | "merge"}`. Amended (2026-12-22): without `mode`, the configuration decides, as for `pull`. The plan can hold `ignoredReplaced` (a count above 0) and `laterUnchecked: true`;
   - `{action: "push", destination?: {remote, branch, setUpstream}}`, where `branch` gives `refs/heads/<branch>` that passes `isRefName`;
   - `{action: "force-push"}`, `{action: "abort"}`, `{action: "continue"}`, `{action: "skip"}`.
+- `expectBranch?` (added 2026-12-24) of `pull`, `integrate`, `push`, and `force-push`: the full ref of the HEAD that the renderer shows, under `refs/`. In state `normal`, a HEAD that names another ref or is detached gives `STALE_REVIEW`. This check comes before `unborn` and `detached`. Another state keeps its own refusal. An absent field checks nothing.
+- Options of `branch.<branch>.mergeOptions` (2026-12-23). git-merge(1) of Git 2.55 documents these exact options, and they change no strategy and no path: `--ff`, `--no-ff`, `--ff-only`, `--commit`, `--no-commit`, `--edit`, `-e`, `--no-edit`, `--cleanup=strip`, `--cleanup=whitespace`, `--cleanup=verbatim`, `--cleanup=scissors`, `--cleanup=default`, `--log`, `--no-log`, `--signoff`, `--no-signoff`, `--stat`, `-n`, `--no-stat`, `--compact-summary`, `--summary`, `--no-summary`, `--verify`, `--no-verify`, `--verify-signatures`, `--no-verify-signatures`, `--gpg-sign`, `-S`, `--no-gpg-sign`, `--quiet`, `-q`, `--verbose`, `-v`, `--progress`, `--no-progress`, `--rerere-autoupdate`, `--no-rerere-autoupdate`. White space splits the value, as in Git. Each other word gives `laterUnchecked: true` in a pull, also a quoted option and an option with an argument that this list does not hold.
 - One read slot. Reads, each with `--no-lazy-fetch`, the read ones also with `--no-optional-locks`, and the 30 s deadline:
   1. the trust listing, shared or own (001 §7);
   2. the 001 HEAD capture and operation state;
@@ -49,7 +51,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
   4. for branch actions, the plan.md D4 `for-each-ref` record of `refs/heads/<branch>`;
   5. for push, `remote get-url --push --all -- <remote>`;
   6. for force-push, `rev-list --count <T> ^<HEAD>`, `rev-list --max-count=100 <T> ^<HEAD>`, and `cat-file --batch-command` subjects. A commit object above `HISTORY_COMMIT_OBJECT_BYTES` gives `subject` null. Then `remote get-url --all -- <remote>` for `sameUrl`, and with `sameUrl` false, `ls-remote --get-url -- <push URL>` for `urlReread` ("Lease re-read" below);
-  7. for continue, `ls-files --stage -z` with the 001 status listing bounds. The index fingerprint of the binding is the SHA-256 of that listing, and the unmerged count is the number of paths with a stage above 0. The review has no snapshot, so it cannot take the 001 raw index fingerprint. The listing is Git's logical index, the same in Windows and WSL, so no index byte crosses the WSL boundary (§11). A stat-only refresh of the index changes no listing byte;
+  7. for continue, `-c core.fsmonitor=false ls-files --stage -z` with the 001 status listing bounds. The index fingerprint of the binding is the SHA-256 of that listing, and the unmerged count is the number of paths with a stage above 0. The review has no snapshot, so it cannot take the 001 raw index fingerprint. The listing is Git's logical index, the same in Windows and WSL, so no index byte crosses the WSL boundary (§11). A stat-only refresh of the index changes no listing byte;
   8. for skip, `show-ref --exists REBASE_HEAD`, then `show-ref --verify REBASE_HEAD`, then the subject of that commit with the read 6 `cat-file --batch-command -Z` reader. Status 2 of the first read gives reason `no-skip-commit`. The second read must print one line: an object ID of the object format, a space, `REBASE_HEAD`, and LF. Other output gives `MALFORMED_GIT_OUTPUT`. A commit object above `HISTORY_COMMIT_OBJECT_BYTES` gives `subject` null.
   9. for continue and skip while rebasing, `rev-parse --path-format=absolute --git-path rebase-merge/git-rebase-todo`, then the file bytes within `SYNC_REBASE_TODO_BYTES` (Δ5), through the §11 UNC form for WSL. A line whose first word, after its leading spaces and tabs, is `exec` or `x` before a space, a tab, CR, or the end gives reason `rebase-exec` (plan.md D7, sequencer.c `parse_insn_line`, `is_command`, `todo_command_info`). LF ends a line, and a final CR goes. An unreadable file, a file that is no regular file, and a file above the bound also give `rebase-exec`, with their own remedy text (plan.md D7). A missing file holds no line. The refusal result holds `remedy` with the text and the command `& '<git>' --no-lazy-fetch -C '<worktree>' rebase --continue` or `--skip`, or text only for a WSL Git (001 §4 quoting). The binding holds the SHA-256 of the file, or null for a missing file;
 - Configuration values come from the trust listing entries by Git's last-value rule. `parseMaybeBool` (`trust.ts:65`) reads booleans.
@@ -63,8 +65,8 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - Push and force-push check `unborn` and `detached` first. Then state `unknown` gives `unknown-operation`, and every other state except `normal` gives `OPERATION_IN_PROGRESS`.
 - Pull and integrate bind `modeConfig`: the last values of `pull.ff`, `pull.rebase`, `branch.<branch>.rebase`, and `merge.ff` (data-model §2). `sync` step 2 compares them, so a changed value gives `STALE_REVIEW`.
 - Abort, continue, and skip (plan.md D7): state `unknown` gives `unknown-operation`, `normal` and `conflicted` give `no-operation`, and skip during a merge gives `not-rebasing`. Every rebase stop allows all three actions. builtin/rebase.c `init_basic_state` writes `rebase-merge/interactive` for every merge-backend rebase, so the review reads no such file. Continue and Skip of a rebase take read 9 first: a todo `exec` line, an unreadable todo, or a todo above the bound gives `rebase-exec` with the terminal remedy. Abort takes no read 9.
-- Refusals, before any token: `SYNC_UNAVAILABLE` with a Δ9 reason, `OPERATION_IN_PROGRESS` (never for `fetch` and `fetch-all`, which stay allowed during a merge or a rebase in progress; `pull`, `integrate`, `push`, and `force-push` refuse with it), `CONFLICTED` with the count, `TRUST_REQUIRED`, `TRUST_CHANGED`, or `INVALID_REQUEST` for a renderer name that fails its check.
-- Result: `{action, plan, syncReviewToken}`. `plan` holds the data-model §2 fields for display: `remotes`, `upstream`, `destination` with the redacted URL and `upstreamRebase`, `lease` with its `commits`, the payload `mode`, `operationState` (`merging` or `rebasing`), and `skippedCommit`.
+- Refusals, before any token: `SYNC_UNAVAILABLE` with a Δ9 reason, `OPERATION_IN_PROGRESS` (never for `fetch` and `fetch-all`, which stay allowed during a merge or a rebase in progress; `pull`, `integrate`, `push`, and `force-push` refuse with it), `CONFLICTED` with the count, `TRUST_REQUIRED`, `TRUST_CHANGED`, or `INVALID_REQUEST` for a renderer name that fails its check. Amended 2026-12-25 (final review): a payload remote of `fetch` or `push` that `git remote` does not list gives `SYNC_UNAVAILABLE` with reason `remote-missing`. The remote can be renamed while the push panel is open.
+- Result: `{action, plan, syncReviewToken}`. `plan` holds the data-model §2 fields for display: `remotes`, `upstream`, `destination` with the redacted URL and `upstreamRebase`, `lease` with its `commits`, the payload `mode`, `operationState` (`merging` or `rebasing`), `skippedCommit`, `ignoredReplaced`, and `laterUnchecked`.
 - For `push` without a destination, `plan.needsDestination` lists the remotes, and no token goes out. Its `upstreamRebase` is true when Set upstream also writes `branch.<branch>.rebase`, so the panel names that key (FR-016).
 
 ### `sync`
@@ -74,7 +76,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
   1. Enter the mutation exclusion and wait for the recovery marker ID, kind `sync` (001 §6).
   2. Re-read every bound value (data-model §2). A difference gives `STALE_REVIEW`, and no process starts. A changed trust fingerprint gives `TRUST_CHANGED` only when `approvalRequired.sync` is true in the review or in the re-read, as for 001 reads. Otherwise the other bound values decide. Consume the token only after validation.
   3. On a Windows Git, send `pageant` (Δ6) before the first `remote` run of each remote, and wait for its reply. Phase `pageant`. Fetch-all sends it before each remote. `failed` ends the action with `PUTTY_UNAVAILABLE`, and no later Git process starts. A WSL Git sends no `pageant`.
-  4. For fetch, pull, and fetch-all, list all refs: `for-each-ref --format=%(refname)%00%(objectname)`. Bound: 100,000 records and 32 MiB. Above the bound, the effect state is unknown.
+  4. For fetch, pull, and fetch-all, list all refs: `for-each-ref --format=%(refname)%00%(objectname)%00%(symref)`. Bound: 100,000 records and 32 MiB. Above the bound, the effect state is unknown. A symbolic ref changed only when its `%(symref)` target changed, or when it was created or deleted (git-for-each-ref(1) `symref`, T099). Another ref changed when its object ID changed. Effect values stay the resolved object IDs.
   5. Run the steps of the action (below).
   6. Honor Cancel at any time. Cancel closes the Job. No later step starts.
   7. Reconcile: the refs listing again, HEAD, the index, markers, the unmerged count, and for push the upstream values. WSL waits for the 001 §12 process-end fact first.
@@ -91,12 +93,12 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
     - `branch --set-upstream-to` is not used. It needs the remote-tracking ref, and a push updates that ref only when a fetch refspec maps `<dst>`.
     - Only exit 0 of each write means set (git-config(1)). Another exit, a runner refusal, or a Cancel before a write gives `upstreamNotSet` true and starts no later write.
     - `upstreamNotSet` does not change the push outcome. A succeeded push stays `succeeded`, and the result holds the Set upstream remedy.
-  - pull: the fetch step, then a `for-each-ref --format=%(refname)%00%(objectname)` listing after the fetch process ends; U is the upstream OID from that listing. HEAD is read again: a HEAD that differs from the bound HEAD gives `STALE_REVIEW`, and no integrate step starts. Then `--no-optional-locks rev-list --left-right --count <HEAD>...<U>` with the 30 s deadline, the data-model §6 decision, then integrate.
+  - pull: the fetch step, then a `for-each-ref --format=%(refname)%00%(objectname)%00%(symref)` listing after the fetch process ends; U is the upstream OID from that listing. HEAD is read again: a HEAD that differs from the bound HEAD gives `STALE_REVIEW`, and no integrate step starts. Then `--no-optional-locks rev-list --left-right --count <HEAD>...<U> --` with the 30 s deadline, the data-model §6 decision, then integrate.
   - integrate: the count and the decision without a fetch.
-    - fast-forward: `merge --ff-only --no-autostash <upstream ref>` [`integrate`];
+    - fast-forward: `merge --ff-only --no-autostash <upstream ref>` [`integrate`]. Amended (2026-12-22): this step and the merge step pass `--no-overwrite-ignore` when the plan holds neither `ignoredReplaced` nor `laterUnchecked`;
     - merge: `merge --no-edit --no-autostash [--ff | --no-ff] [--no-log -m <message>] <upstream ref>` [`integrate`]. For a `refs/remotes/` upstream, a read first runs `--no-optional-locks fmt-merge-msg` with stdin `<U>\t\tremote-tracking branch '<short name>' of .` and LF (feature 004 plan.md D5, 004 research F12). `<short name>` is the upstream without `refs/remotes/`. Its exact UTF-8 output is `<message>`. Another upstream form gets no `-m`;
     - rebase: `rebase --no-autostash --fork-point [--rebase-merges] <upstream ref>` [`integrate`].
-  - abort: `merge --abort` or `rebase --abort` [`integrate`].
+  - abort: `-c submodule.recurse=false merge --abort`, or `rebase --abort` [`integrate`].
   - continue: `commit --quiet` (merging) or `rebase --continue` (rebasing) [`integrate`]. The `integrate` policy sets `GIT_EDITOR=:` (Δ7), which git-var(1) prefers over `core.editor`, and editor.c `launch_specified_editor` starts no program for `:`. So Continue opens no editor and keeps the message that Git prepared (plan.md D7).
   - skip: `rebase --skip` [`integrate`].
   - Reconciliation after a killed integrate process also reads `rev-parse --path-format=absolute --git-path index.lock` and the OS fact of that path. A lock that the killed Git left means a partial working-file write, so the outcome has effects.
@@ -158,6 +160,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - `chooseSyncPath {target: "plink" | "remoteKey" | "cloneFolder", worktreeKey?, remote?}`: native picker. For `plink`, the shell reads the Pageant file version. Below 0.75, it gives `PUTTY_UNAVAILABLE` reason `version`.
 - `clearSyncPath {target, worktreeKey?, remote?}`.
 - `launchPuttygen {}`: starts `puttygen.exe` from the plink folder outside every Job. Missing gives `PUTTY_UNAVAILABLE`.
+- `chooseCloneParent {}` (T102, 2026-12-22): native folder picker for the parent folder of a clone. It accepts a Windows or a WSL folder. The result is `{path}`, a channel path. Cancel gives `canceled`. A path outside the channel rule gives `INVALID_REQUEST`. A picker failure gives `PICKER_FAILED`. It stores nothing.
 
 ## Δ4 File staging (001 §4)
 
@@ -228,6 +231,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
   - transport.c `transport_get` (Git 2.56) decides in this order: a `<name>::` prefix, `rsync:`, a local bundle file, then `!is_url(url)` or the prefixes `file://`, `git://`, `ssh://`, `git+ssh://`, and `ssh+git://` for Git's own transport, and else `git remote-<scheme>` (`external_specification_len`);
   - the schemes `http`, `https`, `ftp`, and `ftps` run Git's own curl helper (Makefile `REMOTE_CURL_NAMES`), so they do not count. A local path, an scp form `host:path`, and the ssh forms do not count.
   - an `ext::` URL counts too, but stays blocked: git-config(1) gives `ext` the default policy `never` unless `protocol.ext.allow` or `protocol.allow` changes it.
+- The class also counts each program of 001 research R16 with the class `sync`, and each connection key of R16 (2026-12-25). Such a key starts no program, but a stored password can then reach another server.
 - The value display allowlist adds `core.sshCommand`, `core.gitProxy`, `core.askPass`, `credential.helper`, `credential.<url>.helper`, `remote.<name>.uploadpack`, `remote.<name>.receivepack`, `remote.<name>.puttykeyfile`, and `remote.<name>.vcs`, redacted. A remote URL that selects a helper shows only the helper name. Every other URL stays hidden.
 - Transport value redaction. Arguments and snippets can hold a secret, so `readTrust` shows only the program. The trust decision does not change.
   - `core.sshCommand`, `credential.helper`, `credential.<url>.helper`, `remote.<name>.uploadpack`, and `remote.<name>.receivepack` show the first shell word after quote removal (`shellProgram`, `trust.ts`). Git runs these values with the shell.
@@ -272,7 +276,7 @@ Reused: `REPOSITORY_UNAVAILABLE` (`clone` steps 2 and 5), `OPERATION_IN_PROGRESS
 
 ## Δ12 Submodules (001 §12)
 
-- No `sync` or `clone` step starts Git inside a submodule. Fetch and push pass `--no-recurse-submodules`. Clone passes `--no-recurse-submodules`. `merge` and `rebase` do not honor `submodule.recurse` (P0.2 h).
+- No `sync` or `clone` step starts Git inside a submodule. Fetch and push pass `--no-recurse-submodules`. Clone passes `--no-recurse-submodules`. `merge` and `rebase` do not honor `submodule.recurse` (P0.2 h). `merge --abort` does, so it runs with `-c submodule.recurse=false` (017 contract).
 - Update submodules stays the only submodule network action.
 
 ## Contract gaps

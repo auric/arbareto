@@ -9,7 +9,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, expectChromiumFocus, mountWorkbench, oid, text, unmountAll } from "./sync-fake";
-import { choiceReviewed, footer, popover, push, remoteReviewed, reviews, syncEnded, syncRefused, SYNC_TOKEN, tagItem, tagWorld, TAG_OID } from "./tag-fake";
+import { choiceReviewed, footer, popover, push, remoteReviewed, reviews, syncEnded, syncRefused, SYNC_TOKEN, tagItem, tagWorld, TAG_OID, target } from "./tag-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/tags/TagActions.tsx", import.meta.dir);
@@ -40,7 +40,7 @@ const G13d = "backup uses a remote helper. Arbareto does not push one tag to it.
 const G13e = "This repository has no remotes. Add a remote first.";
 const G13f = "This remote no longer exists. Select a remote.";
 const G57 = "The review expired. Arbareto changed nothing. Select Push tag again.";
-const G58 = "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.";
+const G58 = "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.";
 const G14 = "Pushed tag v1.0 to origin.";
 const G15 = "origin already has this tag.";
 const G16 = "origin refused the tag. Git output:";
@@ -79,6 +79,14 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
     await answer(double.pending("approveTrust"), { requestId: crypto.randomUUID(), state: "canceled" });
     expect(popover()).toBeNull();
     expect(text(footer())).toContain(G58);
+  });
+
+  test("a trust refusal of the remote review after Cancel asks nothing", async () => {
+    const double = await opened();
+    const call = double.pending("reviewSync")!;
+    await click(button("Cancel", popover()!));
+    await answer(call, { requestId: crypto.randomUUID(), state: "rejected", code: "TRUST_REQUIRED" });
+    expect(double.count("approveTrust")).toBe(0);
   });
 
   test("during a merge, G1 still starts the review (FR-017)", async () => {
@@ -120,6 +128,14 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
     expect(pushButton().getAttribute("aria-disabled")).not.toBe("true");
     expect(document.activeElement).toBe(button("Cancel", popover()!));
     expectChromiumFocus(document.activeElement);
+  });
+
+  test("a tag that moved between the two reviews shows the tag that Push sends", async () => {
+    const double = await opened();
+    const moved = target({ oid: oid(0x77), commit: oid(0x78), subject: "Release 1.0 again" });
+    await answer(double.pending("reviewSync"), remoteReviewed("push-tag", "origin", moved));
+    expect(text(popover()!)).toContain(`The tag points to ${oid(0x77)}, commit ${oid(0x78).slice(0, 12)} "Release 1.0 again".`);
+    expect(text(popover()!)).not.toContain(G6);
   });
 
   test("without a preselection no remote is checked, no remote review runs, and Push stays unavailable with G13", async () => {
@@ -193,6 +209,7 @@ describe("017 T021 Push tag run and outcomes (FR-014, FR-015, plan D3, G14 to G1
     ["a remote rejection gives G16", syncEnded("push-tag", "failed", { push: push("remote-rejected", false), reason: "remote-rejected" }, "PUSH_REJECTED"), G16],
     ["Cancel gives G17", syncEnded("push-tag", "canceled", { push: push("none", false) }), G17],
     ["a failed push without a flag states the code", syncEnded("push-tag", "failed", { push: push("none", false) }, "GIT_FAILED"), "Push tag did not complete: GIT_FAILED"],
+    ["a stale push gives the general text", { requestId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW" }, "The repository changed before the action started. Arbareto changed nothing. Try again."],
     ["a token that the service does not hold gives G57", { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" }, G57],
   ])("%s", async (_, response, expected) => {
     const { run } = await pushed();

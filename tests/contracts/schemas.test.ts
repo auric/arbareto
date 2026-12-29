@@ -78,16 +78,18 @@ describe("envelope schemas", () => {
     const names = (schema: { options: readonly { shape: { operation: { value: string } } }[] }) => schema.options.map((o) => o.shape.operation.value);
     expect(names(RendererEnvelope)).toEqual([...OPERATIONS]);
     expect(names(ServiceEnvelope)).toEqual(OPERATIONS.filter((name) => !(SHELL_ONLY as readonly string[]).includes(name)));
-    // Feature 003 contract Δ1: `clone` is native-first, and the shell answers the six settings operations.
+    // Feature 003 contract Δ1: `clone` is native-first, and the shell answers the six settings operations and `chooseCloneParent`.
     // Feature 004 contract Δ1: `openWorktree` and the `worktree-add` review are native-first, and the shell answers `setSwitchChoice`.
     // Feature 005 contract Δ1: `openSubmodule` is native-first.
     // Feature 006 contract Δ1: `importDictionary` is native-first, and the shell answers `setSpelling` and `openLicenceLink`.
     // Feature 007 contracts/release.md §5: the shell answers `openReleaseLink`.
     // Feature 013 contract Δ1: `saveFiles` is native-first.
-    // Feature 018 contract Δ3: `checkForUpdate` is native-first, and the shell answers `readUpdateStatus`, `setUpdateCheck`, and `saveTextFile`.
+    // Feature 018 contract Δ3: `checkForUpdate` is native-first, and the shell answers `readUpdateStatus`, `setUpdateCheck`, `saveTextFile`, `readToolSettings`, `setTerminal`, and `setFonts`.
     // Feature 027 contract Δ2: the shell answers `setBackgroundFetch`.
+    // Feature 018 contract Δ3: `openPullRequest` is native-first, and the shell forwards it as `reviewPullRequest`.
     expect(names(NativeFirstEnvelope).toSorted()).toEqual([
       "checkForUpdate",
+      "chooseCloneParent",
       "chooseGit",
       "chooseRepository",
       "chooseSyncPath",
@@ -99,11 +101,13 @@ describe("envelope schemas", () => {
       "launchPuttygen",
       "listRecentRepositories",
       "openLicenceLink",
+      "openPullRequest",
       "openRecentRepository",
       "openReleaseLink",
       "openSubmodule",
       "openWorktree",
       "readSyncSettings",
+      "readToolSettings",
       "readUpdateStatus",
       "removeRecentRepository",
       "restoreWorkspace",
@@ -112,9 +116,11 @@ describe("envelope schemas", () => {
       "saveTextFile",
       "setBackgroundFetch",
       "setDefaultPullAction",
+      "setFonts",
       "setSpelling",
       "setSshClient",
       "setSwitchChoice",
+      "setTerminal",
       "setUpdateCheck",
     ]);
     // Contract §3 "Recent repositories": the shell answers the list and the removal, and forwards an open as `restoreWorkspace`.
@@ -241,7 +247,7 @@ describe("channel schemas", () => {
       gitSelectedPath: GIT_PATH,
       policyVersion: 2,
       action: "commit",
-      details: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none },
+      details: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none, connection: none },
     };
     expect(TrustRequest.safeParse(confirm).success).toBe(true);
     for (const old of [{ fingerprint: "a".repeat(64) }, { persist: true }, { bound: "file-bytes" }]) expect(TrustRequest.safeParse({ ...confirm, ...old }).success).toBe(false);
@@ -301,7 +307,7 @@ describe("trust report rows (contract §5 \"Trust report rows\", T372)", () => {
   const none = { names: [], more: 0 };
   const report = (entries: number, hooks: number) => ({
     generation: 1,
-    programs: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none },
+    programs: { hooks: none, filters: none, monitors: none, mergeDrivers: none, mergeTools: none, signing: none, other: none, connection: none },
     state: "untrusted",
     persistence: "stored",
     approvalRequired: { reads: true, commit: true, sync: true, workbench: true, mergetool: false },

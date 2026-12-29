@@ -9,10 +9,13 @@ import { chmodSync, closeSync, existsSync, lstatSync, mkdtempSync, openSync, rea
 import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import type { Handshake, MutationStarted, TrustAction, TrustDetails } from "../../src/contracts/channel";
 import {
   DictionaryRunResult,
   ListDictionariesResult,
+  OperationResult,
+  PuttyRefused,
   ReadBlameResult,
   ReadBranchesResult,
   ReadCommitChangesResult,
@@ -29,8 +32,11 @@ import {
   ReviewCommitResult,
   ReviewWorkbenchResult,
   RunWorkbenchResult,
+  SyncResult,
 } from "../../src/contracts/envelope";
-import { PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
+import { GIT_PROCESS_DEADLINE_MS, PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
+import { caseLimit, RESPONSE_WAIT_MS } from "../case-limit";
+import { ReviewPullRequestResult } from "../../src/contracts/pull-request";
 import { isObject } from "../../src/contracts/strict-json";
 import type { TemplateOpener } from "../../src/git-service/commit-options";
 import type { StartedReply, WalkDeadline } from "../../src/git-service/git-runner";
@@ -42,6 +48,7 @@ import type { RevertCheckpoint } from "../../src/git-service/workbench-review";
 import { printOrigin } from "../origin";
 import { createBunRunner, createTrustStore, type BunRunner, type CallMatch, type TrustStore } from "./bun-runner";
 import { FIXTURE_GLOBAL_CONFIG, FIXTURE_HOME, FIXTURE_ROOT, fixtureDir, fixtureEnv, serviceEnv } from "./fixture-root";
+import { trackSession } from "./case-facts";
 import { fixtureGitPath, GIT } from "./git-binary";
 import { UpdateCheckResult } from "../../src/contracts/update-check";
 import { gitOpenssl } from "./http-401";
@@ -56,7 +63,7 @@ const WINDOWS = process.platform === "win32";
 const LINUX = process.platform === "linux";
 
 // Runs the test Git with the owned environment and the fixed C locale of the `probe` policy.
-function probe(args: string[], cwd?: string): { exitCode: number; stdout: string; stderr: string } | null {
+function probe(args: string[], cwd?: string): { exitCode: number | null; stdout: string; stderr: string } | null {
   if (GIT === null) return null;
   const proc = Bun.spawnSync([fixtureGitPath(GIT), ...args], { cwd, env: fixtureEnv({ LC_ALL: "C" }), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   return { exitCode: proc.exitCode, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
@@ -74,7 +81,7 @@ function gitForWindows(): boolean {
 // The owned root does not exist at load, so the check runs in its parent.
 function noEnclosingRepository(): boolean {
   const result = probe(["-c", "safe.directory=*", "rev-parse", "--is-inside-work-tree"], dirname(FIXTURE_ROOT));
-  return result !== null && result.exitCode !== 0;
+  return result !== null && typeof result.exitCode === "number" && result.exitCode !== 0;
 }
 
 // A case that denies the service a file read. A process with CAP_DAC_OVERRIDE, such as root, opens a file without read permission.
@@ -175,9 +182,9 @@ export function caseTest(task: string, name: string, needs: readonly Capability[
     await fn();
   };
   const missing = missingCapability(...needs);
-  if (GIT !== null && missing === null) return void test(name, body, timeoutMs);
+  if (GIT !== null && missing === null) return void test(name, body, caseLimit(timeoutMs));
   console.log(GIT === null ? `SKIP ${task} ${name}: Git executable absent` : `SKIP ${task} ${name}: missing capability ${missing} (unverified)`);
-  test.skip(name, body, timeoutMs);
+  test.skip(name, body, caseLimit(timeoutMs));
 }
 
 const digestOf = (file: string) => (existsSync(file) ? new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex") : "absent");
@@ -300,7 +307,7 @@ export function deadlineAfterExit(service: Service, target: CallMatch, first: Ca
 export const endOf = (c: { exit?: { deadline?: unknown; exitCode: number | null } } | undefined) => (c === undefined ? "absent" : c.exit?.deadline !== undefined ? "deadline" : c.exit?.exitCode === null ? "closed" : String(c.exit?.exitCode));
 
 // The `node:fs/promises` file calls of the in-process service while `body` runs, in call order. `onCall` runs before each call.
-function bounded<T>(promise: Promise<T>, timeoutMs: number, what: string): Promise<T> {
+export function bounded<T>(promise: Promise<T>, timeoutMs: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`${what}: not within ${timeoutMs} ms`)), timeoutMs)));
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
@@ -474,6 +481,8 @@ export interface OpenOptions extends ServiceSeams {
   onStarted?: (frame: MutationStarted) => void | Promise<StartedReply | WalkDeadline | void>;
   // The `BunRunnerOptions` fixture isolation of WSL processes: the Linux path of the owned global configuration.
   wslGlobalConfig?: string;
+  // Multiplies each time of the default response wait, for the cases of that wait. 1 without it.
+  waitScale?: number;
 }
 
 export interface ServiceResponse<R = unknown> {
@@ -490,6 +499,7 @@ export interface Envelope {
   repositoryId?: string;
   repositoryGeneration?: number;
   selectionId?: string;
+  background?: true;
   sessionId?: string;
   requestId?: string;
 }
@@ -606,7 +616,7 @@ export interface Service {
   responseAt: Map<string, number>;
   log(): readonly unknown[];
   send(operation: string, payload: object, envelope?: Envelope): string;
-  // The first response of `requestId`.
+  // The first response of `requestId`. Without `timeoutMs`, the wait follows the steps of the request (`waitEnd`).
   response<R>(requestId: string, timeoutMs?: number): Promise<ServiceResponse<R>>;
   request<R>(operation: string, payload: object, envelope?: Envelope): Promise<ServiceResponse<R>>;
   operationId(requestId: string): Promise<string>;
@@ -628,11 +638,50 @@ export interface Service {
   dispose(): Promise<void>;
 }
 
-// Contract §5: a read ends by its 30-second deadline, and its outcome follows within the 5-second reconciliation target.
-export const RESPONSE_WAIT_MS = READ_DEADLINE_MS + RECONCILIATION_TARGET_MS;
-// Contract §5 "Ordinary read deadline": `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. This wait is a test budget below the 120-second case timeout.
+export { RESPONSE_WAIT_MS };
+
+// The time from `from` to `to` without the runner calls that started in it, for a limit that a contract sets. So slow Git processes on a loaded PC do not count, and a wait of the service does.
+// `gitCalls` is the exact number of those calls. Without it, extra Git work of the service passes the limit. `distinct` is for a state that the test cannot fix: no two calls have equal arguments.
+export function ownMs(service: Service, from: number, to: number, gitCalls: number | "distinct"): number {
+  let own = 0;
+  let at = from;
+  const calls = service.runner.calls.filter((c) => c.at >= from && c.at < to).sort((a, b) => a.at - b.at);
+  if (calls.length !== (gitCalls === "distinct" ? new Set(calls.map((c) => c.arguments.join("\0"))).size : gitCalls)) throw new Error(`${calls.length} Git calls, expected ${gitCalls}: ${calls.map((c) => c.arguments.join(" ").slice(0, 120)).join(" | ")}`);
+  for (const call of calls) {
+    own += Math.max(0, call.at - at);
+    at = Math.max(at, call.at + (call.durationMs ?? 0));
+  }
+  return own + Math.max(0, to - at);
+}
+
+// Holds each `setTimeout` of exactly `ms`, so the test decides when a deadline passes. `fire` runs the held timers and gives their count. A read that ended ignores its timer.
+// A test file that uses it needs `afterEach(restoreHeldTimers)`: a case that times out never reaches its own `finally`.
+let restoreHeld = () => {};
+export const restoreHeldTimers = (): void => restoreHeld();
+export function heldTimers(ms: number): { fire(): number; restore(): void } {
+  const held: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => (delay === ms ? (held.push(run), real(() => {}, 0)) : real(run, delay))) as never);
+  restoreHeld = () => spy.mockRestore();
+  return {
+    fire() {
+      const due = held.splice(0);
+      for (const run of due) run();
+      return due.length;
+    },
+    restore: restoreHeld,
+  };
+}
+
+// Contract §5 "Ordinary read deadline": `reviewSubmodules`, the `updateSubmodules` preflight, and its level reads have no total read deadline. A case that sets this wait has a test budget below the 120-second case timeout.
 export const NO_TOTAL_DEADLINE_WAIT_MS = 90_000;
-const NO_TOTAL_DEADLINE = new Set(["reviewSubmodules", "updateSubmodules"]);
+
+interface OpenCall {
+  operationId: string | undefined;
+  name: string;
+  at: number;
+  limitMs: number;
+}
 
 // Contract §5 "Private/reply frame": a pipe frame body holds at most 16 MiB of encoded JSON.
 export function checkFrame(frame: object): void {
@@ -667,16 +716,29 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   readBisect: ReadBisectResult,
   // Feature 023 contract Δ3 (T014).
   readRebaseRange: ReadRebaseRangeResult,
+  // 001 contract §2: a consumed token gives its operation.
+  sync: z.union([SyncResult, OperationResult]),
   // Feature 026 contract Δ1, Δ2.
   searchFiles: SearchFilesResult,
   readWorkingFile: ReadWorkingFileResult,
+  // Feature 018 contract Δ1.
+  reviewPullRequest: ReviewPullRequestResult,
 };
+// The results of a `sync` that ends `failed` or `rejected` before Git starts: PuTTY facts, unmerged paths, `BUSY`, and `RECOVERY_MARKER_FAILED`.
+const Remedy = z.strictObject({ text: z.string().min(1) });
+const SYNC_REFUSALS = z.union([
+  PuttyRefused,
+  z.strictObject({ unmerged: z.int().min(1) }),
+  z.strictObject({ reason: z.literal("yield").optional(), remedy: Remedy }),
+  z.strictObject({ failure: z.enum(["disk-full", "access-denied", "other"]), path: z.string().min(1), remedy: Remedy }),
+]);
 
 export async function openService(options: OpenOptions): Promise<Service> {
   const trustStore = options.trustStore ?? createTrustStore();
   const environment = options.environment ?? serviceEnv();
   const runner = createBunRunner({ git: options.git, directory: fixtureDir(options.name), environment, trustStore, ...(options.wslGlobalConfig === undefined ? {} : { wslGlobalConfig: options.wslGlobalConfig }) });
   const responses: ServiceResponse[] = [];
+  trackSession({ runner, responses });
   const progress: unknown[] = [];
   const progressAt: number[] = [];
   const refused: Frame[] = [];
@@ -696,8 +758,69 @@ export async function openService(options: OpenOptions): Promise<Service> {
     for (const listener of [...listeners]) listener();
   };
 
-  // Bounded wait for a value that a later frame provides.
-  function waitFor<T>(find: () => T | undefined, timeoutMs: number, what: string): Promise<T> {
+  const scale = options.waitScale ?? 1;
+  const idleMs = RESPONSE_WAIT_MS * scale;
+  // The runner calls without a reply.
+  const openCalls = new Set<OpenCall>();
+  // The time of the last call start, call end, or progress event of each operation.
+  const lastStep = new Map<string | undefined, number>();
+  // The operations that made a runner call.
+  const callers = new Set<string | undefined>();
+  const step = (operationId: string | undefined) => void lastStep.set(operationId, performance.now());
+  // The runner for the service. It records each call that replies with a promise.
+  const tracked = Object.fromEntries(
+    Object.entries(runner).map(([name, value]) => {
+      if (typeof value !== "function") return [name, value];
+      const original = value as (...args: unknown[]) => unknown;
+      const record = (...args: unknown[]) => {
+        const result = original(...args);
+        if (!(result instanceof Promise)) return result;
+        // `identities` and `lingeringCount` take the operation ID as the first argument.
+        const request = (typeof args[0] === "string" ? { operationId: args[0] } : args[0]) as { operationId?: string; arguments?: readonly string[]; limits?: { deadlineMs?: number; inactivityMs?: number } } | undefined;
+        const operationId = request?.operationId;
+        // Contract §5 "Walk deadline": a call without limits has the Git process deadline.
+        const call = { operationId, name: [name, ...(request?.arguments ?? [])].join(" ").slice(0, 200), at: performance.now(), limitMs: request?.limits?.deadlineMs ?? request?.limits?.inactivityMs ?? GIT_PROCESS_DEADLINE_MS };
+        openCalls.add(call);
+        callers.add(operationId);
+        step(operationId);
+        const end = () => {
+          openCalls.delete(call);
+          step(operationId);
+        };
+        result.then(end, end);
+        return result;
+      };
+      return [name, record];
+    }),
+  ) as unknown as BunRunner;
+
+  // Accepts each operation that can carry work of `requestId`. A re-read has an operation ID that no event names, so only the operation of another request is foreign.
+  // A request without a runner call can wait in the read queue. Then every step counts.
+  function worksFor(requestId: string): (operationId: string | undefined) => boolean {
+    const own = acceptedBy.get(requestId);
+    if (own === undefined || !callers.has(own)) return () => true;
+    const accepted = new Set<string | undefined>(acceptedBy.values());
+    return (operationId) => operationId === own || !accepted.has(operationId);
+  }
+
+  // Contract §5 bounds each step, not each operation. The wait ends RECONCILIATION_TARGET_MS after the limit of the last open call, or RESPONSE_WAIT_MS after the last step.
+  function waitEnd(requestId: string, from: number): number {
+    const mine = worksFor(requestId);
+    const steps = [...lastStep].filter(([operationId]) => mine(operationId)).map(([, at]) => at + idleMs);
+    const calls = [...openCalls].filter((call) => mine(call.operationId)).map((call) => call.at + (call.limitMs + RECONCILIATION_TARGET_MS) * scale);
+    return Math.max(from + idleMs, ...steps, ...calls);
+  }
+
+  function openState(requestId: string): string {
+    const mine = worksFor(requestId);
+    const calls = [...openCalls].filter((call) => mine(call.operationId)).map((call) => `${call.name} (${Math.round(performance.now() - call.at)} ms)`);
+    return `open calls: ${calls.length === 0 ? "none" : calls.join(", ")}`;
+  }
+
+  // Bounded wait for a value that a later frame of `requestId` provides.
+  function waitFor<T>(find: () => T | undefined, requestId: string, timeoutMs: number | undefined, what: string): Promise<T> {
+    const from = performance.now();
+    const label = `${what} of ${sentOperations.get(requestId) ?? "an unsent request"} ${requestId}`;
     return new Promise((resolve, reject) => {
       const check = () => {
         const value = find();
@@ -709,17 +832,27 @@ export async function openService(options: OpenOptions): Promise<Service> {
           reject(frameError);
         } else if (closed) {
           done();
-          reject(new Error(`${what}: the service is disposed`));
+          reject(new Error(`${label}: the service is disposed`));
         }
       };
-      const timer = setTimeout(() => {
-        done();
-        reject(new Error(`${what}: no answer within ${timeoutMs} ms`));
-      }, timeoutMs);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const done = () => {
         clearTimeout(timer);
         listeners.delete(check);
       };
+      const arm = () => {
+        const now = performance.now();
+        const state = () => `${Math.round(now - from)} ms, ${openState(requestId)}`;
+        const left = (timeoutMs === undefined ? waitEnd(requestId, from) : from + timeoutMs) - now;
+        if (left <= 0) {
+          done();
+          return reject(new Error(`${label}: no answer within ${state()}`));
+        }
+        // A case timeout ends this wait without its error, so each later round prints the state.
+        if (timer !== undefined) console.log(`WAIT ${label}: ${state()}`);
+        timer = setTimeout(arm, Math.ceil(Math.min(left, idleMs)));
+      };
+      arm();
       listeners.add(check);
       check();
     });
@@ -745,7 +878,8 @@ export async function openService(options: OpenOptions): Promise<Service> {
         // A result that breaks its schema fails every wait and `dispose`, as a frame above the bound does.
         const operation = typeof response.requestId === "string" ? sentOperations.get(response.requestId) : undefined;
         const schema = operation === undefined ? undefined : RESULT_SCHEMAS[operation];
-        if (schema !== undefined && response.result !== undefined && !schema.safeParse(response.result).success) frameError ??= new Error(`${operation} result breaks its schema: ${JSON.stringify(response.result)}`);
+        const refused = operation === "sync" && (response.state === "failed" || response.state === "rejected") && SYNC_REFUSALS.safeParse(response.result).success;
+        if (schema !== undefined && response.result !== undefined && !refused && !schema.safeParse(response.result).success) frameError ??= new Error(`${operation} result breaks its schema: ${JSON.stringify(response.result)}`);
         if (typeof response.requestId === "string" && !firstResponse.has(response.requestId)) {
           firstResponse.set(response.requestId, response);
           responseAt.set(response.requestId, performance.now());
@@ -755,6 +889,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
         const event = frame.progress;
         progress.push(event);
         progressAt.push(performance.now());
+        if (typeof event.operationId === "string") step(event.operationId);
         if (event.state === "accepted" && typeof event.requestId === "string" && typeof event.operationId === "string") acceptedBy.set(event.requestId, event.operationId);
       }
       notify();
@@ -792,7 +927,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
   const sessionOptions: SessionOptions & ServiceSeams = {
     writer,
     runner: {
-      ...runner,
+      ...tracked,
       receive: () => false,
       started: (frame: MutationStarted) => {
         const held = options.onStarted?.(frame);
@@ -853,13 +988,14 @@ export async function openService(options: OpenOptions): Promise<Service> {
           ...(envelope.repositoryId === undefined ? {} : { repositoryId: envelope.repositoryId }),
           ...(envelope.repositoryGeneration === undefined ? {} : { repositoryGeneration: envelope.repositoryGeneration }),
           ...(envelope.selectionId === undefined ? {} : { selectionId: envelope.selectionId }),
+          ...(envelope.background === undefined ? {} : { background: envelope.background }),
           payload,
         },
       });
       return requestId;
     },
-    async response<R>(requestId: string, timeoutMs = NO_TOTAL_DEADLINE.has(sentOperations.get(requestId) ?? "") ? NO_TOTAL_DEADLINE_WAIT_MS : RESPONSE_WAIT_MS) {
-      return (await waitFor(() => firstResponse.get(requestId), timeoutMs, `response of ${requestId}`)) as ServiceResponse<R>;
+    async response<R>(requestId: string, timeoutMs?: number) {
+      return (await waitFor(() => firstResponse.get(requestId), requestId, timeoutMs, "response")) as ServiceResponse<R>;
     },
     request<R>(operation: string, payload: object, envelope?: Envelope) {
       return service.response<R>(service.send(operation, payload, envelope));
@@ -872,8 +1008,9 @@ export async function openService(options: OpenOptions): Promise<Service> {
           const response = firstResponse.get(requestId);
           return response && { response };
         },
-        RESPONSE_WAIT_MS,
-        `operationId of ${requestId}`,
+        requestId,
+        undefined,
+        "operationId",
       );
       if ("response" in found) throw new Error(`no operationId: ${JSON.stringify(found.response)}`);
       return found.operationId;
@@ -903,7 +1040,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
     async dispose() {
       closed = true;
       notify();
-      // Bun 1.4.5 on Windows: a watcher of a removed directory repeats events until it closes.
+      // Bun 1.5.0 on Windows: a watcher of a removed directory gives one `rename` and an `ENOENT` error, then closes (T435 check 2a).
       session.close();
       await runner.dispose();
       if (frameError !== null) throw frameError;

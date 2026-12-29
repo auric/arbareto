@@ -5,7 +5,7 @@
 
 // Each name is a synthetic fixture name that tests already use. A name outside a list is a real user folder.
 const WINDOWS_NAMES = new Set(["u", "a", "me", "sample"]);
-const LINUX_NAMES = new Set(["u", "dev", "user"]);
+const LINUX_NAMES = new Set(["u", "me", "dev", "user"]);
 
 // Windows file names exclude `<>:"/\|?*` and control characters. NTFS compares names without case.
 const WINDOWS_PROFILE = /[A-Za-z]:[\\/]+Users[\\/]+([^<>:"/\\|?*\x00-\x1f]+)[\\/]/gi;

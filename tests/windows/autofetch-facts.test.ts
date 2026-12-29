@@ -8,13 +8,14 @@
 // It records whether Pageant with an `--encrypted` key opens a window on the first use through `plink -batch`.
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureDir, fixtureEnv, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
+import { makeRsaClientKey } from "../support/ppk";
 import { makeKeyPair, sshTools, startSshServer } from "../support/ssh-server";
-import { appGate, ATTEMPT_MS, backgroundOn, END_MS, isEnd, LINE, LINE_NOW, START_MS, until, useApps, waitEvent, watchWindows, windowCheckControl, type TopWindow } from "./autofetch-app";
+import { appGate, ATTEMPT_MS, backgroundOn, connectionProfile, END_MS, isEnd, LINE, LINE_NOW, START_MS, until, useApps, waitEvent, watchWindows, windowCheckControl, type TopWindow } from "./autofetch-app";
 import { PROBE_TIMEOUT_MS } from "./installed-app";
 
 printOrigin("./autofetch-app.ts", import.meta.dir);
@@ -29,16 +30,6 @@ const HAS_PUTTY = PUTTY_DIR !== "" && PROGRAMS.every((p) => existsSync(join(PUTT
 const tools = GIT === null ? null : sshTools(GIT);
 // The plink run waits at most this long for Pageant. A passphrase window holds the agent reply until the end.
 const PLINK_MS = 20_000;
-
-// Microsoft Learn `NetworkInformation.GetInternetConnectionProfile`. Windows PowerShell 5.1 loads WinRT types; PowerShell 7 does not.
-const PROFILE_SCRIPT = `[void][Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]; if ($null -eq [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()) { 'null' } else { 'profile' }`;
-function connectionProfile(): "null" | "profile" {
-  const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const proc = Bun.spawnSync([powershell, "-NoProfile", "-NonInteractive", "-Command", PROFILE_SCRIPT], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
-  const out = proc.stdout.toString().trim();
-  if (proc.exitCode !== 0 || (out !== "null" && out !== "profile")) throw new Error(`the profile read exited ${proc.exitCode}: ${JSON.stringify(out)} ${proc.stderr.toString()}`);
-  return out;
-}
 
 describe("probes P7 and P8", () => {
   const apps = useApps(TASK);
@@ -75,13 +66,9 @@ describe("probes P7 and P8", () => {
     "P8: Pageant with an `--encrypted` key and the first use through `plink -batch` (recorded)",
     async () => {
       const keys = fixtureDir("t051-keys");
-      const client = makeKeyPair(tools!, join(keys, "client"));
+      // Pageant asks for a passphrase only for an encrypted key.
+      const client = makeRsaClientKey(join(keys, "client"), "t051", "t051-passphrase");
       const host = makeKeyPair(tools!, join(keys, "host"));
-      const passphrase = join(keys, "passphrase");
-      writeFileSync(passphrase, "t051-passphrase\n");
-      const ppk = join(keys, "client.ppk");
-      const gen = Bun.spawnSync([join(PUTTY_DIR, "puttygen.exe"), client.privateKey, "-O", "private", "-o", ppk, "--new-passphrase", passphrase], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
-      if (gen.exitCode !== 0) throw new Error(`puttygen exited ${gen.exitCode}: ${gen.stderr.toString()}`);
       // ssh-keygen(1) `-l -E sha256`: "<bits> SHA256:<hash> <comment> (<type>)". plink `-hostkey` takes the SHA256 form.
       const print = Bun.spawnSync([tools!.keygen, "-l", "-E", "sha256", "-f", host.publicKey.replaceAll("\\", "/")], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       const fingerprint = print.stdout.toString().trim().split(" ")[1] ?? "";
@@ -90,7 +77,7 @@ describe("probes P7 and P8", () => {
       fixtureGit(GIT!, served, ["init", "-q", "--bare", "-b", "main", "r.git"]);
       const server = await startSshServer({ git: GIT!, root: served, hostKey: host.privateKey, clientKey: client.publicKey, env: fixtureEnv() });
       // src-tauri/src/putty.rs: the `pageant` step runs `pageant --encrypted <key>` for an encrypted PPK file.
-      const pageant = Bun.spawn([join(PUTTY_DIR, "pageant.exe"), "--encrypted", ppk], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+      const pageant = Bun.spawn([join(PUTTY_DIR, "pageant.exe"), "--encrypted", client.ppk], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
       let plinkPid: number | null = null;
       try {
         await Bun.sleep(PROBE_TIMEOUT_MS / 10);

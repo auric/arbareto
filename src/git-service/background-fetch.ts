@@ -5,11 +5,11 @@
 // The gate decides only from the configuration listing, the `ls-remote --get-url` output, the service environment, and the shell facts.
 
 import { hasDosDrivePrefix } from "../contracts/drive-prefix";
-import { BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES } from "../contracts/limits";
+import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES } from "../contracts/limits";
 import { tailLines } from "../contracts/operations";
 import { redactUrlUserInfo, tailWithin } from "../contracts/submodules";
 import type { FrameWriter } from "./transport";
-import { displayValue, environmentValue, keyParts, type ConfigEntry, type ServiceEnvironment } from "./trust";
+import { displayValue, environmentValue, keyParts, namesHost, type ConfigEntry, type ServiceEnvironment } from "./trust";
 
 // Data-model §1, and the 003 `sshClient` that the shell forwards with it (contract Δ2, contract gap G1).
 export interface BackgroundSettings {
@@ -19,10 +19,8 @@ export interface BackgroundSettings {
   sshClient: "git" | "plink";
 }
 
-export const validMinutes = (minutes: unknown): minutes is number => Number.isInteger(minutes) && (minutes as number) >= BACKGROUND_MINUTES_MIN && (minutes as number) <= BACKGROUND_MINUTES_MAX;
-
 // Data-model §3.
-export type SkipReason = "trust" | "review" | "helper" | "remote-helper" | "scheme" | "ssh-program" | "putty" | "git-proxy";
+export type SkipReason = "trust" | "review" | "helper" | "remote-helper" | "scheme" | "ssh-program" | "putty" | "git-proxy" | "connection";
 export type PauseReason = "offline" | "cost-unknown" | "metered" | "hidden" | "unsupported";
 
 // Data-model §5.
@@ -106,12 +104,16 @@ export interface RemoteFacts {
 
 // FR-013 to FR-015 for one remote. `url` is the `ls-remote --get-url` output without its line feed.
 export function remoteSkip(entries: readonly ConfigEntry[], remote: string, url: string, f: RemoteFacts): SkipReason | null {
+  // builtin/fetch.c `add_remote_or_group`: a group with the name of the remote replaces it, and no option prevents that. `url` is then not the URL of the members.
+  if (entries.some((e) => e.key === `remotes.${remote}`)) return "review";
   if (entries.some((e) => e.key === `remote.${remote}.vcs`)) return "remote-helper";
   const kind = urlClass(url, f.windows);
   if (kind === "remote-helper") return "remote-helper";
   if (kind === "scheme") return "scheme";
   // connect.c `git_use_proxy`: GIT_PROXY_COMMAND, then `core.gitProxy`. A WSL Git reads the distro environment (contract gap G3).
   if (kind === "git" && (f.wsl || environmentValue(f.environment, "GIT_PROXY_COMMAND") !== undefined || entries.some((e) => e.key === "core.gitproxy"))) return "git-proxy";
+  // An approval does not change this: the trust question does not name each host, for example the host of an `insteadOf` entry of the user.
+  if (kind === "local" && f.windows && namesHost(url)) return "connection";
   if (kind !== "ssh") return null;
   // git(1): GIT_SSH_COMMAND and GIT_SSH replace `ssh`. git-config(1): `core.sshCommand` does too. Any of them skips.
   if (f.wsl || environmentValue(f.environment, "GIT_SSH") !== undefined || environmentValue(f.environment, "GIT_SSH_COMMAND") !== undefined) return "ssh-program";
@@ -216,6 +218,8 @@ export function createBackgroundSchedule(o: ScheduleOptions) {
     let end: AttemptEnd = "done";
     try {
       end = await o.attempt(current.repositoryId, settings);
+    } catch {
+      // An unexpected throw counts as `done`, so the next interval tries again. The schedule has no channel for the error.
     } finally {
       running = false;
     }

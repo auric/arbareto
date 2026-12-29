@@ -128,6 +128,32 @@ pub fn read_identity(path: &Path) -> Result<Identity, &'static str> {
     file_identity(&open(path).map_err(|_| "UNSUPPORTED_REPOSITORY")?)
 }
 
+/// Git `read_gitfile_gently` reads no larger `.git` file.
+const GITFILE_BYTES: u64 = 1 << 20;
+
+/// The folder whose `.git` gives Git the repository `git_directory` for the cwd `root`. `None`: `.git` is gone, unreadable, or names another repository.
+/// The walk goes up as Git does, because `core.worktree` can name a folder below the one that holds `.git`.
+pub fn git_holder(root: &Path, git_directory: Identity) -> Option<PathBuf> {
+    let (holder, dot, facts) = root.ancestors().find_map(|folder| {
+        let dot = folder.join(".git");
+        let facts = std::fs::metadata(&dot).ok()?;
+        Some((folder, dot, facts))
+    })?;
+    let found = if facts.is_file() {
+        let bytes = (facts.len() <= GITFILE_BYTES).then(|| std::fs::read(&dot).ok())??;
+        holder.join(gitfile_target(&bytes)?)
+    } else {
+        dot
+    };
+    (read_identity(&found) == Ok(git_directory)).then(|| holder.to_path_buf())
+}
+
+/// The path of a `.git` file, by the rule of Git `read_gitfile_gently`.
+fn gitfile_target(bytes: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(bytes.strip_prefix(b"gitdir: ")?).ok()?;
+    Some(text.trim_end_matches(['\n', '\r'])).filter(|path| !path.is_empty())
+}
+
 /// The `FileIdInfo` identity of a path as a physical identity. A WSL path gives none (contract §11 "Route").
 pub fn native_identity(path: &Path) -> Option<PhysicalIdentity> {
     read_identity(path).ok().map(PhysicalIdentity::Windows)
@@ -594,6 +620,71 @@ pub(crate) mod tests {
     use windows::Win32::System::Pipes::CreatePipe;
 
     use crate::jobs::tests::{Fixture, eventually};
+
+    // ---- Repository binding (contract §6) ----
+
+    #[test]
+    fn git_holder_accepts_each_layout_of_the_registered_git_directory_and_nothing_else() {
+        let fixture = Fixture::new();
+        let folder = |path: &str| {
+            let path = fixture.path(path);
+            std::fs::create_dir_all(&path).expect("folder");
+            path
+        };
+        let file = |root: &str, text: &str| {
+            std::fs::write(folder(root).join(".git"), text).expect("gitfile")
+        };
+        let id = |path: &str| read_identity(&fixture.path(path)).expect("identity");
+        let holder = |root: &str, git: &str| git_holder(&fixture.path(root), id(git));
+
+        // The outer repository, and the Git directory of the inner ones.
+        folder("outer/.git/modules/m");
+        let absolute = fixture.path("outer/.git/modules/m").display().to_string();
+        let own = [
+            "gitdir: ../.git/modules/m",
+            "gitdir: ../.git/modules/m\n",
+            "gitdir: ../.git/modules/m\r\n",
+            &format!("gitdir: {absolute}\n"),
+            &format!("gitdir: {}\n", absolute.replace('\\', "/")),
+        ];
+        for text in own {
+            file("outer/sub", text);
+            assert_eq!(
+                holder("outer/sub", "outer/.git/modules/m"),
+                Some(fixture.path("outer/sub")),
+                "{text:?}"
+            );
+        }
+        // `core.worktree` can name a folder below the holder.
+        folder("outer/src/deep");
+        assert_eq!(
+            holder("outer/src/deep", "outer/.git"),
+            Some(fixture.path("outer"))
+        );
+        // The path of a junction reaches the same Git directory.
+        if crate::process_requests::tests::junction(&fixture.path("linked"), &fixture.path("outer"))
+        {
+            assert_eq!(
+                holder("linked/sub", "outer/.git/modules/m"),
+                Some(fixture.path("linked/sub"))
+            );
+        } else {
+            println!("SKIP junction: missing capability ntfs-junction (unverified)");
+        }
+
+        let refused =
+            |case: &str| assert_eq!(holder("outer/sub", "outer/.git/modules/m"), None, "{case}");
+        file("outer/sub", "../.git/modules/m");
+        refused("no prefix");
+        file("outer/sub", "gitdir: \n");
+        refused("no path");
+        file("outer/sub", "gitdir: ../.git/modules/gone");
+        refused("a missing Git directory");
+        std::fs::remove_file(fixture.path("outer/sub/.git")).expect("remove");
+        refused("no .git, so Git finds the outer repository");
+        folder("outer/sub/.git");
+        refused("another Git directory");
+    }
 
     // ---- Open hold (T314) ----
 

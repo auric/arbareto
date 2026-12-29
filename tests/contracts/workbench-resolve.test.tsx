@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked, fixtureId } from "./bridge-contract";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, settle, succeeded, text, tooltipText, unmountAll, type Call } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, keyboardFocus, mountWorkbench, oid, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, warmWorkbench, type Call } from "./sync-fake";
 import type { ResolveViewProps } from "../../src/frontend/resolve/ResolveView";
 import type { StatusOperation } from "../../src/frontend/status/OperationStatus";
 
@@ -23,6 +23,7 @@ registerDom();
 const { createRoot } = await import("react-dom/client");
 const { ResolveView } = await import("../../src/frontend/resolve/ResolveView");
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -107,6 +108,7 @@ async function mount(fields: Partial<ResolveViewProps> = {}): Promise<Mount> {
         comparison={COMPARISON as never}
         bridge={double.bridge}
         target={TARGET}
+        liveTarget={() => TARGET}
         blocked="operation"
         onOperation={(op) => m.ops.push(op)}
         onEnded={(r) => m.ended.push(r)}
@@ -230,7 +232,7 @@ describe("Unavailable items (FR-092 to FR-094)", () => {
     await unmountRoots();
     const again = await mount();
     await answerReviews(again.double, chosen("ours"), chosen("theirs"), refused("TRUST_REQUIRED"));
-    expect(described(button("Open in merge tool", view()))).toBe("This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.");
+    expect(described(button("Open in merge tool", view()))).toBe("This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.");
   });
 
   test("an unmapped code shows the item label and the code", async () => {
@@ -282,6 +284,42 @@ describe("Choose ours and Choose theirs (FR-091, FR-092)", () => {
     expect(m.ended).toHaveLength(1);
     // Spec FR-091: the path stays unmerged until Mark resolved.
     expect(m.statuses.at(-1)).toBe(`Git wrote the feature/login version to ${PATH}. The file stays conflicted until you select Mark resolved.`);
+  });
+
+  const OTHER = { ...conflicted(), entryId: fixtureId(31), path: "src/other.ts", pathBytes: Buffer.from("src/other.ts").toString("base64") } as ChangeEntry;
+  for (const [label, reply] of [["Choose theirs (feature/login)", chosen("theirs")], ["Open in merge tool", tooled()]] as const)
+    test(`${label}: another selection during the review asks nothing and starts nothing`, async () => {
+      const m = await mount();
+      await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());
+      await click(button(label));
+      const call = m.double.pending("reviewWorkbench")!;
+      await m.rerender({ entry: OTHER });
+      await answer(call as never, reply);
+      expect(document.querySelector('[role="dialog"]') === null).toBe(true);
+      expect(m.double.of("runWorkbench")).toHaveLength(0);
+    });
+
+  test("Open in merge tool: a review that ends after the view closed starts no tool", async () => {
+    const m = await mount();
+    await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());
+    await click(button("Open in merge tool"));
+    const call = m.double.pending("reviewWorkbench")!;
+    await roots.pop()!();
+    await answer(call as never, tooled());
+    expect(m.double.of("runWorkbench")).toHaveLength(0);
+  });
+
+  test("an open confirmation and its outcome keep the path of their token when the selection changes", async () => {
+    const m = await mount();
+    await answerReviews(m.double, chosen("ours"), chosen("theirs"), tooled());
+    await click(button("Choose theirs (feature/login)"));
+    await answer(m.double.pending("reviewWorkbench") as never, chosen("theirs"));
+    await m.rerender({ entry: OTHER });
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(text(dialog)).toContain(`Replace ${PATH} with the feature/login version.`);
+    await click(button("Choose theirs", dialog));
+    await answer(m.double.pending("runWorkbench") as never, ran("choose-side", false));
+    expect(m.statuses.at(-1)).toContain(PATH);
   });
 
   test("a stale binding at the click refuses the action and asks for a refresh", async () => {
@@ -352,7 +390,7 @@ describe("Open in merge tool (FR-093 to FR-096)", () => {
     await click(button("Open in merge tool", view()));
     await answer(m.double.pending("reviewWorkbench"), refused("TRUST_CHANGED"));
     expect(m.double.of("runWorkbench")).toHaveLength(0);
-    expect(text(view())).toContain("This action runs programs of this repository.");
+    expect(text(view())).toContain("This action uses programs or settings of this repository.");
   });
 });
 
@@ -407,6 +445,18 @@ describe("Trust ask of the resolve items (plan D12 \"Ask\", spec US6 scenario 5)
     expect(m.double.pending("runWorkbench")!.args[1]).toEqual({ workbenchToken: TOKEN2, start: true });
   });
 
+  test("a trust refusal that arrives after another repository opened asks nothing", async () => {
+    const asks: string[] = [];
+    let open = TARGET;
+    const m = await mount({ liveTarget: () => open, askTrust: async (action) => (asks.push(action), true) });
+    await answerReviews(m.double, chosen("ours"), chosen("theirs"), refused("TRUST_REQUIRED"));
+    await click(button("Open in merge tool", view()));
+    open = { repositoryId: fixtureId(77), repositoryGeneration: 1 };
+    await answer(m.double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
+    expect(asks).toEqual([]);
+    expect(m.double.of("runWorkbench")).toHaveLength(0);
+  });
+
   test("Choose ours asks with the action resolve, and the second review takes the snapshot of the full read", async () => {
     const asks: string[] = [];
     const NEW_TARGET = { ...TARGET, repositoryGeneration: 2 };
@@ -421,14 +471,61 @@ describe("Trust ask of the resolve items (plan D12 \"Ask\", spec US6 scenario 5)
     await click(button("Choose ours (main)", view()));
     await answer(m.double.pending("reviewWorkbench"), refused("TRUST_CHANGED"));
     expect(asks).toEqual(["resolve"]);
-    // The full read after the approval shows the same entry in a new snapshot and generation.
-    await m.rerender({ snapshotId: fixtureId(41), entry: { ...conflicted(), entryId: fixtureId(31) }, target: NEW_TARGET });
+    // The full read after the approval shows the same entry in a new snapshot and generation. It clears the comparison capability.
+    await m.rerender({ snapshotId: fixtureId(41), entry: { ...conflicted(), entryId: fixtureId(31) }, target: null, liveTarget: () => NEW_TARGET });
     await act(async () => approve(true));
     await settle();
     const second = m.double.of("reviewWorkbench").at(-1)!;
     expect(second.args.slice(0, 2)).toEqual([NEW_TARGET, { action: "choose-side", snapshotId: fixtureId(41), entryId: fixtureId(31), side: "ours" }]);
     await answer(second, chosen("ours"));
     expect(text(document.querySelector('[role="dialog"]')!)).toContain("Replace");
+  });
+
+  // tasks.md T187. The approval ends before the next comparison read, so no comparison capability exists at the second review.
+  test.each([
+    { item: "Open in merge tool", action: "mergetool" },
+    { item: "Choose ours (main)", action: "choose-side" },
+  ])("$item: the second review takes the generation of the full read while the comparison read is pending, and the run starts", async ({ item, action }) => {
+    const file = conflicted();
+    const world = createWorld({ operationState: "merging", entries: [file] });
+    let generation = 1;
+    let approved = false;
+    let snapshotId = "";
+    Object.assign(world.answers, {
+      readWorkspace: () => {
+        const read = { ...snapshot(world), generation };
+        snapshotId = read.snapshotId;
+        return succeeded(read, { repositoryGeneration: generation });
+      },
+      readComparison: (args: unknown[]) => {
+        const payload = args[1] as { snapshotId: string; entryId: string };
+        return { ...succeeded({ ...COMPARISON, comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId }, { repositoryGeneration: generation }), entryId: payload.entryId };
+      },
+      reviewWorkbench: (args: unknown[]) => {
+        const target = args[0] as { repositoryGeneration: number };
+        const payload = args[1] as { action: string; side?: "ours" | "theirs" };
+        if (target.repositoryGeneration !== generation) return refused("REPOSITORY_CHANGED");
+        if (payload.action === action && payload.side !== "theirs" && !approved) return refused("TRUST_REQUIRED");
+        return payload.action === "mergetool" ? tooled() : chosen(payload.side!);
+      },
+    });
+    const d = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await click(document.querySelector<HTMLElement>(`[role="treeitem"][data-entry-id="${file.entryId}"]`)!);
+    await settle();
+    await click(button(item, view()));
+    await settle();
+    approved = true;
+    generation = 2;
+    world.answers.readComparison = undefined;
+    await answer(d.pending("approveTrust"), succeeded({ trustId: crypto.randomUUID(), persistence: "stored", saveFailed: false }));
+    await settle();
+    const second = d.calls.filter((c) => c.operation === "reviewWorkbench" && (c.args[1] as { action: string }).action === action).at(-1)!;
+    expect((second.args[0] as { repositoryGeneration: number }).repositoryGeneration).toBe(2);
+    expect((second.args[1] as { snapshotId: string }).snapshotId).toBe(snapshotId);
+    if (action === "choose-side") await click(button("Choose ours", document.querySelector('[role="dialog"]')!));
+    expect(d.pending("readComparison") !== undefined).toBe(true);
+    expect(d.pending("runWorkbench")?.args[1]).toEqual({ workbenchToken: TOKEN, start: true });
   });
 
   test("Not now keeps the D15 trust text and starts no run", async () => {
@@ -438,7 +535,7 @@ describe("Trust ask of the resolve items (plan D12 \"Ask\", spec US6 scenario 5)
     await answer(m.double.pending("reviewWorkbench"), refused("TRUST_REQUIRED"));
     expect(m.double.pending("reviewWorkbench")).toBeUndefined();
     expect(m.double.of("runWorkbench")).toHaveLength(0);
-    expect(text(view())).toContain("This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.");
+    expect(text(view())).toContain("This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.");
   });
 });
 
@@ -522,6 +619,65 @@ describe("Resolve view mount (FR-089, plan D15 P2 regions)", () => {
     expect(buttons("Mark resolved app.ts", row)).toHaveLength(1);
   });
 
+  // UX20b (user decision 2026-12-22).
+  async function chosenOurs() {
+    const file = conflicted();
+    const other = { ...conflicted(), entryId: fixtureId(31), path: "src/other.ts", pathBytes: Buffer.from("src/other.ts").toString("base64") } as ChangeEntry;
+    const world = createWorld({ operationState: "merging", entries: [file, other] });
+    world.answers.readComparison = (args) => {
+      const payload = args[1] as { snapshotId: string; entryId: string };
+      return { ...succeeded({ ...COMPARISON, comparisonId: crypto.randomUUID(), snapshotId: payload.snapshotId, entryId: payload.entryId }), entryId: payload.entryId };
+    };
+    const d = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    await click(document.querySelector<HTMLElement>(`[role="treeitem"][data-entry-id="${file.entryId}"]`)!);
+    await settle();
+    for (const r of [chosen("ours"), chosen("theirs"), tooled()]) await answer(d.pending("reviewWorkbench"), r);
+    const region = () => document.querySelector('[data-section="comparison"]')!;
+    await click(button("Choose ours (main)", region()));
+    await answer(d.pending("reviewWorkbench"), chosen("ours"));
+    await click(buttons("Choose ours").at(-1)!);
+    await answer(d.pending("runWorkbench"), ran("choose-side", false));
+    expect(text(document.querySelector("footer")!)).toContain(STAYS);
+    return { d, file, region };
+  }
+  const staysShown = () => text(document.querySelector("footer")!).includes(STAYS);
+  const STAYS = "The file stays conflicted until you select Mark resolved.";
+
+  test.each([
+    ["succeeded", null, false],
+    ["succeeded", "app.ts", false],
+    ["completed-with-effects", null, false],
+    ["rejected", null, true],
+    ["succeeded", "other.ts", true],
+  ] as const)("Mark resolved that ends %s, by the row button of %p: the stays-conflicted text stays is %p", async (state, row, stays) => {
+    const { d, region } = await chosenOurs();
+    for (let call = d.pending("reviewWorkbench"); call !== undefined; call = d.pending("reviewWorkbench")) await answer(call, chosen("ours"));
+    await click(row !== null ? button(`Mark resolved ${row}`, document.querySelector('[role="tree"][aria-label="Conflicted"]')!) : button("Mark resolved", region()));
+    await answer(d.pending("applyFile"), state === "succeeded" ? succeeded({}) : { requestId: "r", state, ...(state === "rejected" ? { code: "STALE_SELECTION" } : { result: {} }) });
+    expect(staysShown()).toBe(stays);
+  });
+
+  // The operation line hides the text, so the text of a new outcome does not prove that it left.
+  test.each([
+    ["Abort merge…", "abort", "succeeded", undefined, false],
+    ["Abort merge…", "abort", "failed", "GIT_FAILED", true],
+  ] as const)("%s (%s) that ends %s with %p: the stays-conflicted text stays is %p", async (label, action, state, code, stays) => {
+    const { d } = await chosenOurs();
+    await click(button(label));
+    await answer(d.pending("reviewSync"), succeeded({ action, plan: { remotes: [], operationState: "merging" }, syncReviewToken: fixtureId(0x101) }));
+    await click(button("Abort merge", document.querySelector('[role="alertdialog"], [role="dialog"]')!));
+    await answer(d.pending("sync"), { requestId: "r", state, ...(code === undefined ? {} : { code }), result: { action } });
+    expect(staysShown()).toBe(stays);
+  });
+
+  test("the stays-conflicted text leaves the status bar when another repository opens", async () => {
+    const { d } = await chosenOurs();
+    await press(window, "o", { ctrlKey: true });
+    await answer(d.pending("chooseRepository"), succeeded({ repositoryId: fixtureId(77), generation: 1, worktreeKey: "b".repeat(64) }));
+    expect(text(document.querySelector("footer")!)).not.toContain(STAYS);
+  });
+
   test("Open Editor and tools opens Settings on that page and focuses the view heading", async () => {
     const file = conflicted();
     const world = createWorld({ operationState: "merging", entries: [file] });
@@ -537,9 +693,11 @@ describe("Resolve view mount (FR-089, plan D15 P2 regions)", () => {
     await answer(d.pending("reviewWorkbench"), chosen("theirs"));
     await answer(d.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", "no-merge-tool"));
     await click(button("Open Editor and tools", document.querySelector('[data-section="comparison"]')!));
-    await settle();
+    // The view is a lazy chunk. The wait stops after 300 settles, and the assertions decide.
+    for (let i = 0; document.querySelector('[data-view="settings"] h2') === null && i < 300; i += 1) await settle();
     const settings = document.querySelector<HTMLElement>('[data-view="settings"]')!;
+    expect(settings).not.toBeNull();
     expect(text(settings.querySelector('[role="tab"][aria-selected="true"]')!)).toBe("Editor and tools");
     expect(document.activeElement).toBe(settings.querySelector("h2"));
-  });
+  }, 30_000);
 });

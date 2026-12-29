@@ -12,9 +12,9 @@ type Commit = RebaseRange["commits"][number];
 const FOLDS: ReadonlySet<RebaseRowAction> = new Set(["squash", "fixup", "fixup-c"]);
 const HEADS: ReadonlySet<RebaseRowAction> = new Set(["pick", "reword", "edit"]);
 // Rebase merges mode (plan.md D3): a row takes only these actions.
-const MERGES_ACTIONS: ReadonlySet<RebaseRowAction> = new Set(["pick", "reword", "edit", "drop"]);
+export const MERGES_ACTIONS: ReadonlySet<RebaseRowAction> = new Set(["pick", "reword", "edit", "drop"]);
 // The Git 2.55.0 `commit -F` rule of `envelope.ts` `message`: a text of only these characters is empty.
-const BLANK = /^[ \t\n\r]*$/;
+export const BLANK = /^[ \t\n\r]*$/;
 
 // `head`, `folds`, and `end` are row indexes. `end` is the last folded row, or `head` without folds.
 export type Group = { head: number; folds: number[]; end: number; squash: boolean };
@@ -68,8 +68,8 @@ export interface ReviewInput {
   confirmPublished: boolean;
 }
 
-// Plan.md D4 "Observe": the first failed rule in data-model §6 order, or null.
-export function reviewRule(range: RebaseRange, p: ReviewInput): WorkbenchUnavailableReason | null {
+// Plan.md D4 "Observe": the first failed rule in data-model §6 order, or null. `COMMIT_ENCODING_UNSUPPORTED` is a response code, not a reason.
+export function reviewRule(range: RebaseRange, p: ReviewInput): WorkbenchUnavailableReason | "COMMIT_ENCODING_UNSUPPORTED" | null {
   const { rows, messages } = p;
   const commits = range.commits;
   const ids = new Set(commits.map((c) => c.oid));
@@ -84,10 +84,9 @@ export function reviewRule(range: RebaseRange, p: ReviewInput): WorkbenchUnavail
   const sent = new Set(messages.map((m) => m.oid));
   if (messages.length !== keys.length || sent.size !== keys.length || !keys.every((key) => sent.has(key))) return "message-keys";
   const byId = new Map(commits.map((c) => [c.oid, c]));
-  const cut = p.rebaseMerges
-    ? keys.some((key) => byId.get(key)!.messageCut)
-    : groupsOf(rows).some((g) => (g.squash ? [g.head, ...g.folds] : rows[g.head]!.action === "reword" ? [g.head] : []).some((i) => byId.get(rows[i]!.oid)!.messageCut));
-  if (cut) return "message-cut";
+  const needed = (p.rebaseMerges ? keys : groupsOf(rows).flatMap((g) => (g.squash ? [g.head, ...g.folds] : rows[g.head]!.action === "reword" ? [g.head] : []).map((i) => rows[i]!.oid))).map((oid) => byId.get(oid)!);
+  if (needed.some((c) => c.messageCut)) return "message-cut";
+  if (needed.some((c) => c.encodingUnsupported)) return "COMMIT_ENCODING_UNSUPPORTED";
   if (messages.some((m) => BLANK.test(m.text))) return "message-empty";
   if (range.published.count > 0 && !p.confirmPublished) return "published-unconfirmed";
   if (!range.clean) return "dirty-tree";

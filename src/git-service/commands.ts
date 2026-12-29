@@ -10,10 +10,19 @@ export { WORD_DIFF_REGEX } from "./diff-view";
 
 // Contract §7 "Missing objects": every app Git command starts with this option. Only the `gitProbe` arrays of `git-installation.ts` omit it.
 const NO_LAZY_FETCH = "--no-lazy-fetch";
+// sequencer.c `sequencer_make_script` writes the commit titles into the todo list in this format and this encoding, and Git runs each `exec` line of that file.
+// A format with a line feed, or an encoding that makes one from another character, adds such a line (001 research R16). An empty format is the default `%s`.
+export const TODO_CONFIG = ["-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8"] as const;
 // Contract §7 "Missing objects" and T067: the global options of every read.
 const READ_OPTIONS = [NO_LAZY_FETCH, "--no-optional-locks", "--literal-pathspecs"] as const;
 
 const read = (...args: string[]): string[] => [...READ_OPTIONS, ...args];
+
+// A read of this module or of `workbench-commands.ts`, run in another worktree. Both start with READ_OPTIONS.
+export function inWorktree(path: string, args: readonly string[]): string[] {
+  if (path === "" || path.includes("\0")) throw new TypeError("argument refused");
+  return [...READ_OPTIONS, "-C", path, ...args.slice(READ_OPTIONS.length)];
+}
 
 // Data-model §2 `objectFormat`: the values of `rev-parse --show-object-format`.
 export type ObjectFormat = "sha1" | "sha256";
@@ -80,6 +89,11 @@ export function configSystemPathArgs(): string[] {
 
 export function configGlobalPathArgs(): string[] {
   return [NO_LAZY_FETCH, "var", "GIT_CONFIG_GLOBAL"];
+}
+
+// Contract §7 "Home folder": the empty file holds no key, so the default answers.
+export function homeFolderArgs(): string[] {
+  return read("config", "-z", "--file", "/dev/null", "--type=path", "--default", "~/", "--get", "arbareto.home");
 }
 
 // Research R2 "Machine-readable reads". `--ignore-submodules=dirty` starts no status child in a submodule (research R5).
@@ -154,7 +168,7 @@ export function markerPathArgs(): string[] {
 
 // Research.md R6: the bisect refs of the current worktree.
 export function bisectRefsArgs(): string[] {
-  return read("for-each-ref", "--format=%(refname)%00%(objectname)", "refs/bisect/");
+  return read("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/bisect/");
 }
 
 // Research.md R4: git-bisect(1) "terms" prints one term and LF.
@@ -245,8 +259,9 @@ export function refExistsArgs(name: string): string[] {
 }
 
 // Research R2: uppercase `-Z` frames input and output with NUL.
-export function batchCommandArgs(): string[] {
-  return read("cat-file", "--batch-command", "-Z");
+// `buffered`: git-cat-file(1) `--buffer`. Git then gives no output until a `flush` command.
+export function batchCommandArgs(buffered = false): string[] {
+  return read("cat-file", "--batch-command", "-Z", ...(buffered ? ["--buffer"] : []));
 }
 
 // Contract §7 "Missing objects": object IDs go only on stdin. Git prints `<oid> missing` for an absent object.
@@ -361,10 +376,19 @@ export function probeFieldArgs(dir: string, text: string | null, fields: SearchF
 }
 
 // Contract Δ3 "Matching probe" in WSL: the `matchingProbe` script arguments `[dir, tip, n, ...run1, ...run2]`. Each run holds `n` items.
+function scriptArgs(dir: string, tip: string, runs: string[][]): string[] {
+  const count = runs[0]?.length;
+  if (count === undefined || runs.some((run) => run.length !== count)) throw new TypeError("probe runs refused");
+  return [pathItem(dir), treeItem(tip, "sha1"), String(count), ...runs.flat()];
+}
+
 export function probeScriptArgs(dir: string, tip: string, greps: readonly (readonly string[])[]): string[] {
-  const runs = greps.map(searchArgs);
-  if (runs.length !== 2 || runs[0]!.length !== runs[1]!.length) throw new TypeError("probe runs refused");
-  return [pathItem(dir), treeItem(tip, "sha1"), String(runs[0]!.length), ...runs.flat()];
+  return scriptArgs(dir, tip, greps.map(searchArgs));
+}
+
+// Feature 019 contract Δ2 and Δ4 "WSL": the same script with one field array per run.
+export function probeFieldScriptArgs(dir: string, tip: string, runs: readonly (SearchFields & { text?: string })[]): string[] {
+  return scriptArgs(dir, tip, runs.map((run) => historySearchArgs(run.text ?? null, null, run)));
 }
 
 // Feature 005 contract Δ3 `readSubmoduleWork` "WSL route": the `submoduleWork` script arguments `[dir, phase, bound, ...targets]`.
@@ -825,7 +849,7 @@ export function submoduleCommitExistsArgs(location: SubmoduleLocation, oid: stri
 
 // git-rev-list(1) `--left-right --count`: the commits only in `old`, a TAB, the commits only in `new`.
 export function submoduleCountArgs(location: SubmoduleLocation, old: string, next: string, objectFormat: ObjectFormat): string[] {
-  return submoduleRead(location, "rev-list", "--left-right", "--count", `${treeItem(old, objectFormat)}...${treeItem(next, objectFormat)}`);
+  return submoduleRead(location, "rev-list", "--left-right", "--count", `${treeItem(old, objectFormat)}...${treeItem(next, objectFormat)}`, "--");
 }
 
 // The commits of `include` that `exclude` does not reach. `--no-show-signature` overrides `log.showSignature`, so no signature program runs.
@@ -845,14 +869,30 @@ export function submoduleLogArgs(location: SubmoduleLocation, include: string, e
   );
 }
 
-// Contract Δ3 `readSubmoduleWork` step 3: the submodule's own status. The caller checks its settings first.
+// Contract Δ3 `readSubmoduleWork` step 3: the submodule's own status. The caller checks its settings first. `--no-ahead-behind`: no walk to the upstream branch.
 export function submoduleStatusArgs(location: SubmoduleLocation): string[] {
-  return submoduleRead(location, "status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignore-submodules=dirty");
+  return submoduleRead(location, "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind", "--untracked-files=normal", "--ignore-submodules=dirty");
 }
 
 // Git `is_tip_reachable` (builtin/submodule--helper.c:2493-2514): exit 0 without output means that a ref or HEAD reaches the target.
 export function submoduleReachArgs(location: SubmoduleLocation, target: string, objectFormat: ObjectFormat): string[] {
   return submoduleRead(location, "rev-list", "-n", "1", treeItem(target, objectFormat), "--not", "--all");
+}
+
+// git-merge-base(1) `--is-ancestor`: exit 0 when `recorded` is an ancestor of `head`, exit 1 when it is not. Another exit is an error.
+// `head`: an object ID or `HEAD`. `--no-replace-objects` does not turn off an `info/grafts` file.
+export function submoduleAncestorArgs(location: SubmoduleLocation, recorded: string, head: string, objectFormat: ObjectFormat): string[] {
+  const [noLazyFetch, ...rest] = submoduleRead(location, "merge-base", "--is-ancestor", treeItem(recorded, objectFormat), head === "HEAD" ? head : treeItem(head, objectFormat));
+  return [noLazyFetch!, "--no-replace-objects", ...rest];
+}
+
+export function submoduleShallowArgs(location: SubmoduleLocation): string[] {
+  return submoduleRead(location, "rev-parse", "--is-shallow-repository");
+}
+
+// Git's `submodule add --branch=<name>` checks out `origin/<name>` (builtin/submodule--helper.c `add_submodule`). The service checks the name first.
+export function submoduleAddTargetArgs(location: SubmoduleLocation, branch: string): string[] {
+  return submoduleRead(location, "rev-parse", "--verify", "-q", pathItem(`origin/${branch}`));
 }
 
 export function submoduleTreeArgs(location: SubmoduleLocation, commit: string, objectFormat: ObjectFormat): string[] {
@@ -880,7 +920,7 @@ export function submoduleCloneArgs(parentWorktree: string, path: string, nested 
 
 // The connect step and the checkout step use the same command.
 export function submoduleCheckoutArgs(parentWorktree: string, path: string, nested = false): string[] {
-  return [NO_LAZY_FETCH, ...parentAt(parentWorktree, nested), "submodule", "update", "--init", "--no-fetch", "--progress", "--", literalPathspec(path)];
+  return [NO_LAZY_FETCH, ...TODO_CONFIG, ...parentAt(parentWorktree, nested), "submodule", "update", "--init", "--no-fetch", "--progress", "--", literalPathspec(path)];
 }
 
 export function submoduleRegisterArgs(parentWorktree: string, path: string, nested = false): string[] {

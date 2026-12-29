@@ -52,7 +52,7 @@ import {
   TIMEOUT_MS,
   withService,
 } from "./hunk-harness";
-import { caseTest, type Capability, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, ownMs, type Capability, type Service, type ServiceResponse } from "./service-harness";
 
 const TASK = "T098";
 const SHELL: Capability[] = ["shell-double"];
@@ -601,7 +601,7 @@ describe("remedy command (contract §4 \"Quoting rule\", §9)", () => {
       const runIt = () => Bun.spawnSync([shell, "-NoProfile", "-Command", command], { cwd: fixtureDir("t098-remedy-run-cwd"), env: fixtureEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       const rejected = runIt();
       const output = `${rejected.stdout.toString()}${rejected.stderr.toString()}`;
-      expect({ exit: rejected.exitCode !== 0, configured: output.includes("t098-configured-output"), traditional: output.includes(`rejected https://u:${F11_HOOK_TOKEN}@host.example/`) }).toEqual({ exit: true, configured: true, traditional: true });
+      expect({ exit: (rejected.exitCode ?? 0) > 0, configured: output.includes("t098-configured-output"), traditional: output.includes(`rejected https://u:${F11_HOOK_TOKEN}@host.example/`) }).toEqual({ exit: true, configured: true, traditional: true });
       expect(state()).toEqual(before);
       putHook(repo, "pre-commit", "exit 0\n");
       expect(runIt().exitCode).toBe(0);
@@ -744,7 +744,7 @@ describe("lingering jobs (contract §6 \"Lingering Jobs\", \"Completion signal\"
       expect(outcome(response)).toEqual(SUCCEEDED);
       const [call] = commitCalls(service);
       const exitAt = call!.at + call!.durationMs!;
-      expect(service.responseAt.get(response.requestId!)! - exitAt).toBeLessThan(2000);
+      expect(ownMs(service, exitAt, service.responseAt.get(response.requestId!)!, 5)).toBeLessThan(2000);
       await Bun.sleep(4000);
       expect(JSON.stringify({ responses: service.responses, progress: service.progress, log: service.log() }).includes(LATE)).toBe(false);
     }),

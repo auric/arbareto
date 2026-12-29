@@ -14,9 +14,10 @@ import { printOrigin } from "../origin";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { gitExit } from "../git/history-diff-fixtures";
-import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { processEntries } from "../git/win32";
+import { connectPage, freePort, MOD, showReferences, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import type { JobAccounting } from "../git/win32";
-import { appEnv, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, processRecords, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { markParts, marksShown, movedTwins, otherRepo, replyMarks, sameMarks } from "./submodule-tree-fixture";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -107,19 +108,19 @@ const CANCEL = `[...(${GROUP}?.querySelectorAll('[data-slot=group-header] button
 const headerShows = (text: string) => `[...(${GROUP}?.querySelectorAll('[data-slot=group-header] [data-slot=header-status]') ?? [])].some((e) => e.textContent === ${js(text)})`;
 
 describe.skipIf(process.platform !== "win32")("T154 packaged Update submodules start time", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   const discovery = findInstalledApp();
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -163,12 +164,15 @@ describe.skipIf(process.platform !== "win32")("T154 packaged Update submodules s
     const webview = (r: { name: string }) => r.name.toLowerCase() === "msedgewebview2.exe";
     const all = records.filter(webview);
     console.log(`RECORD ${TASK}: ${label} WebView2 below the app [pid, in Job] ${js(descendants(app.pid, records).filter(webview).map((r) => [r.pid, app.holds(r.pid)]))}; msedgewebview2.exe in the Job ${all.filter((r) => app.holds(r.pid)).length} of ${all.length}`);
-    return { app, c, ipc: await watchIpc(c), label };
+    const ipc = await watchIpc(c);
+    // The section stays open for the life of the page, so the later repository switches need no second step.
+    await showReferences(c, LIST_WAIT_MS);
+    return { app, c, ipc, label };
   }
   async function session(label: string, repo: string): Promise<Session> {
     const { app, port } = launch(label);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await uia(app.pid, "Use this Git", undefined, invoke);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     await pickFolder(app.pid, repo);

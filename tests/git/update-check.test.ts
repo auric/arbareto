@@ -33,7 +33,7 @@ describe("T045 the request (FR-032)", () => {
     expect(await checkUpdate(REQUEST, s.fetchList)).toEqual({ result: "upToDate" });
     expect(s.seen).toHaveLength(1);
     const { url, init } = s.seen[0]!;
-    expect(url).toBe("https://api.github.com/repos/auric/arbareto/releases");
+    expect(url).toBe("https://api.github.com/repos/auric/arbareto/releases?per_page=100");
     expect(init.method).toBe("GET");
     expect(init.headers).toEqual({ Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Arbareto" });
     expect(Object.keys(RELEASE_HEADERS)).toHaveLength(3);
@@ -57,6 +57,8 @@ describe("T045 the compare (FR-033)", () => {
     ["older", [release("v0.1.5"), release("v0.0.9")], { result: "upToDate" }],
     ["draft", [release("v0.2.0", { draft: true })], { result: "upToDate" }],
     ["malformed tag", [release("0.2.0"), release("v0.2"), release("v0.2.0-rc1"), release("v0.2.0 "), release("V0.2.0")], { result: "upToDate" }],
+    ["a tag above the version length", [release(`v0.0.${"9".repeat(29)}`), release(`v${"9".repeat(1_000_000)}.0.0`)], { result: "upToDate" }],
+    ["the longest version", [release(`v0.2.${"9".repeat(28)}`)], { result: "available", version: `0.2.${"9".repeat(28)}` }],
     ["leading zero", [release("v0.02.0"), release("v00.1.7")], { result: "upToDate" }],
     ["pre-release on a release build", [release("v0.2.0", { prerelease: true })], { result: "upToDate" }],
     ["entries without the typed fields", [{ tag_name: "v0.2.0", draft: "false", prerelease: false }, { tag_name: "v0.3.0" }, null, 7, "v0.4.0"], { result: "upToDate" }],
@@ -65,6 +67,38 @@ describe("T045 the compare (FR-033)", () => {
 
   test("a pre-release counts for a preview build", async () => {
     expect(await check([release("v0.2.0", { prerelease: true })], { preview: true })).toEqual({ result: "available", version: "0.2.0" });
+  });
+});
+
+describe("T065 a list with more pages (FR-033)", () => {
+  const PAGE = "https://api.github.com/repositories/1/releases?per_page=100&page=2";
+  const FULL = Array.from({ length: 100 }, (_, i) => release(`v0.2.${i}`, { prerelease: true }));
+  const paged = async (body: unknown, link: string | null) => {
+    const s = serve(() => new Response(JSON.stringify(body), { headers: link === null ? {} : { Link: link } }));
+    const result = await checkUpdate(REQUEST, s.fetchList);
+    expect(s.seen).toHaveLength(1);
+    return result;
+  };
+
+  test("a full page without a newer release and with a next page gives TOO_LARGE, never upToDate", async () => {
+    expect(await paged(FULL, `<${PAGE}>; rel="next", <${PAGE}>; rel="last"`)).toEqual({ result: "failed", code: "TOO_LARGE" });
+    expect(await paged(FULL, `<${PAGE}>; title="a"; rel=next`)).toEqual({ result: "failed", code: "TOO_LARGE" });
+  });
+
+  test("100 releases above 1 MiB with a newer version give available", async () => {
+    const list = [...FULL.slice(1), release("v0.1.7")].map((r) => ({ ...r, body: "x".repeat(13_000) }));
+    expect(list).toHaveLength(100);
+    expect(JSON.stringify(list).length).toBeGreaterThan(1_048_576);
+    expect(await paged(list, null)).toEqual({ result: "available", version: "0.1.7" });
+  });
+
+  test("a full page that is the whole list gives upToDate", async () => {
+    expect(await paged(FULL, null)).toEqual({ result: "upToDate" });
+    expect(await paged(FULL, `<https://example.invalid/a;rel=next>; rel="deprecation"`)).toEqual({ result: "upToDate" });
+  });
+
+  test("a newer release on the first page is available, also with a next page", async () => {
+    expect(await paged([...FULL.slice(1), release("v0.1.7")], `<${PAGE}>; rel="next"`)).toEqual({ result: "available", version: "0.1.7" });
   });
 });
 
@@ -112,14 +146,14 @@ describe("T045 failures (FR-032, SC-008)", () => {
     expect(await checkUpdate(REQUEST, s.fetchList, 20)).toEqual({ result: "failed", code: "TIMEOUT" });
   }, 5_000);
 
-  test("a body of exactly 1 MiB passes, and one byte more gives TOO_LARGE and cancels the stream", async () => {
-    const exact = `[${" ".repeat(1_048_576 - 2)}]`;
+  test("a body of exactly 4 MiB passes, and a larger body gives TOO_LARGE and cancels the stream at the bound", async () => {
+    const exact = `[${" ".repeat(4_194_304 - 2)}]`;
     expect(await checkUpdate(REQUEST, serve(() => new Response(exact)).fetchList)).toEqual({ result: "upToDate" });
     let canceled = false;
     let sent = 0;
     const big = new ReadableStream<Uint8Array>({
       pull(controller) {
-        if (sent > 2_000_000) return controller.close();
+        if (sent > 8_000_000) return controller.close();
         const chunk = new Uint8Array(65_536).fill(0x20);
         sent += chunk.length;
         controller.enqueue(chunk);
@@ -130,7 +164,8 @@ describe("T045 failures (FR-032, SC-008)", () => {
     });
     expect(await checkUpdate(REQUEST, serve(() => new Response(big)).fetchList)).toEqual({ result: "failed", code: "TOO_LARGE" });
     expect(canceled).toBe(true);
-    expect(sent).toBeLessThan(2_000_000);
+    // The stream can queue chunks of 64 KiB ahead of the reader.
+    expect(sent).toBeLessThanOrEqual(4_194_304 + 3 * 65_536);
   });
 
   test.each([

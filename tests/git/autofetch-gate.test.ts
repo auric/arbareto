@@ -7,6 +7,7 @@
 
 import { expect, test } from "bun:test";
 import { SYNC_FETCH_LISTED_REFS } from "../../src/contracts/limits";
+import { isWindows } from "../../src/contracts/native-path";
 import { RunnerRefusal, type MutationStarted, type StartedReply } from "../../src/git-service/git-runner";
 import type { BackgroundResult, BackgroundSettings, NetworkFacts } from "../../src/git-service/background-fetch";
 import { backgroundLine } from "../../src/frontend/status/BackgroundFetchStatus";
@@ -228,7 +229,7 @@ caseTest(TASK, "decision 2026-12-14: with All remotes, a failed remote makes the
     async ({ results, service }) => {
       const runs = service.runner.calls.filter((x) => x.environmentPolicy === "background");
       const exits = new Map(runs.map((x) => [x.arguments.at(-1)!, x.exit?.exitCode ?? null]));
-      const failed = runs.map((x) => x.arguments.at(-1)!).filter((name) => exits.get(name) !== 0);
+      const failed = runs.map((x) => x.arguments.at(-1)!).filter((name) => (exits.get(name) ?? 0) > 0);
       expect([...exits.keys()].sort()).toEqual(["bad1", "bad2", "origin"]);
       expect(failed.sort()).toEqual(["bad1", "bad2"]);
       const ends = results.filter((x) => x.outcome !== "running");
@@ -326,6 +327,42 @@ caseTest(TASK, "FR-007: a cross-instance BUSY shows no line and counts the next 
   );
 }, 120_000);
 
+// Control mutation: `done` in place of `silent` after a BUSY in `fetchEach`.
+caseTest(TASK, "FR-007: a user action that takes the slot during the gate read makes the attempt wait for the slot, not for the next interval", ["shell-double"], async () => {
+  const h = hostFor("t027-gate-slot");
+  const { clone } = fixture(h, "repo");
+  const clock = fakeClock();
+  const results: BackgroundResult[] = [];
+  const user = Promise.withResolvers<StartedReply>();
+  await withSync(
+    "t027-gate-slot",
+    async (service) => {
+      const r = await register(service, clone);
+      const review = await reviewed(service, r, { action: "fetch" });
+      let asked: ReturnType<typeof sync> | null = null;
+      // The first read of the gate starts the user Fetch. The attempt checked the slot before that read.
+      service.runner.inject.stdout = () => {
+        asked ??= sync(service, r, review.syncReviewToken);
+        return undefined;
+      };
+      service.background!.configure(ON);
+      service.background!.setTarget(r.repositoryId);
+      clock.advance(5 * MIN);
+      await until(() => service.background!.entry?.waitSlot === true, "wait for the slot", 60_000);
+      expect(results).toEqual([]);
+      // A refused user Fetch frees the slot and counts as no fetch end. The clock stays.
+      user.resolve({ busy: true });
+      expect((await asked!).code).toBe("BUSY");
+      await until(() => results.some((x) => x.outcome !== "running"), "attempt after the slot", 60_000);
+      expect(outcomes(results)).toEqual([["fetched", null]]);
+    },
+    {
+      onStarted: (frame) => (frame.background ? undefined : user.promise),
+      background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: (x) => void results.push(x) },
+    },
+  );
+}, 120_000);
+
 caseTest(TASK, "FR-026: a rejected update (`!`) makes Git exit 1, so the run fails and shows no count", ["shell-double"], async () => {
   await gateCase(
     "t027-rejected",
@@ -417,6 +454,7 @@ const noFetch = (reason: string, value?: string) => (ran: Ran) => {
 
 caseTest(TASK, "`trust`: a program without approval skips without a prompt or a fetch", ["shell-double"], async () => {
   await gateCase("t027-trust", { setup: (h, clone) => gitRun(h, clone, ["config", "remote.origin.uploadpack", "git-upload-pack"]) }, noFetch("trust"));
+  await gateCase("t453-include", { setup: (h, clone) => gitRun(h, clone, ["config", "includeIf.onbranch:never.path", "missing.gitconfig"]) }, noFetch("trust"));
 }, 120_000);
 
 // 003 contract Δ3 `sync` step 2: with `approvalRequired.sync`, a changed fingerprint after the review gives TRUST_CHANGED.
@@ -525,6 +563,85 @@ caseTest(TASK, "`remote-helper`, `scheme`, `ssh-program`, `putty`, and `git-prox
   await gateCase("t027-git-ssh-command", { env: { GIT_SSH_COMMAND: "ssh -v" }, setup: ssh }, noFetch("ssh-program"));
   await gateCase("t027-putty", { settings: { sshClient: "plink" }, setup: ssh }, noFetch("putty"));
   await gateCase("t027-git-proxy", { global: "[core]\n\tgitProxy = proxy-program\n", setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "git://127.0.0.1:1/r.git"]) }, noFetch("git-proxy"));
+}, 600_000);
+
+// Control mutation: give `connectionKey` in `trust.ts` the value false. The first control below shows that this fixture reaches the server with the stored password.
+caseTest(TASK, "`trust`: a connection setting of the repository sends no stored password in the background before the approval, and it runs after it", ["shell-double"], async () => {
+  const seen: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      seen.push(request.headers.get("authorization") ?? "none");
+      return new Response("", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="other"' } });
+    },
+  });
+  try {
+    const at = `stored.invalid:${server.port}`;
+    // The user has a stored password for `stored.invalid`. No name server knows that host.
+    const home = `${hostFor("t027-connection-home").root}/home`;
+    const stored = (name: string, scope: "local" | "global", key: string, value: string, body: (ran: Ran) => void, approve = false) =>
+      gateCase(
+        name,
+        {
+          approve,
+          env: { HOME: native(home), USERPROFILE: native(home), XDG_CONFIG_HOME: native(`${home}/.config`) },
+          global: `[credential]\n\thelper = store\n${scope === "global" ? `[http]\n\t${key.slice("http.".length)} = ${value}\n` : ""}`,
+          setup: (h, clone) => {
+            h.write(`${home}/.git-credentials`, `http://fake:FAKE@${at.replace(":", "%3a")}\n`);
+            gitRun(h, clone, ["remote", "set-url", "origin", `http://${at}/x.git`]);
+            if (scope === "local") gitRun(h, clone, ["config", key, value]);
+          },
+        },
+        body,
+      );
+    const resolve = `${at}:127.0.0.1`;
+    const proxy = `http://127.0.0.1:${server.port}`;
+    await stored("t027-connection-user", "global", "http.curloptResolve", resolve, ({ fetches }) => expect(fetches).toHaveLength(1));
+    expect(seen).toContain(`Basic ${btoa("fake:FAKE")}`);
+    seen.length = 0;
+    await stored("t027-connection-resolve", "local", "http.curloptResolve", resolve, noFetch("trust"));
+    await stored("t027-connection-proxy", "local", "http.proxy", proxy, noFetch("trust"));
+    await stored("t027-connection-url", "local", `http.http://${at}/.proxy`, proxy, noFetch("trust"));
+    await stored("t027-connection-remote", "local", "remote.origin.proxy", proxy, noFetch("trust"));
+    // builtin/fetch.c: the group replaces `origin`. The user approved nothing here.
+    await stored("t027-connection-group", "local", "remotes.origin", "other more", noFetch("trust"));
+    expect(seen).toEqual([]);
+    const fetched = ({ fetches }: Ran) => expect(fetches).toHaveLength(1);
+    await stored("t027-connection-approved", "local", "remote.origin.proxy", proxy, fetched, true);
+    expect(seen).toContain(`Basic ${btoa("fake:FAKE")}`);
+    // git-config(1) `http.postBuffer` changes no destination, so it needs no approval.
+    await stored("t027-connection-buffer", "local", "http.postBuffer", "1048576", fetched);
+  } finally {
+    server.stop(true);
+  }
+  // Port 445 of the loopback address answers on Windows, so the URL is the only fact here.
+  if (isWindows) await gateCase("t027-connection-unc", { setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", "file://127.0.0.1/none/r.git"]) }, noFetch("trust"));
+  // remote.c reads the legacy file, because the configuration holds no URL.
+  const legacy = (h: GitHost, clone: string) => {
+    gitRun(h, clone, ["config", "--unset", "remote.origin.url"]);
+    h.write(`${clone}/.git/remotes/origin`, "URL: //127.0.0.1/none/r.git\nPull: refs/heads/main\n");
+  };
+  await gateCase("t027-connection-legacy", { setup: legacy }, noFetch("trust"));
+  if (isWindows) {
+    // The `insteadOf` entry of the user names the host, so no repository setting asks. Control mutation: remove `namesHost` from `remoteSkip`.
+    const mirror = { global: '[url "//127.0.0.1/none/"]\n\tinsteadOf = https://mirror.invalid/\n', setup: (h: GitHost, clone: string) => gitRun(h, clone, ["remote", "set-url", "origin", "https://mirror.invalid/r.git"]) };
+    await gateCase("t027-connection-user-path", mirror, noFetch("connection"));
+    // An approval, for the URL or for another reason, changes nothing. The control mutation above covers these cases too.
+    const to = (url: string) => (h: GitHost, clone: string) => gitRun(h, clone, ["remote", "set-url", "origin", url]);
+    const hooked = (h: GitHost, clone: string) => (mirror.setup(h, clone), h.write(`${clone}/.git/hooks/reference-transaction`, "#!/bin/sh\nexit 0\n"));
+    await gateCase("t027-connection-path-approved", { setup: legacy, approve: true }, noFetch("connection"));
+    await gateCase("t027-connection-url-approved", { setup: to("//127.0.0.1/none/r.git"), approve: true }, noFetch("connection"));
+    await gateCase("t027-connection-hook-approved", { ...mirror, setup: hooked, approve: true }, noFetch("connection"));
+    // An NT path. Control mutation: `namesHost` accepts each path with one leading slash.
+    await gateCase("t027-connection-nt", { setup: to("\\??\\UNC\\127.0.0.1\\none\\r.git") }, noFetch("trust"));
+    await gateCase("t027-connection-nt-approved", { setup: to("/??/UNC/127.0.0.1/none/r.git"), approve: true }, noFetch("connection"));
+  }
+  // builtin/fetch.c: the group with the name of the remote replaces it, so its members are the servers. Control mutation: remove the group rule from `remoteSkip`.
+  const group = { setup: (h: GitHost, clone: string) => gitRun(h, clone, ["config", "remotes.origin", "//127.0.0.1/none/a //127.0.0.1/none/b"]) };
+  await gateCase("t027-group", group, noFetch("trust"));
+  await gateCase("t027-group-approved", { ...group, approve: true }, noFetch("review"));
+  await gateCase("t027-group-user", { global: "[remotes]\n\torigin = other more\n" }, noFetch("review"));
 }, 600_000);
 
 // ---- T035: pauses ----
@@ -649,6 +766,30 @@ caseTest("T025", "a helper token reaches neither the event, its status line, the
     });
   }
 }, 480_000);
+
+// ---- T062: the time of the network facts request (plan.md "Budgets") ----
+
+caseTest("T062", "readCommandLog gives the start and the time of the last network facts request, and none of its facts; a clear removes them", ["shell-double"], async () => {
+  const seen = { from: 0, to: 0, spent: 0 };
+  const networkFacts = async () => {
+    [seen.from, seen.spent] = [Date.now(), performance.now()];
+    await Bun.sleep(80);
+    [seen.to, seen.spent] = [Date.now(), performance.now() - seen.spent];
+    return FACTS;
+  };
+  await gateCase("t062-facts-time", { networkFacts }, async ({ service }) => {
+    const read = async () => (await service.request<{ networkFacts?: { startedAt: number; durationMs: number } }>("readCommandLog", { after: 0 })).result!.networkFacts;
+    const time = (await read())!;
+    expect(Object.keys(time).sort()).toEqual(["durationMs", "startedAt"]);
+    // The packaged case compares this time with the 50 ms budget, so a slow request must show.
+    expect(time.durationMs).toBeGreaterThan(50);
+    expect(time.durationMs).toBeGreaterThanOrEqual(Math.round(seen.spent));
+    expect(time.startedAt).toBeLessThanOrEqual(seen.from);
+    expect(time.startedAt + time.durationMs).toBeGreaterThanOrEqual(seen.to - 1);
+    expect((await service.request("clearCommandLog", {})).state).toBe("succeeded");
+    expect(await read()).toBeUndefined();
+  });
+}, 120_000);
 
 // ---- T052: command log (FR-027, plan.md D4) ----
 

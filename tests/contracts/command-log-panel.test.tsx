@@ -26,8 +26,16 @@ import { button, click, createWorld, expectChromiumFocus, itemLabel, mountWorkbe
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/tools/CommandLogPanel.tsx", import.meta.dir);
 registerDom();
+// T064: the panel builds its time format at import. A fixed 12-hour default locale makes the locale format differ from HH:MM:SS on every PC.
+const NativeFormat = Intl.DateTimeFormat;
+Intl.DateTimeFormat = class extends NativeFormat {
+  constructor(locale?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+    super(locale ?? "en-US", options);
+  }
+} as typeof Intl.DateTimeFormat;
 const workbench = await import("../../src/frontend/app/Workbench");
 const logPanel = await import("../../src/frontend/tools/CommandLogPanel");
+Intl.DateTimeFormat = NativeFormat;
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -53,7 +61,7 @@ type LogRecord = {
   startedAt: number;
   repository: string | null;
   wslDistro: string | null;
-  script: "matchingProbe" | "submoduleWork" | null;
+  script: "matchingProbe" | "submoduleWork" | "grepProbe" | null;
   arguments: string[];
   hiddenArguments: number;
   hiddenCharacters: number[];
@@ -183,6 +191,17 @@ describe("T021 View menu and rows (FR-004, FR-007, plan.md D3)", () => {
     expect(reads(double)[0]!.args[0]).toMatchObject({ after: expect.any(Number) });
   });
 
+  test("T064: the time cell and the copied time use the medium time format of the locale", async () => {
+    records = [record(1, ["status"])];
+    await mount();
+    await openPanel();
+    const time = new Intl.DateTimeFormat("en-US", { timeStyle: "medium" }).format(records[0]!.startedAt);
+    expect(time).toMatch(/^\d{1,2}:\d\d:\d\d\s[AP]M$/);
+    expect(rows()[0]!.children[0]!.textContent).toBe(time);
+    await click(button("Copy all", panel()!));
+    expect(copied.at(-1)!.split("\t")[0]).toBe(time);
+  });
+
   test("rows list the records newest first with the repository, command, exit code, end, and duration", async () => {
     records = [record(1, ["status", "--porcelain=v2"]), record(2, ["fetch", "origin"], { exitCode: 128, durationMs: 340, policy: "remote" })];
     await mount();
@@ -222,6 +241,31 @@ describe("T021 View menu and rows (FR-004, FR-007, plan.md D3)", () => {
     expect(text(rowOf(2)!)).toContain("script submoduleWork a");
     expect(rowOf(3)!.textContent).toContain('git commit "" "a b" "say ""hi""" "it\'s"');
     expect(rowOf(4)!.textContent).toContain("git log a\\u{01}b c\\u{85}d");
+  });
+
+  // Without the doubled run, the last backslash escapes the closing quote, and the next argument joins this one.
+  // Control mutation: drop the last `replace` of `argument`.
+  test("a backslash run at the end of a quoted argument doubles, in the row and in the copied text; an unquoted argument stays", async () => {
+    records = [record(1, ["add", "C:\\a b\\", "x y\\\\", "C:\\c\\", "next"])];
+    const line = 'git add "C:\\a b\\\\" "x y\\\\\\\\" C:\\c\\ next';
+    await mount();
+    await openPanel();
+    expect(rowOf(1)!.textContent).toContain(line);
+    await click(button("Copy all", panel()!));
+    expect(copied.at(-1)!.split("\t")[2]).toBe(line);
+  });
+
+  // Control mutation: keep every shown row in `merge`.
+  test("a row that left the ring leaves the list and the copied text at the next read", async () => {
+    records = [record(1, ["one"]), record(2, ["two"]), record(3, ["three"])];
+    const { time } = await mount();
+    await openPanel();
+    expect(rows().map((r) => r.dataset.sequence)).toEqual(["3", "2", "1"]);
+    records = [record(3, ["three"]), record(4, ["four"])];
+    await time.fire(1_000);
+    expect(rows().map((r) => r.dataset.sequence)).toEqual(["4", "3"]);
+    await click(button("Copy all", panel()!));
+    expect(copied.at(-1)!.split("\n").map((l) => l.split("\t")[2])).toEqual(["git four", "git three"]);
   });
 
   test("cut arguments show the hidden character and argument counts", async () => {
@@ -350,6 +394,11 @@ describe("T021 keyboard, Copy, Copy all, Save as…, Clear, and Close (FR-005, F
     await act(async () => double.pending("saveTextFile")!.resolve(succeeded({ result: "canceled" })));
     await settle();
     expect(text()).not.toContain("Saved the Git command log");
+    // The bridge gives this answer while another native picker is open.
+    await click(button("Save as…", panel()!));
+    await act(async () => double.pending("saveTextFile")!.resolve({ requestId: null, state: "canceled" }));
+    await settle();
+    expect(text()).not.toContain("Arbareto could not save the file.");
   });
 
   test("Clear empties the rows without a confirmation", async () => {

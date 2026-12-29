@@ -4,7 +4,7 @@ This guide lists the runs that prove the feature. The test files come from [plan
 
 ## Prerequisites
 
-- Windows 11 x64 with Git for Windows 2.55 or later, Bun 1.4.4, and the Rust toolchain of the README.
+- Windows 11 x64 with Git for Windows 2.55 or later, Bun 1.5.0, and the Rust toolchain of the README.
 - For the WSL runs: the distro `Ubuntu-26.04` with Git 2.55, and `ARBARETO_WSL_DISTRO=Ubuntu-26.04`. A WSL run runs alone on the host.
 - For the packaged runs: `bun run build:service`, then `bun run package`.
 - Every app run sets `ARBARETO_PROFILE_ROOT` to a scratch folder.

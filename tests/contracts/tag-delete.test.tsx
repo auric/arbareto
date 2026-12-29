@@ -40,7 +40,7 @@ const G8a = "Delete tag";
 const G9 = "Deleted tag v1.0.";
 const G10 = "The tag changed after the review. Git deleted nothing.";
 const G57 = "The review expired. Arbareto changed nothing. Select Delete tag again.";
-const G58 = "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.";
+const G58 = "This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.";
 
 async function del(name: string) {
   const row = await sidebarRow(name);
@@ -95,6 +95,10 @@ describe("017 T015 Delete tag: entry and review (FR-003, FR-006, plan D2, D9)", 
     await answer(double.pending("reviewWorkbench"), { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" });
     expect(alertDialog()).toBeNull();
     expect(text(footer())).toContain("UNKNOWN_TARGET");
+    await del("v1.0");
+    await answer(double.pending("reviewWorkbench"), { requestId: crypto.randomUUID(), state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "letter-case" } });
+    expect(alertDialog()).toBeNull();
+    expect(text(footer())).toContain("Another tag has the name v1.0 in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again.");
     expect(double.count("runWorkbench")).toBe(0);
   });
 });
@@ -173,6 +177,7 @@ describe("017 T015 Delete tag run and outcomes (FR-005, plan D2, G9, G10)", () =
   test.each([
     ["a confirmed delete gives G9", deleteRun("succeeded"), G9],
     ["a moved tag gives G10 from STALE_REVIEW tag-changed", deleteRun("failed", "STALE_REVIEW", { action: "delete-tag", reason: "tag-changed" }), G10],
+    ["a stale run without tag-changed gives the general text", { requestId: crypto.randomUUID(), state: "failed", code: "STALE_REVIEW" }, "The repository changed before the action started. Arbareto changed nothing. Try again."],
     ["a failed step states the code", deleteRun("failed", "GIT_FAILED", { action: "delete-tag", head: { state: "branch", target: "refs/heads/main", oid: oid(1) }, refs: [], outputTail: "error: sample" }), "Delete tag did not complete: GIT_FAILED"],
     ["Cancel states the cancel", deleteRun("canceled", undefined, { action: "delete-tag", head: { state: "branch", target: "refs/heads/main", oid: oid(1) }, refs: [] }), "Delete tag canceled"],
     ["a token that the service does not hold gives G57", { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" }, G57],

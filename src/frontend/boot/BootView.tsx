@@ -3,11 +3,13 @@
 
 import { CancelCircleIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useState, type ReactNode } from "react";
-import { Button } from "../components/ui/button";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Environment } from "../../contracts/envelope";
+import { isLowerVersion } from "../../contracts/git-version";
+import { Button } from "../components/ui/button";
 import { codeText, wslStartingText } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge, OnProgress } from "../bridge";
+import { isObject } from "../lib/utils";
 
 // Contract §3 `getEnvironment`. A type-only import keeps zod out of the renderer bundle.
 export type { Environment };
@@ -17,11 +19,23 @@ export type BootProps =
   | { state: "unavailable"; code: string; session?: boolean }
   | { state: "facts"; environment: Environment; onSelectGit: () => Promise<BridgeResponse>; onDismissMarker: (markerId: string, onProgress?: OnProgress) => unknown };
 
-const GIT_BLOCKED: Record<string, string> = {
-  GIT_UNAVAILABLE: "Git unavailable",
-  GIT_UNSUPPORTED: "Git version unsupported",
-  GIT_CHANGED: "Git changed",
-};
+/** The text of `GIT_UNSUPPORTED` with the versions of a `getEnvironment` or `chooseGit` result, or null for another code. Other checks than the version also give this code. */
+export function unsupportedGitText(code: string | undefined, result: unknown): string | null {
+  if (code !== "GIT_UNSUPPORTED") return null;
+  const { detectedVersion: found, minimumVersion: minimum } = isObject(result) ? result : {};
+  return typeof found === "string" && typeof minimum === "string" && isLowerVersion(found, minimum)
+    ? `This Git is version ${found}. Arbareto needs ${minimum} or later. Update Git, then select it again.`
+    : "Arbareto cannot use this file as Git. Select another Git.";
+}
+
+export const GIT_NOT_SAVED_TEXT = "Arbareto uses this Git now, but could not save the choice.";
+/** Contract §3 `chooseGit` and `chooseRepository`: the shell uses the chosen Git but could not save it. */
+export const gitSaveFailed = (response: BridgeResponse) => isObject(response.result) && response.result.gitSaveFailed === true;
+
+function blockedText(env: Environment, code: string): ReactNode {
+  if (code === "GIT_UNAVAILABLE") return "Arbareto needs Git. Select the Git to use.";
+  return unsupportedGitText(code, env) ?? codeText(code === "GIT_CHANGED" ? "Git changed: " : "Git check failed: ", code);
+}
 
 // T193 needs exactly one mark for each page life.
 let marked = false;
@@ -32,12 +46,12 @@ export function markBootView() {
 }
 
 type Bridge = ReturnType<typeof createBridge>;
-export function bootActions(bridge: Pick<Bridge, "chooseGit" | "dismissRecoveryMarker">, reload: () => void) {
+export function bootActions(bridge: Pick<Bridge, "chooseGit" | "dismissRecoveryMarker">, reload: (chosen?: BridgeResponse) => void) {
   return {
     /** A success reloads the environment. The view shows every other result except `canceled`. */
     onSelectGit: async () => {
       const response = await bridge.chooseGit();
-      if (response.state === "succeeded") reload();
+      if (response.state === "succeeded") reload(response);
       return response;
     },
     onDismissMarker: async (markerId: string, onProgress?: OnProgress) => {
@@ -61,6 +75,7 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
+const FACTS = "grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:break-all [&_dt]:text-muted-text";
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
@@ -75,11 +90,15 @@ function GitRefused({ response }: { response: BridgeResponse }) {
   const result = typeof response.result === "object" && response.result !== null ? (response.result as Record<string, unknown>) : {};
   const facts = (["text", "reason", "path"] as const).filter((key) => typeof result[key] === "string");
   return (
-    <section role="alert" className="flex flex-col items-start gap-2">
+    <section role="alert" className="flex w-full flex-col items-start gap-2">
       <p className="flex items-center gap-2">
         <HugeiconsIcon icon={CancelCircleIcon} size="1em" strokeWidth={2} aria-hidden="true" className="shrink-0 text-removed" />
         <span>
-          Select Git did not complete: <code>{response.code ?? response.state}</code>
+          {unsupportedGitText(response.code, response.result) ?? (
+            <>
+              Select Git did not complete: <code>{response.code ?? response.state}</code>
+            </>
+          )}
         </span>
       </p>
       {facts.map((key) => (key === "text" ? <p key={key}>{result.text as string}</p> : <code key={key}>{result[key] as string}</code>))}
@@ -90,6 +109,8 @@ function GitRefused({ response }: { response: BridgeResponse }) {
 export function BootView(props: BootProps) {
   const facts = props.state === "facts";
   const [refused, setRefused] = useState<BridgeResponse | null>(null);
+  const [details, setDetails] = useState(false);
+  const detailsId = useId();
   // Contract §11 "Distro start": a dismissal in phase `wsl-starting`, until the response of that dismissal. It has no Cancel.
   const [starting, setStarting] = useState<{ distro: string; operationId: string } | null>(null);
   useEffect(() => {
@@ -128,32 +149,41 @@ export function BootView(props: BootProps) {
     const response = await onSelectGit();
     if (response.state !== "succeeded" && response.state !== "canceled") setRefused(response);
   }
-  const blocked = env.gitCode === undefined ? undefined : (GIT_BLOCKED[env.gitCode] ?? "Git check failed");
+  const blocked = env.gitCode !== undefined;
+  const lastResult = refused === null ? env.gitCode : (refused.code ?? refused.state);
   return (
     <Frame>
-      {blocked !== undefined && (
+      {blocked && (
         <section className="flex flex-wrap items-center gap-2">
-          <p className="font-semibold">{codeText(`${blocked}: `, env.gitCode!)}</p>
-          <Button onClick={selectGit}>Select Git</Button>
+          <p className="font-semibold">{blockedText(env, env.gitCode!)}</p>
+          <Button className="h-(--h-button)" onClick={selectGit}>Select Git</Button>
           {refused === null ? null : <GitRefused response={refused} />}
         </section>
       )}
+      <dl className={FACTS}>
+        {env.selectedPath !== undefined && <Fact label="Selected Git">{env.selectedPath}</Fact>}
+        {env.executablePath !== undefined && env.executablePath !== env.selectedPath && <Fact label="Runs">{env.executablePath}</Fact>}
+        {env.previousVersion !== undefined && <Fact label="Git updated">{`${env.previousVersion} → ${env.detectedVersion}`}</Fact>}
+        <Fact label="Minimum Git version">{env.minimumVersion}</Fact>
+        {env.admission !== undefined && <Fact label="Admission">{env.admission}</Fact>}
+        {blocked && env.reason !== undefined && <Fact label="Reason">{env.reason}</Fact>}
+        {blocked && env.path !== undefined && <Fact label="Path">{env.path}</Fact>}
+      </dl>
       {env.buildIdentity.channel === "local" ? <p className="text-warning">Unsigned local test package</p> : <p>Preview</p>}
       {env.platformScope === "other" && <p className="text-warning">Unqualified platform</p>}
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:break-all [&_dt]:text-muted-text">
+      {blocked && (
+        <Button variant="outline" className="h-(--h-button) self-start" aria-expanded={details} aria-controls={detailsId} onClick={() => setDetails(!details)}>
+          {details ? "Hide details" : "Show details"}
+        </Button>
+      )}
+      <dl id={detailsId} hidden={blocked && !details} className={FACTS}>
         <Fact label="Build">
           {env.buildIdentity.version} {env.buildIdentity.commit}
         </Fact>
         <Fact label="Platform scope">{env.platformScope}</Fact>
-        {env.selectedPath !== undefined && <Fact label="Selected Git">{env.selectedPath}</Fact>}
-        {env.executablePath !== undefined && env.executablePath !== env.selectedPath && <Fact label="Runs">{env.executablePath}</Fact>}
         <Fact label="Detected Git version">{env.detectedVersion ?? "none"}</Fact>
-        {env.previousVersion !== undefined && <Fact label="Git updated">{`${env.previousVersion} → ${env.detectedVersion}`}</Fact>}
-        <Fact label="Minimum Git version">{env.minimumVersion}</Fact>
-        {env.admission !== undefined && <Fact label="Admission">{env.admission}</Fact>}
         <Fact label="Qualification">{env.qualification}</Fact>
-        {blocked !== undefined && env.reason !== undefined && <Fact label="Reason">{env.reason}</Fact>}
-        {blocked !== undefined && env.path !== undefined && <Fact label="Path">{env.path}</Fact>}
+        {lastResult !== undefined && <Fact label="Last result">{lastResult}</Fact>}
       </dl>
       {/* A direct call keeps the marker buttons in the BootView element tree. RecoveryMarkers uses no hooks. */}
       {RecoveryMarkers({ environment: env, onDismissMarker: (markerId) => void dismiss(markerId) })}

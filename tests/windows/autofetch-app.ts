@@ -9,12 +9,13 @@
 import { afterAll, afterEach } from "bun:test";
 import { dlopen, FFIType, JSCallback, ptr, read, toArrayBuffer, type Pointer } from "bun:ffi";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, resolve, normalize } from "node:path";
 import { BACKGROUND_MINUTES_MIN } from "../../src/contracts/limits";
 import { fixtureDir } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { connectPage, freePort, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess, type ProcessRecord } from "./installed-app";
 import type { Poller } from "./process-poller";
 import { withProbe } from "./probe-window";
 import { appCopy } from "./stash-app";
@@ -28,7 +29,7 @@ export const ACTION_WAIT_MS = 30_000;
 export const ATTEMPT_MS = BACKGROUND_MINUTES_MIN * 60_000 + 2 * 60_000;
 // The start: 6 UIA steps and the CDP connect. The end: the Job end and the process audit.
 export const START_MS = 8 * STEP_MS + ACTION_WAIT_MS + PROBE_TIMEOUT_MS;
-export const END_MS = 2 * WAIT_MS + PROBE_TIMEOUT_MS;
+export const END_MS = HOOK_LIMIT_MS;
 export const OPEN_FOLDER = "Open folder… (Ctrl+O)";
 
 // ---- plan.md "Texts" (Status line), word for word ----
@@ -52,11 +53,10 @@ export interface Gate {
 
 export function appGate(task: string): Gate {
   if (process.platform !== "win32") return { installed: null, reason: "the app copy exists only on Windows" };
-  const missing = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = missing === null ? findInstalledApp(readAppFolder) : { skip: missing };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${task}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${task} app: ${reason}`);
@@ -97,7 +97,7 @@ export function appendGlobal(env: AppEnv, text: string): void {
 
 // Git Credential Manager of the Git installation under test: `<prefix>/bin` beside the exec path `<prefix>/libexec/git-core`. Null: the capability `gcm` is absent.
 export function gcmPath(git: string): string | null {
-  const proc = Bun.spawnSync([git, "--exec-path"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawnSync([git, "--exec-path"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
   if (proc.exitCode !== 0) return null;
   const exe = resolve(proc.stdout.toString().trim(), "..", "..", "bin", "git-credential-manager.exe");
   return existsSync(exe) ? exe : null;
@@ -180,11 +180,14 @@ export function appRequest<R>(c: Cdp, operation: string, payload: object, target
 
 // Feature 018 data-model §1 `CommandRecord`. `startedAt` is `Date.now()` of the service (src/git-service/command-log.ts).
 export type CommandRecord = { sequence: number; startedAt: number; arguments: string[]; policy: string; end: string; exitCode: number | null; durationMs: number | null; repository: string | null };
-export async function commandLog(c: Cdp): Promise<CommandRecord[]> {
-  const reply = await appRequest<{ records: CommandRecord[] }>(c, "readCommandLog", { after: 0 });
+// `networkFacts`: the time of the last network facts request of the background gate.
+type LogRead = { records: CommandRecord[]; networkFacts?: { startedAt: number; durationMs: number } };
+export async function readLog(c: Cdp): Promise<LogRead> {
+  const reply = await appRequest<LogRead>(c, "readCommandLog", { after: 0 });
   if (reply.state !== "succeeded") throw new Error(`readCommandLog: ${js(reply)}`);
-  return reply.result!.records.toSorted((a, b) => a.sequence - b.sequence);
+  return { ...reply.result!, records: reply.result!.records.toSorted((a, b) => a.sequence - b.sequence) };
 }
+export const commandLog = async (c: Cdp): Promise<CommandRecord[]> => (await readLog(c)).records;
 
 // ---- Command lines (CommandLineToArgvW) and the Git subcommand ----
 
@@ -347,6 +350,18 @@ export async function windowCheckControl(task: string): Promise<void> {
   });
 }
 
+// ---- Network profile ----
+
+// Microsoft Learn `NetworkInformation.GetInternetConnectionProfile`. Windows PowerShell 5.1 loads WinRT types; PowerShell 7 does not.
+const PROFILE_SCRIPT = `[void][Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]; if ($null -eq [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()) { 'null' } else { 'profile' }`;
+export function connectionProfile(): "null" | "profile" {
+  const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const proc = Bun.spawnSync([powershell, "-NoProfile", "-NonInteractive", "-Command", PROFILE_SCRIPT], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: PROBE_TIMEOUT_MS });
+  const out = proc.stdout.toString().trim();
+  if (proc.exitCode !== 0 || (out !== "null" && out !== "profile")) throw new Error(`the profile read exited ${proc.exitCode}: ${JSON.stringify(out)} ${proc.stderr.toString()}`);
+  return out;
+}
+
 // ---- App sessions ----
 
 export interface Session {
@@ -408,7 +423,7 @@ export function useApps(task: string) {
     const app = options.second ? spawnOwned([installed.exe], env.set.ARBARETO_PROFILE_ROOT, env.env) : startInstalledApp(installed, env);
     owned.add(app);
     console.log(`STARTED ${task}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await c.evaluate(TAP);
@@ -431,7 +446,7 @@ export function useApps(task: string) {
 // Opens `folder` (a fixture repository) and waits for the History view and a complete status read.
 export async function openFolder(task: string, s: Pick<Session, "app" | "c">, folder: string): Promise<void> {
   await uia(s.app.pid, OPEN_FOLDER, undefined, invoke);
-  await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, folder));
+  await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, normalize(folder)));
   await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);
   try {
     await until<string | null>(s.c, "the open repository", `document.querySelector('button[aria-keyshortcuts="Control+R"]')?.getAttribute('aria-label') ?? null`, (v) => v !== null && v.startsWith(`${basename(folder)}, `), ACTION_WAIT_MS);

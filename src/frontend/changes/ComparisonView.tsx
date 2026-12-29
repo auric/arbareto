@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Copy01Icon } from "@hugeicons/core-free-icons";
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { ChangeEntry, Comparison, ReadComparisonResult } from "../../contracts/envelope";
 import type { ErrorCode } from "../../contracts/errors";
 import { ErrorState, LimitedOutput, Loading, NoSelection, UnsupportedState, useCopy } from "../app/RepositoryStates";
@@ -11,9 +11,11 @@ import { IconButton } from "../components/icon-button";
 import { shrinkInOrder, type Part } from "../lib/fit";
 import { GIT_SEPARATORS, splitPath } from "../lib/path";
 import { isEditable, scopedAction } from "../keyboard/shortcuts";
+import { readingLine } from "../history/reading-line";
 import { DiffToolbar, viewBlocks, WhitespaceOnly } from "./DiffToolbar";
 import { WordRows } from "./WordRows";
-import { decodePatch, mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
+import { decodePatch, firstChange, mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
+import { useLineKeeper, wordChange, type LineKeeper } from "./line-keeper";
 
 // plan.md "Long text" (comparison heading), "Required visible states", and "Selection, scroll, and stored context".
 
@@ -112,6 +114,8 @@ export type ComparisonViewProps = {
   /** The selected service hunk ID, or null. */
   selectedHunk: string | null;
   onRefresh(): void;
+  /** Another patch dropped the line selection. The caller then drops the hunk selection. */
+  onLinesDropped?(): void;
   /** The No selection help line. */
   helpLine?: string;
   /** The T145 hunk controls of a `Comparison` result. `displayFailed` is true when the display mapping disagrees (contract §4). */
@@ -120,6 +124,8 @@ export type ComparisonViewProps = {
   hunkAction?(comparison: Comparison, displayFailed: boolean, index: number, lines: LineState): ReactNode;
   /** The last own successful hunk action of this file: the acted hunk ordinal and the patch that it replaced. */
   anchor?: { ordinal: number; patch: string } | null;
+  /** Gets the line of HEAD that the user reads, for Blame. */
+  blameLineRef?: RefObject<(() => number) | null>;
   /** Content below the heading, such as a failed file action output (T202). */
   notice?: ReactNode;
 };
@@ -129,9 +135,10 @@ export type LineState = {
   range: LineRange | null;
   patch: Patch | null;
   clear(): void;
-  action: RefObject<((direction: "stage" | "unstage") => void) | null>;
+  /** `focused` is the index of the hunk that holds the focus, or null. */
+  action: RefObject<((direction: "stage" | "unstage", focused: number | null) => void) | null>;
   /** Feature 008 plan.md D12: R in the diff. */
-  revert: RefObject<(() => void) | null>;
+  revert: RefObject<((focused: number | null) => void) | null>;
 };
 
 // plan.md "Selection, scroll, and stored context".
@@ -151,10 +158,11 @@ type DiffProps = {
   hunkAction?(index: number): ReactNode;
   /** S, U, Shift+Up, and Shift+Down of the diff body. */
   onKeyDown(event: KeyboardEvent<HTMLDivElement>): void;
+  keeper: LineKeeper;
 };
 
 /** A supported, complete comparison: the mapped diff, or `DISPLAY_MAPPING_FAILED` with every hunk action disabled. */
-function Diff({ mapped, view, selectedHunk, onRefresh, reset, lines, onLines, hunkAction, onKeyDown }: DiffProps) {
+function Diff({ mapped, view, selectedHunk, onRefresh, reset, lines, onLines, hunkAction, onKeyDown, keeper }: DiffProps) {
   if (mapped === null || !mapped.mapping.ok) return <ErrorState code="DISPLAY_MAPPING_FAILED" result={undefined} onRefresh={onRefresh} />;
   const { patch, mapping } = mapped;
   const index = selectedHunk === null ? -1 : mapping.hunkIds.indexOf(selectedHunk);
@@ -177,6 +185,7 @@ function Diff({ mapped, view, selectedHunk, onRefresh, reset, lines, onLines, hu
             lines={lines}
             onLines={onLines}
             hunkAction={hunkAction}
+            keeper={keeper}
           />
         </Suspense>
       </div>
@@ -198,7 +207,7 @@ function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps)
     if (showsDiff(result) && result.words !== undefined)
       return (
         <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={diff.onKeyDown}>
-          <WordRows words={result.words} />
+          <WordRows words={result.words} keeper={diff.keeper} selected={diff.selectedHunk === null ? null : result.hunks.findIndex((h) => h.hunkId === diff.selectedHunk)} />
         </div>
       );
     if (showsDiff(result)) return <Diff {...diff} />;
@@ -222,7 +231,7 @@ function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps)
 }
 
 /** The comparison pane of the selected entry. */
-export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpLine, controls, hunkAction, anchor = null, notice }: ComparisonViewProps) {
+export function ComparisonView({ entry, response, selectedHunk, onRefresh, onLinesDropped, helpLine, controls, hunkAction, anchor = null, blameLineRef, notice }: ComparisonViewProps) {
   const result = resultOf(response);
   const applied = result !== null && "patch" in result ? result.view : undefined;
   const viewBlocked = viewBlocks(applied);
@@ -231,11 +240,11 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
   const file = entry === null ? null : `${entry.category}:${entry.pathBytes}:${applied === undefined ? "" : JSON.stringify(applied)}`;
   // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so it maps to no line hunks.
   const patch = showsDiff(result) && (result as Comparison).words === undefined ? (result as Comparison).patch : null;
-  const [shown, setShown] = useState({ file, patch, reset: false, key: patch });
-  if (shown.file !== file) setShown({ file, patch, reset: false, key: patch });
+  const [shown, setShown] = useState({ file, patch, reset: false, key: patch, own: false });
+  if (shown.file !== file) setShown({ file, patch, reset: false, key: patch, own: false });
   else if (patch !== null && patch !== shown.patch) {
     const own = shown.patch !== null && shown.patch === anchor?.patch;
-    setShown({ file, patch, reset: shown.patch !== null && !own, key: own ? shown.key : patch });
+    setShown({ file, patch, reset: shown.patch !== null && !own, key: own ? shown.key : patch, own });
   }
   const hunks = patch === null ? null : (result as Comparison).hunks;
   // plan.md "Task flow and command placement": the surviving hunk with the same ordinal, or the last hunk when fewer remain.
@@ -249,22 +258,50 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
   const [lines, setLines] = useState<{ patch: string | null; range: LineRange | null }>({ patch, range: null });
   const range = lines.patch === patch ? lines.range : null;
   const onLines = (next: LineRange | null) => setLines({ patch, range: next });
-  const action = useRef<((direction: "stage" | "unstage") => void) | null>(null);
-  const revert = useRef<(() => void) | null>(null);
+  // Spec 004 FR-043: the hunk action needs a state without selected lines. The hunk selection survives by its digest, so S would take the whole hunk in place of the dropped lines.
+  const dropped = lines.range !== null && patch !== null && lines.patch !== patch;
+  useLayoutEffect(() => {
+    if (!dropped) return;
+    setLines({ patch, range: null });
+    onLinesDropped?.();
+  }, [dropped]);
+  const action = useRef<LineState["action"]["current"]>(null);
+  const revert = useRef<LineState["revert"]["current"]>(null);
   const lineState: LineState = { range, patch: rows, clear: () => onLines(null), action, revert };
+  const keeper = useLineKeeper(entry === null ? null : `${entry.category}:${entry.pathBytes}`, () => {
+    // Contract Δ2: each word hunk has the ranges of the hunk with the same index.
+    const words = showsDiff(result) ? (result as Comparison).words : undefined;
+    if (words !== undefined) {
+      const word = words[(result as Comparison).hunks.findIndex((h) => h.hunkId === selectedHunk)];
+      return word === undefined ? null : wordChange(word);
+    }
+    const hunk = selectedHunk === null || mapped === null || !mapped.mapping.ok ? -1 : mapped.mapping.hunkIds.indexOf(selectedHunk);
+    return rows === null ? null : firstChange(rows.rows, hunk);
+  });
+  const region = useRef<HTMLDivElement>(null);
+  useImperativeHandle(blameLineRef, () => () => {
+    // Blame shows HEAD. The old side of an unstaged diff is the index, which equals HEAD only without a staged change (porcelain v2 X is `.`).
+    if (entry === null || (entry.category !== "staged" && entry.xy?.[0] !== ".")) return 1;
+    const mapping = mapped?.mapping.ok ? mapped.mapping : null;
+    const hunk = selectedHunk === null || mapping === null ? -1 : mapping.hunkIds.indexOf(selectedHunk);
+    const words = showsDiff(result) ? (result as Comparison).words : undefined;
+    return readingLine(region.current?.querySelector('[data-slot="diff-body"]') ?? null, { words, rows: rows?.rows ?? null, range, hunk: hunk < 0 ? null : hunk, old: true, starts: mapping?.file.hunks ?? [] });
+  });
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((rows === null && !viewBlocked) || isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
+    const index = (event.target as HTMLElement).closest<HTMLElement>("[data-hunk-index]")?.dataset.hunkIndex;
+    const focused = index === undefined ? null : Number(index);
     if (key === "stageLines" || key === "unstageLines") {
-      // Plan.md D5: in a non-default view, S and U state the block (HunkControls `runLines`).
-      if (range === null && !viewBlocked) return;
       event.preventDefault();
-      return action.current?.(key === "stageLines" ? "stage" : "unstage");
+      // A line action clears the line selection, so a held key would then take the whole hunk.
+      if (!event.repeat) action.current?.(key === "stageLines" ? "stage" : "unstage", focused);
+      return;
     }
     // Feature 008 spec FR-046: a held R opens at most one modal.
     if (key === "revertLines") {
       event.preventDefault();
-      if (!event.repeat) revert.current?.();
+      if (!event.repeat) revert.current?.(focused);
       return;
     }
     if (rows === null || viewBlocked || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
@@ -275,7 +312,7 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
   if (entry === null) return <NoSelection helpLine={helpLine} />;
   const scope = result !== null && "scope" in result ? SIDES[result.scope] : null;
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={region} className="flex h-full min-h-0 flex-col">
       <ComparisonHeading
         path={entry.path}
         scope={SCOPE[entry.category]}
@@ -297,14 +334,19 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
         <Body
           result={result}
           mapped={mapped}
-          view={{ key: shown.key, anchored }}
+          view={{ key: shown.key, anchored: shown.own ? anchored : null }}
           selectedHunk={selectedHunk}
           onRefresh={onRefresh}
           reset={shown.reset}
           lines={range}
           onLines={viewBlocked ? undefined : onLines}
           onKeyDown={onKeyDown}
-          hunkAction={hunkAction === undefined || !("comparisonId" in result) ? undefined : (index) => hunkAction(result as Comparison, false, index, lineState)}
+          keeper={keeper}
+          hunkAction={hunkAction === undefined || !("comparisonId" in result) ? undefined : (index) => (
+            <span data-hunk-index={index} className="contents">
+              {hunkAction(result as Comparison, false, index, lineState)}
+            </span>
+          )}
         />
       )}
     </div>

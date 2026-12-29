@@ -17,13 +17,13 @@ import { fixtureDir, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import type { GitHost } from "../git/remote-fixtures";
-import { holdFile, type HeldFile } from "../git/win32";
+import { type HeldFile, holdFile, processEntries } from "../git/win32";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslCapability, type WslHost } from "../wsl/wsl-host";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, showReferences, stillPicture, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, UiaError, waitFocus, type Element } from "./uia";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { close, ControlType, find, findAll, findLiveRegions, findWithin, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `APP` line names the installed binary and its SHA-256.
@@ -54,6 +54,8 @@ const WSL_NEEDS: WslCapability[] = ["wsl-fixture-fs-id", "distro-git-2.55", "per
 
 // `OPEN_FOLDER` in src/frontend/app/RepositorySwitcher.tsx.
 const OPEN_FOLDER = "Open folder… (Ctrl+O)";
+// src/frontend/changes/ChangesPane.tsx `menuGroups`.
+const ADD_TO_GITIGNORE = "Add to .gitignore…";
 // Plan.md D11 `NO_UNDO`.
 const NO_UNDO = "You cannot undo this.";
 // Plan.md D11 "Lines title, unstaged", "Lines body, unstaged", "Lines buttons", `REVERT_DONE` lines.
@@ -169,14 +171,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
 }
 
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -186,10 +188,6 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
     expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
   }
 }
-
-// Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
-const textScale = () => (powershellJson(`$v = (Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Accessibility' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v })`) as number);
 
 // ---- UI Automation status region ----
 
@@ -306,7 +304,7 @@ function icacls(path: string, args: string[]): void {
 }
 
 describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root and the WSL folder removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root and the WSL folder removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   // Each case ends its own app, also after a failure, so the next start finds no other instance.
@@ -319,18 +317,18 @@ describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
+  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, `readAppFolder` gives the rule.
   const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP installed app: ${reason}`);
@@ -378,16 +376,6 @@ describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
       found.release();
     }
   }
-  // `uia.ts` `find` waits at most MAX_WAIT_MS, so a longer wait repeats it until `ms` passes.
-  async function findWithin(pid: number, name: string, type: number | undefined, ms: number): Promise<Element> {
-    for (const end = performance.now() + ms; ; ) {
-      try {
-        return await find(pid, name, Math.max(0, Math.min(MAX_WAIT_MS, Math.ceil(end - performance.now()))), type);
-      } catch (error) {
-        if (!(error instanceof UiaError && error.code === "TIMEOUT") || performance.now() >= end) throw error;
-      }
-    }
-  }
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T, ms = MAX_WAIT_MS) => use(findWithin(pid, name, type, ms), body);
 
   type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog };
@@ -401,7 +389,7 @@ describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
     // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241).
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     // `window.__TAURI_INTERNALS__.invoke` is read-only, so each reply comes from the CDP `Network` record of the call.
@@ -422,6 +410,7 @@ describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
       }
     }
     try {
+      await showReferences(c, ms);
       await uia(app.pid, "References", ControlType.Tree, () => {}, ms);
     } catch (error) {
       // The page text and the IPC replies name the state that the app shows in place of the repository.
@@ -783,7 +772,7 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
   );
 
   // Spec SC-009: the text size is a user setting, so the case runs at the current size only.
-  const scale = process.platform === "win32" && reason === null ? textScale() : null;
+  const scale = process.platform === "win32" && reason === null ? windowsTextSize() : null;
   if (scale !== null) console.log(`OBSERVATION ${TASK}: text scale ${scale}%`);
   for (const size of SCALES) {
     const scaleReason = reason ?? (scale === size ? null : `missing capability text-scale-${size}: the current text size is ${scale}% (set Settings > Accessibility > Text size to ${size}% and run again)`);
@@ -794,11 +783,11 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
         const repo = build(`t047-scale-${size}`);
         const s = await windowsSession(`scale-${size}`, repo);
         try {
+          await assertTextScale(s.c, `${TASK} SC-009 ${size}%`, size);
           await rowByKeyboard(s, PATH);
           await fileConfirm(s);
-          const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
           const modal = await s.c.evaluate<{ dialog: boolean; overflow: boolean; buttons: { text: string; inside: boolean }[] }>(
-            `(() => { ${inside} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`,
+            `(() => { ${INSIDE_WINDOW} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${size}% modal ${js(modal)}`);
           expect(modal).toEqual({ dialog: true, overflow: false, buttons: [{ text: "Cancel", inside: true }, { text: FILE_BUTTON, inside: true }] });
@@ -810,10 +799,19 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
           await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
           await settle(s.c);
           const menu = await s.c.evaluate<{ menu: boolean; items: { label: string | null; inside: boolean }[] }>(
-            `(() => { ${inside} const m = ${MENU}; return { menu: inside(m.getBoundingClientRect()), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
+            `(() => { ${INSIDE_WINDOW} const m = ${MENU}; return { menu: inside(m.getBoundingClientRect()), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`,
           );
           console.log(`GEOMETRY ${TASK}: ${size}% menu ${js(menu)}`);
-          expect({ menu: menu.menu, outside: menu.items.filter((i) => !i.inside).map((i) => i.label), revert: menu.items.some((i) => i.label === REVERT_FILE_ITEM) }).toEqual({ menu: true, outside: [], revert: true });
+          expect({ menu: menu.menu, revert: menu.items.some((i) => i.label === REVERT_FILE_ITEM) }).toEqual({ menu: true, revert: true });
+          // The menu scrolls when the window is lower than its items. The first Down stays on the first item (Base UI highlights it).
+          const reached: { label: string | null; inside: boolean }[] = [];
+          for (let i = 0; i <= menu.items.length; i++) {
+            await settle(s.c);
+            reached.push(await s.c.evaluate<{ label: string | null; inside: boolean }>(`(() => { ${INSIDE_WINDOW} const e = document.activeElement.closest('[role=menuitem]'); return { label: e?.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: e !== null && inside(e.getBoundingClientRect()) }; })()`));
+            await press(s.c, "ArrowDown");
+          }
+          console.log(`GEOMETRY ${TASK}: ${size}% focused items ${js(reached)}`);
+          expect(menu.items.map(({ label }) => ({ label, inside: reached.some((r) => r.label === label) && reached.every((r) => r.label !== label || r.inside) }))).toEqual(menu.items.map(({ label }) => ({ label, inside: true })));
           await press(s.c, "Escape");
         } finally {
           await end(s);
@@ -954,6 +952,68 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
         await waitStatus(s.app.pid, FILE_DONE, WSL_WAIT_MS);
         expect(state(dir)).toEqual(afterFile);
         expect(stats(dir)).toEqual(statsBefore);
+      } finally {
+        await end(s);
+      }
+    },
+    WSL_CASE_MS,
+  );
+
+  // ---- 005 T117 and 006 T069: Save of the ignore editor in the owned folder of Ubuntu-26.04 ----
+
+  test.skipIf(wslReason !== null)(
+    "005 FR-040 to FR-043: in a repository of Ubuntu-26.04, Add to .gitignore shows the preview, and Ctrl+S writes the editor bytes; mode, owner, group, link count, the index, and every other file stay",
+    async () => {
+      const w = host as WslHost;
+      const h: GitHost = distroGitHost(w, "t069", "[user]\n\tname = Arbareto Fixture\n\temail = fixture@arbareto.invalid\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n");
+      const dir = `${h.root}/repo`;
+      if (!dir.startsWith(`${w.folder}/`)) throw new Error(`outside the owned folder: ${dir}`);
+      const git = (args: string[]) => {
+        const r = h.run(dir, args, {});
+        if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")} exited ${r.exitCode}: ${r.stderr.toString()}`);
+        return r.stdout.toString("latin1");
+      };
+      const IGNORE = ".gitignore";
+      sh(w, 'mkdir -p -- "$1"', [dir]);
+      git(["init", "-q", "-b", "main"]);
+      h.write(`${dir}/${IGNORE}`, "*.tmp\n");
+      git(["add", "--", IGNORE]);
+      git(["commit", "-q", "--no-verify", "-m", "base"]);
+      for (const name of ["u1.txt", "u2.txt"]) h.write(`${dir}/${name}`, `${name}\n`);
+      const stat = () => sh(w, 'stat -c "%a %u %g %h" -- "$1"', [`${dir}/${IGNORE}`]).stdout.trim();
+      const others = () => Object.fromEntries(Object.entries(h.digests(dir)).filter(([p]) => p !== IGNORE));
+      const before = { stat: stat(), others: others(), index: git(["ls-files", "--stage", "-z"]) };
+      expect(Object.keys(before.others).sort()).toEqual(["u1.txt", "u2.txt"]);
+      console.log(`WSL ${TASK}: distro=${w.distro} folder=${uncPath(w, dir)} stat=${before.stat}`);
+
+      const s = await session("wsl-ignore", uncPath(w, dir), null, WSL_WAIT_MS);
+      try {
+        await uia(s.app.pid, COMMIT_VIEW, ControlType.Button, invoke);
+        const section = `document.querySelector('[data-file-tree=changes] [data-section-row=untracked]')`;
+        await until<boolean>(s.c, "the Untracked section", `!!(${section})`, (v) => v, WSL_WAIT_MS);
+        await keyTo(s.c, "F6", "the Changes list", (a) => a.tree === "changes");
+        await press(s.c, "Home");
+        await until<boolean>(s.c, "the focus on the Untracked section", `document.activeElement === (${section})`, (v) => v);
+        if ((await s.c.evaluate<string | null>(`(${section}).getAttribute('aria-expanded')`)) !== "true") await press(s.c, "ArrowRight");
+        await keyTo(s.c, "ArrowDown", "the row u1.txt", (a) => a.tree === "changes" && a.label === "u1.txt");
+        await press(s.c, "F10", MOD.Shift);
+        await until<string | null>(s.c, "the focused menu item", FOCUSED_ITEM, (v) => v !== null);
+        for (let i = 0; i < WALK && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== ADD_TO_GITIGNORE; i++) await press(s.c, "ArrowDown");
+        expect(await s.c.evaluate<string | null>(FOCUSED_ITEM)).toBe(ADD_TO_GITIGNORE);
+        await press(s.c, "Enter");
+        const editor = "document.querySelector('[data-slot=ignore-editor]')";
+        const field = `${editor}?.querySelector('textarea')`;
+        await until<string | null>(s.c, "the editor with the selected line", `(() => { const e = ${field}; return e && document.activeElement === e ? e.value.slice(e.selectionStart, e.selectionEnd) : null; })()`, (v) => v === "/u1.txt", WSL_WAIT_MS);
+        const preview = `({ groups: [...(${editor}?.querySelectorAll('[data-slot=preview-groups] h3') ?? [])].map((e) => e.textContent.trim()), paths: [...(${editor}?.querySelectorAll('[data-slot=preview-path]') ?? [])].map((e) => e.textContent.trim()) })`;
+        const shown = await until<{ groups: string[]; paths: string[] }>(s.c, "the preview", preview, (v) => v.paths.length > 0, WSL_WAIT_MS);
+        expect(shown).toEqual({ groups: ["Newly ignored (1)", "No longer ignored (0)"], paths: ["u1.txt"] });
+        const text = await s.c.evaluate<string>(`${field}.value`);
+        await press(s.c, "s", MOD.Ctrl);
+        const reply = await runReply(s.ipc, 1, WSL_WAIT_MS);
+        expect(reply.state).toBe("succeeded");
+        expect(sh(w, 'cat -- "$1"', [`${dir}/${IGNORE}`]).stdout).toBe(text);
+        expect(git(["ls-files", "-z", "--others", "--exclude-standard"])).toBe("u2.txt\0");
+        expect({ stat: stat(), others: others(), index: git(["ls-files", "--stage", "-z"]) }).toEqual(before);
       } finally {
         await end(s);
       }

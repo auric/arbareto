@@ -12,10 +12,11 @@ import { SPELLING_TEXTS } from "../../src/frontend/spelling/texts";
 import { fixtureDir, fixtureEnv, FIXTURE_ROOT } from "../git/fixture-root";
 import { faGit, write } from "../git/file-actions-fixtures";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, MOD, type Cdp, type KeyEvent } from "./cdp";
-import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess } from "./installed-app";
-import { ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
+import { connectPage, freePort, MOD, showReferences, watchIpc, type Cdp, type KeyEvent } from "./cdp";
+import { appEnv, findInstalledApp, PROBE_TIMEOUT_MS, selectGit, startInstalledApp, WAIT_MS, waitExit, type AppEnv, type InstalledApp, type OwnedProcess } from "./installed-app";
+import { ControlType, find, findWithin, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, windowFacts, type Element } from "./uia";
 
 for (const helper of ["../../src/contracts/dictionaries.json", "../../src/frontend/spelling/texts.ts", "./cdp.ts", "./uia.ts", "./installed-app.ts"]) printOrigin(helper, import.meta.dir);
 
@@ -112,7 +113,7 @@ export async function packaged(): Promise<Packaged> {
   if ("skip" in discovery) return { installed: null, build: null, reason: discovery.skip };
   const installed = discovery.app;
   if (GIT === null) return { installed, build: null, reason: "Git executable absent" };
-  const others = processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   if (others.length > 0) return { installed, build: null, reason: `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` };
   const text = await readBuild(installed);
   console.log(`BUILD ${text}`);
@@ -186,7 +187,11 @@ export async function waitFor<V>(what: string, ms: number, probe: () => V | null
 // ---- UIA steps ----
 
 export async function uia<V>(pid: number, name: string, type: number | undefined, body: (element: Element) => V, ms = MAX_WAIT_MS): Promise<V> {
-  const found = await find(pid, name, ms, type);
+  return use(find(pid, name, ms, type), body);
+}
+
+async function use<V>(element: Promise<Element>, body: (element: Element) => V): Promise<V> {
+  const found = await element;
   try {
     return body(found);
   } finally {
@@ -234,21 +239,20 @@ export async function startWith(installed: InstalledApp, env: AppEnv, label: str
 // A new profile holds no Git selection, so the boot view offers Select Git (uia.test.ts T241). Then the Windows folder picker opens `repo`.
 export async function openRepository(s: Session, repo: string): Promise<void> {
   if (repo === "" || !isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${js(repo)}`);
-  await uia(s.app.pid, "Select Git", ControlType.Button, invoke);
-  await uia(s.app.pid, "Use this Git", undefined, invoke);
+  const ipc = await watchIpc(s.c);
+  await selectGit(s.app.pid);
+  try {
+    // The shell probes each Git before it shows this dialog, for at most 30 s each. No dialog means a reply without one, or a picker, so the log shows both.
+    await use(findWithin(s.app.pid, "Use this Git", undefined, ACTION_WAIT_MS), invoke);
+  } catch (error) {
+    const replies = await Promise.all(ipc.finished("choose_git").map((call) => ipc.body<unknown>(call).catch(String)));
+    console.log(`OBSERVATION chooseGit: replies ${js(replies)}, calls without a reply ${ipc.pending("choose_git").length}, windows ${windowFacts(s.app.pid)}`);
+    throw error;
+  }
   await uia(s.app.pid, OPEN_FOLDER, undefined, invoke);
   await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
   await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);
-  // T068: the constrained profile starts with References collapsed, so the Tree shows only after "Show references" (Workbench.tsx `referencesShown`).
-  // ReferencesSidebar.tsx: the toggle has `aria-expanded`, so UI Automation gives it no Invoke pattern.
-  const profile = await until<string | null>(s.c, "the workbench profile", `document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`, (v) => v !== null);
-  if (profile === "constrained") {
-    const show = `document.querySelector('button[aria-label="Show references"][aria-expanded=false]')`;
-    await until<boolean>(s.c, "the collapsed Show references toggle", `!!(${show})`, (v) => v);
-    await s.c.evaluate(`(${show}).focus(); true`);
-    await press(s.c, "Enter");
-    await until<boolean>(s.c, "the open references section", `!!document.querySelector('button[aria-label="Show references"][aria-expanded=true]')`, (v) => v);
-  }
+  await showReferences(s.c, ACTION_WAIT_MS);
   await uia(s.app.pid, "References", ControlType.Tree, () => {});
 }
 

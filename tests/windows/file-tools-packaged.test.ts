@@ -14,13 +14,13 @@ import { release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { processCreationTime, terminateRecorded } from "../git/win32";
+import { processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, stillPicture, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { waitEnded, type Member } from "./merge-tool-fixture";
-import { close, closeWindow, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, type Element } from "./uia";
+import { close, closeWindow, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, readValue, replaceText, setValue, showContextMenu, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./contrast.ts", "./merge-tool-fixture.ts", "../git/win32.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/history/file-menu.ts", "../../src/frontend/history/file-tools-text.ts", "../../src/frontend/keyboard/shortcuts.ts", "../../src/frontend/history/RenameDialog.tsx"]) printOrigin(source, import.meta.dir);
@@ -80,14 +80,12 @@ describe.skipIf(process.platform !== "win32")("T066 packaged file-tool keys thro
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The installed 0.1.5 package does not hold feature 013, so the cases run only on an app-folder copy.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -255,14 +253,14 @@ async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
   await settle(c);
 }
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${T068} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${T068}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -325,11 +323,10 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
   }, 3 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${T068}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null
       ? (discovery as { skip: string }).skip
@@ -388,7 +385,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
   }
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
-  type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog; w: World };
+  type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog; w: World; profile: string };
   let starts = 0;
   // `mode`: the stub mode of the diff tool `arb` in the owned global configuration. A global value is no repository program, so no trust prompt runs for it.
   async function session(label: string, w: World, mode: "log" | "save" | "sleep" = "log"): Promise<Session> {
@@ -397,12 +394,14 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
     g(w.repo, ["config", "--file", env.set.GIT_CONFIG_GLOBAL, "diff.tool", "arb"]);
     g(w.repo, ["config", "--file", env.set.GIT_CONFIG_GLOBAL, "difftool.arb.cmd", `sh '${slashed(join(w.stubDir, "stub.sh"))}' '${slashed(join(w.stubDir, "ready"))}' ${mode} "$LOCAL" "$REMOTE"`]);
+    // Only a path with the attribute `filter=hold` runs it. The filter of a global configuration asks for no trust.
+    g(w.repo, ["config", "--file", env.set.GIT_CONFIG_GLOBAL, "filter.hold.smudge", `sh '${slashed(join(w.stubDir, "stub.sh"))}' '${slashed(join(w.stubDir, "ready"))}' sleep`]);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${T068}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
@@ -418,7 +417,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     }
     await toView(app.pid, c, "history");
     await until<boolean>(c, "the History rows", `${headRow} === ${js(w.c1)}`, (v) => v, ACTION_WAIT_MS);
-    return { app, c, ipc, w };
+    return { app, c, ipc, w, profile: env.set.ARBARETO_PROFILE_ROOT };
   }
   async function toView(pid: number, c: Cdp, view: "history" | "commit"): Promise<void> {
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="${view}"]')?.hidden !== false`)) await uia(pid, view === "history" ? HISTORY_VIEW : COMMIT_VIEW, ControlType.Button, invoke);
@@ -468,7 +467,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     }
     throw new Error(`${n} stub start records did not show within ${ACTION_WAIT_MS} ms`);
   }
-  type Reply = { state: string; code?: string; result?: { reason?: string } };
+  type Reply = { state: string; code?: string; result?: { reason?: string; removed?: number } };
   async function replyOf(s: Session, command: string, n: number): Promise<Reply> {
     const calls = await s.ipc.wait(command, n, ACTION_WAIT_MS);
     const reply = await s.ipc.body<Reply>(calls[n - 1]!);
@@ -640,14 +639,23 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
     if (r.exitCode !== 0) throw new Error(`mklink /J exited ${r.exitCode}`);
   };
   const unlink = (link: string) => void Bun.spawnSync(["cmd.exe", "/d", "/c", "rmdir", link], { stdout: "ignore", stderr: "ignore" });
-  async function saveAs(s: Session, path: string): Promise<Reply> {
+  // The control ID of the File name field in the Windows Save as dialog.
+  const FILE_NAME_CONTROL = 1001;
+  // Ends with the Save button. The result is the number of the `save_files` call.
+  async function startSaveAs(s: Session, path: string): Promise<number> {
     const n = s.ipc.finished("save_files").length + 1;
     await toFile(s, s.w.c1, "a.txt");
     await press(s.c, "s", MOD.Ctrl);
-    await uia(s.app.pid, "File name:", ControlType.Edit, (field) => setValue(field, path));
+    // The dialog writes the suggested name first. It shows the name without the extension when Windows hides file extensions.
+    for (const end = performance.now() + MAX_WAIT_MS; !(await uia(s.app.pid, "File name:", ControlType.Edit, (field) => ["a", "a.txt"].includes(readValue(field)))); await Bun.sleep(50)) if (performance.now() >= end) throw new Error("the Save as dialog does not suggest a.txt");
+    await uia(s.app.pid, "File name:", ControlType.Edit, (field) => {
+      replaceText(field, FILE_NAME_CONTROL, path);
+      expect(readValue(field)).toBe(path);
+    });
     await uia(s.app.pid, "Save", ControlType.Button, invoke);
-    return replyOf(s, "save_files", n);
+    return n;
   }
+  const saveAs = async (s: Session, path: string): Promise<Reply> => replyOf(s, "save_files", await startSaveAs(s, path));
 
   test.skipIf(reason !== null)("SC-007: Save as through a junction into the worktree refuses in-repository; through a junction outside the repository it saves the bytes of cat-file", async () => {
     const w = build("junction");
@@ -671,6 +679,53 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
       unlink(outLink);
     }
   }, caseTimeout(40));
+
+  // The filter `hold` keeps Git in the version read, so Cancel always meets a running save.
+  test.skipIf(reason !== null)("T116, US3 scenario 5: Cancel during Save as, then during Save 2 files, ends canceled; no target file, no written file, and no spool file stays", async () => {
+    const w = build("save-cancel");
+    for (const name of ["a.txt", "wd.txt"]) writeFileSync(join(w.repo, name), `second ${name}\n`);
+    g(w.repo, ["commit", "-q", "--no-verify", "-am", "c2"]);
+    w.c1 = rev(w.repo, "HEAD");
+    const hold = (name: string) => writeFileSync(join(w.repo, ".gitattributes"), `${name} filter=hold\n`);
+    hold("a.txt");
+    const target = fixtureDir("save-cancel-target");
+    const s = await session("save-cancel", w);
+    // src-tauri/src/process_requests.rs `REVISIONS`: the spool files of a session are below this folder.
+    const spooled = () => readdirSync(join(s.profile, "data", "revisions"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
+    const cancelHeld = async (n: number, held: Member[], removed: number) => {
+      const cancel = `[...(document.querySelector('[data-slot=status-region] footer')?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Cancel') ?? null`;
+      await until<boolean>(s.c, "Cancel in the status bar", `(${cancel}) !== null`, (v) => v, ACTION_WAIT_MS);
+      expect(spooled()).toBe(1);
+      await focusOn(s.c, cancel, "Cancel");
+      await press(s.c, "Enter");
+      const reply = await replyOf(s, "save_files", n);
+      expect({ state: reply.state, code: reply.code, removed: reply.result?.removed }).toEqual({ state: "canceled", code: "CANCELED", removed });
+      expect(readdirSync(target)).toEqual([]);
+      expect(spooled()).toBe(0);
+      expect((await waitEnded(held, GONE_MS)).map((m) => m.pid)).toEqual([]);
+    };
+    try {
+      const one = await startSaveAs(s, join(target, "copy.txt"));
+      const first = await stubStarted(w, 1);
+      expect(readdirSync(target)).toEqual([]);
+      await cancelHeld(one, first, 0);
+
+      // The first file is complete in the chosen folder while Git holds the second one, so Cancel must remove it.
+      hold("wd.txt");
+      const two = s.ipc.finished("save_files").length + 1;
+      await toFile(s, w.c1, "a.txt");
+      await press(s.c, "ArrowDown", MOD.Shift);
+      await until<number>(s.c, "two marked files", `document.querySelectorAll('[data-section=changedFiles] [role=treeitem][aria-selected=true]').length`, (v) => v === 2);
+      await press(s.c, "s", MOD.Ctrl);
+      await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, target));
+      await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);
+      const second = (await stubStarted(w, 2)).filter((m) => !first.some((f) => f.pid === m.pid));
+      expect(readdirSync(target)).toEqual(["a.txt"]);
+      await cancelHeld(two, second, 1);
+    } finally {
+      await end(s);
+    }
+  }, caseTimeout(50));
 
   // ---- Rename (spec FR-035 to FR-040) ----
 
@@ -782,6 +837,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
       const w = build(`scale-${target}`);
       const s = await session(`scale-${target}`, w);
       try {
+        await assertTextScale(s.c, `${T068} SC-012 ${target}%`, target);
         await toFile(s, w.c1, "a.txt");
         await press(s.c, "F10", MOD.Shift);
         await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
@@ -789,7 +845,7 @@ describe.skipIf(process.platform !== "win32")("T068 packaged file tools", () => 
         for (const { label } of HISTORY_MENU.flat()) {
           await toItem(s.c, label);
           await settle(s.c);
-          if (!(await s.c.evaluate<boolean>(`(() => { const b = document.activeElement.closest('[role=menuitem]').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; })()`))) outside.push(label);
+          if (!(await s.c.evaluate<boolean>(`(() => { ${INSIDE_WINDOW} return inside(document.activeElement.closest('[role=menuitem]').getBoundingClientRect()); })()`))) outside.push(label);
         }
         expect({ target, outside }).toEqual({ target, outside: [] });
         await press(s.c, "Escape");

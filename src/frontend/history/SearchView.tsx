@@ -4,6 +4,7 @@
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { SearchResult } from "../../contracts/envelope";
 import { codeText, failureText, OutputTail, useCopy } from "../app/RepositoryStates";
 import { ActionMenu, type ActionItem } from "../components/action-menu";
@@ -12,10 +13,10 @@ import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import type { FileSearch, FileSearchState, MatchRef, SearchScope, WorkingRead } from "../state/file-search";
-import { textOf, type HistoryView } from "../state/history-view";
+import { contentText, textOf, type HistoryView } from "../state/history-view";
 import { shortId } from "./CommitDetails";
-import { NavNoticeNote, refusedText } from "./HistoryList";
-import { MATCH_LINE } from "./TreeFileView";
+import { HiddenListNotes, refusedText } from "./HistoryList";
+import { CONTENT_TEXT, Lines } from "./TreeFileView";
 
 // Feature 026 plan.md D7 texts, D7a keys, D8 states. Spec FR-001 to FR-019. The view takes the place of the History list, as the 005 blame view does.
 
@@ -48,13 +49,9 @@ const T = {
   regexUnavailable: "This Git cannot search with regular expressions.",
   matchingUnavailable: "This Git cannot search text with the required case rules. Search is not available.",
   // Approved by the user 2026-12-16.
-  wslUnavailable: "Find in files is not available for WSL repositories yet.",
   shortened: "Line shortened to 1,024 bytes.",
   working: "Working file",
   lineChanged: "This line changed after the search. Search again.",
-  // Feature 014 plan.md D9 "Content" texts: the 014 content renderer shows the working file (plan.md D5).
-  tooLarge: "This file is larger than 4 MiB. Arbareto shows no content.",
-  tooManyLines: "This file has more than 100,000 lines. Arbareto shows no content.",
   path: "This path name is not supported.",
   blameWorking: "Blame shows committed lines. Search a commit to blame this line.",
   notChanged: "This commit does not change this file.",
@@ -166,7 +163,7 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           // Read-only, not disabled: the field keeps the focus, so Escape and Tab still act.
           readOnly={matching}
           aria-disabled={matching || undefined}
-          className="h-(--h-button) w-64 min-w-0 rounded-sm border border-control-border bg-surface px-2"
+          className="h-(--h-button) w-[max(256px,19em)] min-w-0 rounded-sm border border-control-border bg-surface px-2"
           value={s.text}
           onChange={(event) => search.setText(event.target.value)}
           onKeyDown={(event) => {
@@ -181,7 +178,6 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             aria-keyshortcuts={running ? "Escape" : "Enter"}
             disabled={!running && (waiting || s.text === "")}
             focusableWhenDisabled
@@ -191,14 +187,13 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           </Button>
         </TextTooltip>
         <span aria-hidden="true" className="h-5 w-px bg-divider" />
-        <Button variant="outline" size="sm" style={{ height: 24 }} aria-pressed={s.options.matchCase} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ matchCase: !s.options.matchCase })}>
+        <Button variant="outline" size="sm" aria-pressed={s.options.matchCase} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ matchCase: !s.options.matchCase })}>
           {T.matchCase}
         </Button>
         <TextTooltip text={T.regexUnavailable} disabled={!regexOff}>
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             aria-pressed={s.options.regex && !regexOff}
             aria-describedby={regexOff ? regexReasonId : undefined}
             disabled={waiting || regexOff}
@@ -214,7 +209,7 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
           </span>
         ) : null}
         {s.scope.kind === "workingTree" ? (
-          <Button variant="outline" size="sm" style={{ height: 24 }} aria-pressed={s.options.includeUntracked} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ includeUntracked: !s.options.includeUntracked })}>
+          <Button variant="outline" size="sm" aria-pressed={s.options.includeUntracked} disabled={waiting} focusableWhenDisabled onClick={() => search.setOptions({ includeUntracked: !s.options.includeUntracked })}>
             {T.untracked}
           </Button>
         ) : null}
@@ -239,7 +234,7 @@ export function SearchView({ search, current, onBack, onOpen, diffReason, onStat
         </label>
       </div>
       <Status s={s} id={statusId} />
-      {history === undefined ? null : <NavNoticeNote view={history} bindButton={toResults} live />}
+      {history === undefined ? null : <HiddenListNotes view={history} bindButton={toResults} />}
       {s.run.state === "done" && s.run.result.groups.length > 0 ? <Results key={s.run.result.searchId} search={search} result={s.run.result} selected={s.selected} onOpen={onOpen} diffReason={diffReason} onStatus={onStatus} /> : <div className="min-h-0 flex-1" />}
     </section>
   );
@@ -252,12 +247,12 @@ function Status({ s, id }: { s: FileSearchState; id: string }) {
   let stderr: string | null = null;
   let failure = null;
   if (s.probe?.state === "running") lines.push(T.probing);
-  else if (s.probe?.state === "unsupported" || (s.probe?.state === "done" && s.probe.fixed === "fail")) lines.push(s.probe.state === "unsupported" && s.probe.reason === "wsl" ? T.wslUnavailable : T.matchingUnavailable);
+  else if (s.probe?.state === "unsupported" || (s.probe?.state === "done" && s.probe.fixed === "fail")) lines.push(T.matchingUnavailable);
   else if (s.probe?.state === "failed" && run.state === "idle") failure = s.probe.code === null ? failureText("Search", { state: "succeeded" }) : codeText("Search did not complete: ", s.probe.code);
   if (run.state === "running") lines.push(T.running);
   else if (run.state === "canceled") lines.push(T.canceled);
   else if (run.state === "refused") lines.push(refusedText({ code: "UNSUPPORTED_FILTER_TEXT", reason: run.reason, found: run.found }));
-  else if (run.state === "unsupported") lines.push(run.reason === "regex" ? T.regexUnavailable : run.reason === "wsl" ? T.wslUnavailable : T.matchingUnavailable);
+  else if (run.state === "unsupported") lines.push(run.reason === "regex" ? T.regexUnavailable : T.matchingUnavailable);
   else if (run.state === "failed") {
     if (run.code === "GIT_FAILED") lines.push(T.gitFailed);
     else failure = run.code === null ? failureText("Search", { state: "succeeded" }) : codeText("Search did not complete: ", run.code);
@@ -321,11 +316,12 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     rows.findIndex((r) => r.group === active.group && r.match === active.match),
   );
   const virtual = rows.length > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
   const virtualizer = useVirtualizer({
     count: rows.length,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     overscan: 8,
     // The active row stays mounted, so the tree keeps its Tab stop.
     rangeExtractor: (range) => {
@@ -333,6 +329,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
       return shown.includes(index) ? shown : [...shown, index].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
   useLayoutEffect(() => {
     if (!focusWanted.current) return;
     const element = elements.current.get(keyOf(rows[index]!));
@@ -360,13 +357,17 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     if (scroller.current?.contains(document.activeElement)) element?.focus();
   }, [selected]);
 
+  // Only a click and Enter read an open match again.
+  function selectOther(row: Row) {
+    if (selected?.group !== row.group || selected.match !== row.match) void search.select({ group: row.group, match: row.match });
+  }
   function move(to: number) {
     const row = rows[Math.min(rows.length - 1, Math.max(0, to))]!;
     setActive(row);
     focusWanted.current = true;
     if (virtual) virtualizer.scrollToIndex(rows.indexOf(row));
     // arbareto-ux: an arrow key that selects an item shows it at once.
-    if (row.match >= 0) void search.select({ group: row.group, match: row.match });
+    if (row.match >= 0) selectOther(row);
   }
   function toggle(group: number, open: boolean) {
     setCollapsed((c) => {
@@ -384,7 +385,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
   }
   function openMenu(row: Row, anchor: HTMLElement, byKey: boolean) {
     setActive(row);
-    void search.select({ group: row.group, match: row.match });
+    selectOther(row);
     setMenu({ row, anchor, byKey });
   }
   /** Plan.md D7 "Row menu" and D8 board 8: Show diff, Blame, Copy path, and Copy line, with the reasons of unavailable items. */
@@ -395,7 +396,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
       { label: T.showDiff, keys: KEYS.showMatchDiff, reason: reasonOf("showMatchDiff", result, ref, diffReason), onSelect: () => onOpen?.("showMatchDiff", ref) },
       { label: T.blame, keys: KEYS.blameMatch, reason: reasonOf("blameMatch", result, ref, diffReason), onSelect: () => onOpen?.("blameMatch", ref) },
       { label: T.copyPath, reason: g.pathText === null ? T.path : null, onSelect: () => copy(g.pathText!) },
-      { label: T.copyLine, onSelect: () => copy(textOf(g.matches[row.match]!.lineBytes)) },
+      { label: T.copyLine, onSelect: () => copy(contentText(g.matches[row.match]!.lineBytes)) },
     ];
   }
 
@@ -415,7 +416,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
     }
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
     const open = !collapsed.has(row.group);
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     let to: number | null = null;
     if (event.key === "ArrowDown") to = index + 1;
     else if (event.key === "ArrowUp") to = index - 1;
@@ -432,22 +433,23 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
       else if (open) toggle(row.group, false);
     } else if (event.key === "Enter") {
       if (row.match === -1) toggle(row.group, !open);
-      else void search.select({ group: row.group, match: row.match });
+      // A held key would restart the read at each repeat.
+      else if (!event.repeat) void search.select({ group: row.group, match: row.match });
     } else return;
     event.preventDefault();
     if (to !== null) move(to);
   }
 
-  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, i) => ({ index: i, start: i * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, i) => ({ index: i, start: i * height }));
   return (
     <>
       <div ref={scroller} role="tree" aria-label="Search results" data-slot="file-search-results" className="relative min-h-0 flex-1 overflow-auto" onKeyDown={onKeyDown}>
-        <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
+        <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * height }}>
           {items.map((item) => {
             const row = rows[item.index]!;
             const g = result.groups[row.group]!;
             const isActive = item.index === index;
-            const style = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${item.start}px)` } as const;
+            const style = { position: "absolute", top: 0, left: 0, right: 0, height, transform: `translateY(${item.start}px)` } as const;
             const ref = (element: HTMLElement | null) => void (element ? elements.current.set(keyOf(row), element) : elements.current.delete(keyOf(row)));
             if (row.match === -1) {
               const open = !collapsed.has(row.group);
@@ -474,7 +476,7 @@ function Results({ search, result, selected, onOpen, diffReason, onStatus }: Res
               );
             }
             const m = g.matches[row.match]!;
-            const line = textOf(m.lineBytes);
+            const line = contentText(m.lineBytes);
             const isSelected = selected?.group === row.group && selected.match === row.match;
             const content = (
               <div
@@ -548,19 +550,19 @@ export function WorkingFilePane({ search }: { search: FileSearch }) {
           <code className="min-w-0 truncate">{pathOf(group)}</code>
         </TextTooltip>
       </div>
-      <WorkingBody w={w} line={line} headingId={headingId} />
+      <WorkingBody w={w} line={line} />
     </section>
   );
 }
 
-function WorkingBody({ w, line, headingId }: { w: WorkingRead; line: number; headingId: string }) {
+function WorkingBody({ w, line }: { w: WorkingRead; line: number }) {
   if (w.state === "loading") return <p className="p-2">Loading…</p>;
   if (w.state === "path") return <p className="p-2">{T.path}</p>;
   if (w.state === "changed") return <p className="p-2">{codeText("Working file did not load: ", `WORKTREE_CHANGING ${w.reason}`)}</p>;
   if (w.state === "failed") return <p className="p-2">{w.code === null ? failureText("Working file", { state: "succeeded" }) : codeText("Working file did not load: ", w.code)}</p>;
   const r = w.result;
-  if (r.state === "tooLarge") return <p className="p-2">{T.tooLarge}</p>;
-  if (r.state === "tooManyLines") return <p className="p-2">{T.tooManyLines}</p>;
+  if (r.state === "tooLarge") return <p className="p-2">{CONTENT_TEXT.size}</p>;
+  if (r.state === "tooManyLines") return <p className="p-2">{CONTENT_TEXT.lines}</p>;
   if (r.state !== "text" || r.content === undefined) return <p className="p-2">{codeText("Working file did not load: ", r.state)}</p>;
   return (
     <>
@@ -569,45 +571,7 @@ function WorkingBody({ w, line, headingId }: { w: WorkingRead; line: number; hea
           {T.lineChanged}
         </p>
       )}
-      <FileLines content={r.content} line={line} headingId={headingId} />
+      <Lines result={r} mark={line} />
     </>
-  );
-}
-
-/** The working-file lines. The match line has the `--selected-row` mark, which is no text selection (plan.md D5). */
-function FileLines({ content, line, headingId }: { content: string; line: number; headingId: string }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const lines = useMemo(() => textOf(content).split("\n"), [content]);
-  const total = lines.length > 1 && lines.at(-1) === "" ? lines.length - 1 : lines.length;
-  const virtual = total > VIRTUAL_MIN;
-  const virtualizer = useVirtualizer({ count: total, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => ROW_HEIGHT, overscan: 8 });
-  useLayoutEffect(() => {
-    if (line <= total) virtual ? virtualizer.scrollToIndex(line - 1, { align: "center" }) : scroller.current?.querySelector(`[data-line="${line}"]`)?.scrollIntoView?.({ block: "center" });
-  }, [content, line]);
-  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: total }, (_, index) => ({ index, start: index * ROW_HEIGHT }));
-  return (
-    <div ref={scroller} tabIndex={0} aria-labelledby={headingId} className="relative min-h-0 flex-1 overflow-auto font-mono">
-      <div className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : total * ROW_HEIGHT }}>
-        {items.map((item) => {
-          const n = item.index + 1;
-          return (
-            <div
-              key={n}
-              data-line={n}
-              data-marked={n === line ? "" : undefined}
-              aria-current={n === line ? "true" : undefined}
-              className="flex"
-              style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${item.start}px)`, background: n === line ? "var(--selected-row)" : undefined }}
-            >
-              <span aria-hidden="true" className="num w-14 shrink-0 pr-2 text-right text-muted-text">
-                {n}
-              </span>
-              {n === line ? <span className="sr-only select-none">{MATCH_LINE}</span> : null}
-              <span className="min-w-0 whitespace-pre select-text">{lines[item.index]}</span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }

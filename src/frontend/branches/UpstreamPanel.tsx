@@ -8,6 +8,7 @@ import type { ReviewWorkbenchResult } from "../../contracts/envelope";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { DockedPanel } from "../components/docked-panel";
 import { RUNNING_REASON } from "../components/running-tooltip";
+import { useShownForm } from "../lib/shown-form";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -64,7 +65,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
   const [failure, setFailure] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const ids = { list: useId(), keys: useId() };
+  const ids = { list: useId() };
   const seq = useRef(0);
   const latest = useRef(target);
   latest.current = target;
@@ -83,15 +84,19 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
   useLayoutEffect(() => (field.current ?? body.current)?.focus(), []);
 
   const plan = review?.plan ?? null;
-  // The selection rule needs no text: the picked row, else the current upstream, else the first row.
-  const chosen = selected ?? (plan !== null && remotes.some((r) => r.ref === plan.upstream) ? plan.upstream : (remotes[0]?.ref ?? null));
+  const listed = (ref: string | null) => (remotes.some((r) => r.ref === ref) ? ref : null);
+  // Without a pick: the current upstream, else the first row. A pick that left the list selects no other row, because the user did not pick that one (T058).
+  const chosen = selected !== null ? listed(selected) : (listed(plan?.upstream ?? null) ?? remotes[0]?.ref ?? null);
+  const shownForm = useShownForm(`${branch.ref} ${chosen}`);
   const folded = filter.toLocaleLowerCase();
   // Spec FR-043: the button acts on the selected row, so the filter never hides it.
   const visible = folded === "" ? remotes : remotes.filter((r) => r.ref === chosen || r.name.toLocaleLowerCase().includes(folded));
+  const at = visible.findIndex((r) => r.ref === chosen);
+  const active = at < 0 ? undefined : `${ids.list}-${at}`;
   const hasUpstream = plan !== null && plan.remote !== null && plan.merge !== null;
 
   const common = running ? RUNNING_REASON : (blockedReason ?? (review === null ? UPSTREAM.reading(name) : (review.error ?? null)));
-  const setReason = common ?? (chosen === null ? UPSTREAM.empty : null);
+  const setReason = common ?? (remotes.length === 0 ? UPSTREAM.empty : chosen === null ? UPSTREAM.select : null);
   // remote.c `set_merge`: Git keeps an upstream only with a remote and a merge value (the service rule of `unset-upstream`).
   const removeReason = common ?? (hasUpstream ? null : UPSTREAM.none(name));
   const quiet = running || operationRunning;
@@ -100,12 +105,11 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
     setFilter(value);
     const next = value.toLocaleLowerCase();
     const shown = remotes.filter((r) => r.name.toLocaleLowerCase().includes(next));
-    if (shown.length > 0 && !shown.some((r) => r.ref === chosen)) setSelected(shown[0]!.ref);
+    if (chosen !== null && shown.length > 0 && !shown.some((r) => r.ref === chosen)) setSelected(shown[0]!.ref);
   }
 
   function move(event: KeyboardEvent) {
     if (visible.length === 0) return;
-    const at = visible.findIndex((r) => r.ref === chosen);
     const to = event.key === "ArrowDown" ? Math.min(at + 1, visible.length - 1) : event.key === "ArrowUp" ? Math.max(at - 1, 0) : event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1 : null;
     if (to === null) return;
     event.preventDefault();
@@ -118,11 +122,13 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
     if (t === null || plan === null) return;
     const upstream = chosen;
     if (action === "set-upstream" && upstream === null) return;
+    const form = shownForm.current;
     setRunning(true);
     setFailure(null);
     setStale(false);
     const payload = action === "set-upstream" ? { action, branch: branch.ref, upstream } : { action, branch: branch.ref };
     const again = reviewOf(await bridge.reviewWorkbench(t, payload), name);
+    if (shownForm.current !== form) return setRunning(false);
     if (again.token === null || again.plan === null) {
       setRunning(false);
       return setFailure(again.error);
@@ -154,11 +160,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
     onEnded(response);
     setRunning(false);
     if (outcomeOf(response) !== null) return onClose();
-    if (response.code === "STALE_REVIEW") {
-      setStale(true);
-      return setEpoch((e) => e + 1);
-    }
-    setFailure(OUTCOME.failed(label, response.code ?? response.state));
+    setFailure(OUTCOME.failed(label, response));
     setEpoch((e) => e + 1);
   }
 
@@ -199,9 +201,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
                 </>
               )}
             </dl>
-            <p id={ids.keys} className="text-muted-text">
-              {UPSTREAM.keys(name)}
-            </p>
+            <p className="text-muted-text">{UPSTREAM.keys(name)}</p>
           </>
         )}
         {remotes.length === 0 ? (
@@ -213,20 +213,21 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
               type="search"
               aria-label={UPSTREAM.filter}
               aria-controls={ids.list}
+              aria-activedescendant={active}
               placeholder={UPSTREAM.filter}
               spellCheck={false}
               autoComplete="off"
               className="h-(--h-button) rounded-sm border border-control-border bg-surface px-2"
               value={filter}
               onChange={(event) => filterTo(event.target.value)}
-              onKeyDown={(event) => (event.key === "ArrowDown" || event.key === "ArrowUp" ? move(event) : undefined)}
+              onKeyDown={(event) => (!event.nativeEvent.isComposing && (event.key === "ArrowDown" || event.key === "ArrowUp") ? move(event) : undefined)}
             />
             <div
               id={ids.list}
               role="listbox"
               tabIndex={0}
               aria-label={UPSTREAM.title(name)}
-              aria-activedescendant={visible.some((r) => r.ref === chosen) ? `${ids.list}-${visible.findIndex((r) => r.ref === chosen)}` : undefined}
+              aria-activedescendant={active}
               className="flex max-h-60 flex-col overflow-auto rounded-sm border border-divider bg-surface py-1"
               onKeyDown={move}
             >

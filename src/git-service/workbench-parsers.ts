@@ -6,7 +6,8 @@
 import { isUtf8 } from "node:buffer";
 import type { ConfigScope } from "../contracts/envelope";
 import { REFLOG_SCAN_ENTRIES } from "../contracts/limits";
-import { hasUrlUserInfo, redactUrlUserInfo } from "../contracts/submodules";
+import { hasUrlUserInfo } from "../contracts/submodules";
+import { proxyHasUserInfo } from "../contracts/user-info";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { latin1 } from "./read-steps";
 import { parseMaybeBool, urlHelper, type ConfigEntry } from "./trust";
@@ -389,12 +390,6 @@ export function configReading(key: string, value: string | null): string | null 
   return BOOL_KEYS.has(key) ? boolReading(value) : (ENUMS.get(key)?.read ?? ((v: string | null) => v))(value);
 }
 
-// Feature 018 contract Δ6. Git `Documentation/config/http.adoc` gives the `http.proxy` form `[protocol://][user[:password]@]proxyhost[:port][/path]`.
-// So a value without `://` starts with its authority. The added prefix lets the 001 §7 parse see that authority, and leaves every other `://` to the parse.
-const PROXY_PREFIX = "x://";
-export const redactProxy = (value: string): string => redactUrlUserInfo(PROXY_PREFIX + value).slice(PROXY_PREFIX.length);
-export const proxyHasUserInfo = (value: string | null): boolean => value !== null && hasUrlUserInfo(PROXY_PREFIX + value);
-
 const sameBytes = (a: Uint8Array, b: Uint8Array) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(b);
 
 // The one entry of a scope comes from a file that the scope file includes: it is no entry of the `--no-includes` listing, and it comes after the first one.
@@ -419,7 +414,9 @@ export function configView(listing: readonly ConfigEntry[], key: string, files: 
     if (inScope.length > 1) return "multi-value";
     if (inScope.length === 0) return null;
     if (fromInclude(listing, inScope[0]!, files[scope] ?? [])) return "included";
-    if (key === "http.proxy" && proxyHasUserInfo(inScope[0]!.value)) return "credentials-in-value";
+    // 001 contract §7: the view shows such a value redacted, so a save could write the redaction back.
+    const value = inScope[0]!.value;
+    if (key === "http.proxy" ? proxyHasUserInfo(value) : value !== null && hasUrlUserInfo(value)) return "credentials-in-value";
     return type.kind === "bool" && configReading(key, inScope[0]!.value) === null ? "unreadable-value" : null;
   };
   const scopes = Object.fromEntries(VIEW_SCOPES.map((scope) => [scope, entries.filter((e) => e.scope === scope)])) as ConfigView["scopes"];
@@ -536,6 +533,15 @@ export function localNameOf(remoteRef: string, config: ConfigLines, objectFormat
   return sources.length === 1 && sources[0]!.startsWith(HEADS) && sources[0]!.length > HEADS.length ? sources[0]!.slice(HEADS.length) : null;
 }
 
+// The branch on `remote` that `trackingRef` tracks. Several refspecs with the same source count once.
+// Null: another remote also maps to the ref, or the sources are not one `refs/heads/` name.
+export function remoteBranchOf(trackingRef: string, remote: string, config: ConfigLines, objectFormat: ObjectFormat): string | null {
+  const mapped = [...(fetchRefspecs(config, objectFormat) ?? [])].flatMap(([name, specs]) => remoteSources(trackingRef, specs).map((source) => ({ name, source })));
+  const source = mapped[0]?.source;
+  if (source === undefined || mapped.some((m) => m.name !== remote || m.source !== source)) return null;
+  return source.startsWith(HEADS) && source.length > HEADS.length ? source.slice(HEADS.length) : null;
+}
+
 // branch.c `dwim_branch_start` and `setup_tracking`: `--track` needs exactly one remote whose fetch refspecs map the start point (remote.c `query_refspecs`).
 // Returns those remotes in configuration order. Null: Git refuses a fetch refspec.
 export function trackingRemotes(remoteRef: string, config: ConfigLines, objectFormat: ObjectFormat): string[] | null {
@@ -552,11 +558,14 @@ export type UrlHost = { host: string } | { local: true } | null;
 const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 // The host of `[user@]host[:port]`, with brackets around an IPv6 address kept.
-function authorityHost(authority: string): string {
+// connect.c `parse_connect_url` percent-decodes an `ssh://` URL first, so an escape can hold the `@` or the `/` that ends the user information or the host.
+// Git splits an `https` URL before it decodes, and does not decode the scp form. The refusal is the safe side there.
+function authorityHost(authority: string): UrlHost {
+  if (authority.includes("%")) return null;
   const hostPort = authority.slice(authority.lastIndexOf("@") + 1);
   const close = hostPort.startsWith("[") ? hostPort.indexOf("]") : -1;
   const end = close >= 0 ? close + 1 : hostPort.indexOf(":");
-  return lowerAscii(end < 0 ? hostPort : hostPort.slice(0, end));
+  return { host: lowerAscii(end < 0 ? hostPort : hostPort.slice(0, end)) };
 }
 
 // `rules.hasDrivePrefix` is the rule of the Git platform: Git for Windows reads `C:` as a drive, POSIX Git does not.
@@ -565,7 +574,10 @@ export function urlHost(url: string, rules: { hasDrivePrefix(path: string): bool
   // transport.c `transport_get`: a remote helper URL (`urlHelper`) has no host that Git connects to, and `rsync:` stops Git.
   if (urlHelper(url) !== null || url.startsWith("rsync:")) return null;
   const scheme = /^[A-Za-z0-9][A-Za-z0-9+.-]*:\/\//.exec(url);
-  if (scheme) return url.startsWith("file://") ? { local: true } : { host: authorityHost(/^[^/?#]*/.exec(url.slice(scheme[0].length))![0]) };
+  if (scheme) {
+    if (url.startsWith("file://")) return { local: true };
+    return authorityHost(/^[^/?#]*/.exec(url.slice(scheme[0].length))![0]);
+  }
   // connect.c `url_is_local_not_ssh`: the scp form holds only when no slash comes before the first colon.
   const colon = url.indexOf(":");
   const slash = url.indexOf("/");
@@ -577,7 +589,7 @@ export function urlHost(url: string, rules: { hasDrivePrefix(path: string): bool
     const close = url.indexOf("]", open);
     return close > 0 && url[close + 1] === ":" && !url.slice(0, open).includes(":") ? { host: lowerAscii(url.slice(open, close + 1)) } : null;
   }
-  return { host: authorityHost(url.slice(0, colon)) };
+  return authorityHost(url.slice(0, colon));
 }
 
 // RFC 4343: hosts compare without regard to ASCII letter case. A URL without a host compares as different.

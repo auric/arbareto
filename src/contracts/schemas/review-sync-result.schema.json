@@ -212,6 +212,44 @@
               "type": "boolean",
               "const": true
             },
+            "discards": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "paths": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                }
+              },
+              "required": [
+                "count",
+                "paths"
+              ],
+              "additionalProperties": false,
+              "title": "StashPaths"
+            },
+            "ignoredReplaced": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "laterUnchecked": {
+              "type": "boolean",
+              "const": true
+            },
+            "quit": {
+              "type": "boolean",
+              "const": true
+            },
             "needsDestination": {
               "type": "object",
               "properties": {
@@ -414,6 +452,7 @@
             "push-remote-differs",
             "invalid-config",
             "no-lease",
+            "no-push-destination",
             "ff-only",
             "interactive-rebase",
             "upstream-gone",
@@ -437,7 +476,9 @@
             "current-branch",
             "other-worktree",
             "head-unresolved",
-            "config-in-include"
+            "config-in-include",
+            "letter-case",
+            "untracked-in-way"
           ]
         },
         "unmerged": {
@@ -471,10 +512,32 @@
           "maxLength": 32767,
           "pattern": "^[^\\u0000]*$"
         },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "rebase",
+            "bisect"
+          ]
+        },
         "remote": {
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\u0000]*$"
+        },
+        "paths": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*$"
+          }
+        },
+        "more": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "additionalProperties": false,

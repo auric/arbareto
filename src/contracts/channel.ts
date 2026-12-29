@@ -5,7 +5,9 @@ import { z } from "zod";
 import {
   BACKGROUND_MINUTES_MAX,
   BACKGROUND_MINUTES_MIN,
+  BLAME_FILE_BYTES,
   BOOTSTRAP_DEADLINE_CAP_MS,
+  COMMIT_MESSAGE_BYTES,
   COMPARED_RAW_VERSION_BYTES,
   DAMAGED_MARKER_FILE_NAME_UNITS,
   DAMAGED_MARKERS_PER_HANDSHAKE,
@@ -16,6 +18,7 @@ import {
   INLINE_PROCESS_INPUT_BYTES,
   MUTATION_RAW_INDEX_BYTES,
   PROCESS_EXIT_CODE_MAX,
+  REBASE_PLAN_BYTES,
   RECOVERY_MARKER_BYTES,
   RECOVERY_MARKERS_PER_HANDSHAKE,
   REGISTER_VERSION_BYTES,
@@ -36,8 +39,9 @@ import {
   WORKTREE_RECORDS,
 } from "./limits";
 import { PUTTY_PROGRAMS, PUTTY_UNAVAILABLE_REASONS } from "./errors";
-import { NATIVE } from "./native-path";
+import { NATIVE, PATH_RULES } from "./native-path";
 import { ChannelPath, ConfigScope, Count, Direction, DistroName, FileDirection, Fingerprint, Identifier, MutationKind, Text } from "./operations";
+import { folderRefused, programMissing, startFailed, Win32Code } from "./tools";
 
 // Contract §6 "Startup handshake" and "Channel frames". Each union branch has a title, because typify names its types from titles.
 
@@ -253,7 +257,8 @@ const InlineInput = Base64.refine((data) => decodedBytes(data) >= 1 && decodedBy
 // Feature 003 contract Δ6 and Δ7: `remote` and `integrate` take the network limits. Feature 004 contract Δ7: `mergetool` takes the ceiling limits.
 // Feature 013 contract Δ2 and Δ6: `difftool`.
 // Feature 027 contract Δ5: `background` is the 003 `remote` policy plus GCM_INTERACTIVE and SSH_ASKPASS_REQUIRE.
-const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"] as const;
+// Feature 023 plan.md D13: `rebase` runs the shell-owned editor program of one plan folder. Its run carries `planId`.
+const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background", "rebase"] as const;
 // The `id` gives the shell one generated `EnvironmentPolicy` type for the three `run` context kinds.
 export const EnvironmentPolicy = z.enum(ENVIRONMENT_POLICIES).meta({ id: "EnvironmentPolicy" });
 
@@ -274,12 +279,14 @@ const identity = { type: z.literal("identity"), ...call, operationId: Identifier
 
 // Contract §6 "File facts": one root and its name components. No entry holds an absolute path.
 // Feature 013 data-model §6: the Save as layout check uses this schema too.
-export const Component = z
+const AnyComponent = z
   .string()
   .min(1)
   .max(FILE_FACT_COMPONENT_UNITS)
-  .refine((name) => name.length <= FILE_FACT_COMPONENT_UNITS && name.isWellFormed() && NATIVE.isComponent(name));
-const FileFactEntry = z.strictObject({ root: z.enum(["worktreeRoot", "gitDirectory", "commonDirectory"]), path: z.array(Component).min(1) });
+  .refine((name) => name.length <= FILE_FACT_COMPONENT_UNITS && name.isWellFormed());
+export const Component = AnyComponent.refine((name) => NATIVE.isComponent(name));
+const entryOf = (component: typeof AnyComponent) => z.strictObject({ root: z.enum(["worktreeRoot", "gitDirectory", "commonDirectory"]), path: z.array(component).min(1) });
+const FileFactEntry = entryOf(Component);
 // Feature 005 contract Δ6: `content` asks for the bytes of one ignore file. The shell refuses it outside WSL.
 // Feature 008 contract Δ6: `detail` adds the replace facts of a file. `stream` digests without the 1 MiB bound. A revert review asks for it without a marker.
 const fileFacts = {
@@ -287,8 +294,11 @@ const fileFacts = {
   ...call,
   operationId: Identifier,
   digest: z.boolean(),
-  files: z.array(FileFactEntry).min(1).max(FILE_FACT_ENTRIES),
+  // The request rule below checks the names, because `large` selects the rule.
+  files: z.array(entryOf(AnyComponent)).min(1).max(FILE_FACT_ENTRIES),
   content: z.boolean().optional(),
+  // Feature 026 contract Δ2: `large` raises the 1 MiB bound of `content` to BLAME_FILE_BYTES. It takes each Linux name, because the shell refuses `content` outside WSL.
+  large: z.boolean().optional(),
   detail: z.boolean().optional(),
   stream: z.boolean().optional(),
 };
@@ -375,6 +385,8 @@ export const WSL_FILE_BOUNDS = { COMPARED_RAW_VERSION_BYTES, WHOLE_FILE_STAGE_IN
 const INDEX_BOUND = { bound: z.literal("MUTATION_RAW_INDEX_BYTES") };
 const WHOLE_BOUND = { bound: z.literal("WHOLE_FILE_STAGE_INPUT_BYTES") };
 const WorktreeEntry = z.strictObject({ root: z.literal("worktreeRoot"), path: z.array(Component).min(1) });
+// Feature 023 data-model §4: the plan files that the service writes. `editor.sh` comes only from the shell.
+const RebasePlanFile = z.string().regex(/^(?:id|expect|rebase-dir|todo|(?:commands|messages)\/(?:[0-9a-f]{40}|[0-9a-f]{64}))$/);
 const wslFiles = { type: z.literal("wslFiles"), ...call, operationId: Identifier, ...REGISTERED };
 // typify tags the group by `mode`, because each branch has its own `mode` value.
 export const WslFilesGroup = z
@@ -427,6 +439,15 @@ export const WslFilesGroup = z
       .strictObject({ ...wslFiles, mode: z.literal("tool"), name: z.string().min(1).max(255) })
       .refine((r) => typeof r.name === "string" && !/[/\0]/.test(r.name) && r.name !== "." && r.name !== "..")
       .meta({ title: "WslFilesTool" }),
+    // Feature 020 contract Δ6: the file that `commit.template` names in the distro. `expected` is the reviewed path. The shell only compares it, so the service cannot name another file.
+    z.strictObject({ ...wslFiles, mode: z.literal("template"), expected: Text.min(1).max(4096) }).meta({ title: "WslFilesTemplate" }),
+    // Feature 023 contract Δ6: the plan folder of one interactive rebase in the distro. The shell derives the plan root in the distro and adds `editor.sh`.
+    z
+      .strictObject({ ...wslFiles, mode: z.literal("rebasePlan"), planId: Identifier, files: z.array(z.strictObject({ name: RebasePlanFile, bytes: Base64 }).meta({ title: "RebasePlanFile" })).min(1) })
+      // zod can run a refinement on a value whose fields failed.
+      .refine((r) => Array.isArray(r.files) && r.files.reduce((sum, f) => sum + (typeof f?.bytes === "string" ? decodedBytes(f.bytes) : 0), 0) <= REBASE_PLAN_BYTES)
+      .meta({ title: "WslFilesRebasePlan" }),
+    z.strictObject({ ...wslFiles, mode: z.literal("rebasePlanRemove"), planId: Identifier }).meta({ title: "WslFilesRebasePlanRemove" }),
   ])
   .meta({ title: "WslFilesGroup" });
 type WslFilesFrame = z.infer<typeof WslFilesGroup>;
@@ -510,8 +531,13 @@ export const ProcessRequest = z.xor([
     z.strictObject({ ...run, ...GIT_PROBE }).refine(registeredCap(false)).meta({ title: "RunGitProbe" }),
     z.strictObject({ ...run, ...DISCOVERY }).refine(registeredCap(false)).meta({ title: "RunDiscovery" }),
     // Feature 002 contract Δ6: only a registered run takes `script`. Feature 008 contract Δ3: only a registered run takes the size rule.
-    // Feature 005 contract Δ6 (T115): `script` adds `submoduleWork`.
-    z.strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork"]).optional() }).refine(registeredCap(true)).meta({ title: "RunRegistered" }),
+    // Feature 005 contract Δ6 (T115): `script` adds `submoduleWork`. Feature 026 contract Δ3: it adds `grepProbe`.
+    // Feature 023 plan.md D13: the policy `rebase` and `planId` come only together. The shell checks the rule again, because typify drops it.
+    z
+      .strictObject({ ...run, ...REGISTERED, script: z.enum(["matchingProbe", "submoduleWork", "grepProbe"]).optional(), planId: Identifier.optional() })
+      .refine(registeredCap(true))
+      .refine((r) => (r.environmentPolicy === "rebase") === (r.planId !== undefined))
+      .meta({ title: "RunRegistered" }),
     // Feature 003 contract Δ6: the shell admits only the fixed clone array with the bound destination as the last item.
     z.strictObject({ ...run, ...CLONE }).refine(registeredCap(false)).meta({ title: "RunClone" }),
     // Feature 004 contract Δ6: the shell admits only the fixed arrays of each context.
@@ -537,6 +563,9 @@ export const ProcessRequest = z.xor([
         (r) =>
           (r.index === undefined || r.digest === false) &&
           (r.content !== true || (r.digest === true && Array.isArray(r.files) && r.files.length === 1)) &&
+          (r.large !== true || r.content === true) &&
+          Array.isArray(r.files) &&
+          r.files.every((file) => Array.isArray(file?.path) && file.path.every((name) => typeof name === "string" && (r.large === true ? PATH_RULES.posix : NATIVE).isComponent(name))) &&
           (r.stream !== true || (r.digest === true && r.content !== true)),
       ),
   ),
@@ -616,6 +645,7 @@ export const ProcessRequest = z.xor([
   ),
   named("SaveClose", z.strictObject({ type: z.literal("saveClose"), ...call, operationId: Identifier, end: z.enum(["done", "cancel"]) })),
   // Feature 005 contract Δ6. The shell checks each path against the worktree root with `file_facts::below`.
+  // Feature 025 contract Δ6: `tree` names one reviewed folder and its identity. Only a `started` `submodule-leftovers` marker takes it, and that marker needs it.
   named(
     "FileDelete",
     z
@@ -628,6 +658,7 @@ export const ProcessRequest = z.xor([
         entries: z.array(z.strictObject({ path: ChannelPath, expected: DeleteExpected }).meta({ title: "FileDeleteEntry" })).max(FILE_FACT_ENTRIES),
         // Deepest first.
         folders: z.array(ChannelPath).max(FILE_FACT_ENTRIES),
+        tree: z.strictObject({ root: z.enum(["worktree", "gitDirectory"]), path: ChannelPath, identity: PhysicalIdentity }).meta({ title: "FileDeleteTree" }).optional(),
       })
       .refine((r) => Array.isArray(r.entries) && Array.isArray(r.folders) && r.entries.length + r.folders.length > 0),
   ),
@@ -670,10 +701,25 @@ export const ProcessRequest = z.xor([
   named("IndexPublish", z.strictObject({ type: z.literal("indexPublish"), ...call, operationId: Identifier, repositoryId: Identifier, lock: FileIdentity })),
   // Feature 027 contract Δ3: no operation exists at the call, so the request names none.
   named("NetworkFacts", z.strictObject({ type: z.literal("networkFacts"), ...call })),
+  // Feature 018 contract Δ2. The shell reads the `terminal` setting itself. The request never names a program.
+  named(
+    "OpenTerminal",
+    z
+      .strictObject({
+        type: z.literal("openTerminal"),
+        ...call,
+        folder: ChannelPath,
+        kind: z.enum(["windows", "wsl"]),
+        distro: DistroName.optional(),
+        linuxPath: LinuxPath.optional(),
+      })
+      .refine((r) => (r.kind === "wsl") === (r.distro !== undefined) && (r.kind === "wsl") === (r.linuxPath !== undefined)),
+  ),
+  named("OpenFolder", z.strictObject({ type: z.literal("openFolder"), ...call, folder: ChannelPath })),
 ]);
 
 // Contract §6 "Process replies": the `refused` codes. The service refuses its own invalid request with INVALID_REQUEST.
-export const REFUSED_CODES = ["INVALID_REQUEST", "UNKNOWN_TARGET", "GIT_CHANGED", "PROCESS_OWNERSHIP_FAILED"] as const;
+export const REFUSED_CODES = ["INVALID_REQUEST", "UNKNOWN_TARGET", "GIT_CHANGED", "REPOSITORY_UNAVAILABLE", "PROCESS_OWNERSHIP_FAILED"] as const;
 export const Refused = z.strictObject({ type: z.literal("refused"), ...call, code: z.enum(REFUSED_CODES) }).meta({ title: "Refused" });
 export const OutputReply = z.strictObject({ type: z.literal("output"), ...call, stream: z.enum(["stdout", "stderr"]), data: Base64 })
   // The `id` gives the shell a named `Output` struct. The shell checks its hand-built `output` reply against it in a test.
@@ -738,7 +784,8 @@ export const FileFact = z.union([
       executable: z.boolean().optional(),
       ownerExecute: z.boolean().optional(),
       // Feature 005 contract Δ6: the reply to a WSL `content` request adds the base64 bytes of a file up to 1 MiB, beside its digest.
-      bytes: IgnoreBytes.optional(),
+      // Feature 026 contract Δ2: a `large` request takes up to BLAME_FILE_BYTES. The runner checks the bound of the other requests.
+      bytes: Base64.refine((data) => decodedBytes(data) <= BLAME_FILE_BYTES).optional(),
       // Feature 008 contract Δ6: a `detail` request adds `links`, and the Windows or the WSL facts.
       // `attributes` holds the `FileBasicInformation` attribute bits. `owner`, `group`, and `dacl` are SDDL. `creationTime` is a stamp as `lastWrite`.
       links: z.int().min(1).optional(),
@@ -827,6 +874,18 @@ export const WslFileResult = z.union([
   z.strictObject({ kind: z.literal("removed") }).meta({ title: "WslFileRemoved" }),
   // Mode `tool`: `test -f` of the tool file.
   z.strictObject({ kind: z.literal("toolFile"), regular: z.boolean() }).meta({ title: "WslFileToolFile" }),
+  // Mode `template`: `path` is the value that Git printed for this read. It comes with the file bytes or with the refusal of that file.
+  z
+    .strictObject({
+      kind: z.literal("template"),
+      path: Text.min(1),
+      bytes: Base64.refine((data) => decodedBytes(data) <= COMMIT_MESSAGE_BYTES).optional(),
+      refused: z.enum(["missing", "not-file", "too-large", ...WSL_FILE_ERRORS]).optional(),
+    })
+    .refine((r) => (r.bytes === undefined) !== (r.refused === undefined))
+    .meta({ title: "WslFileTemplate" }),
+  // Mode `rebasePlan`: every file of the plan exists. `folder` is the Linux path of the plan.
+  z.strictObject({ kind: z.literal("written"), folder: Text.min(1) }).meta({ title: "WslFileWritten" }),
 ]);
 export type WslFileResult = z.infer<typeof WslFileResult>;
 export const WslFilesReply = z.union([
@@ -980,6 +1039,19 @@ export const NetworkFactsReply = z.union([
   z.strictObject({ ...networkFacts, failed: z.literal(true) }).meta({ title: "NetworkFactsFailed" }),
 ]);
 
+// ---- Feature 018 contract Δ2 replies ----
+
+export const OpenTerminalReply = z.union([
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.enum(["started", "folderMissing"]) }).meta({ title: "OpenTerminalEnded" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("programMissing"), ...programMissing }).meta({ title: "OpenTerminalProgramMissing" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("folderRefused"), ...folderRefused }).meta({ title: "OpenTerminalFolderRefused" }),
+  z.strictObject({ type: z.literal("openTerminal"), ...call, result: z.literal("startFailed"), ...startFailed }).meta({ title: "OpenTerminalStartFailed" }),
+]);
+export const OpenFolderReply = z.union([
+  z.strictObject({ type: z.literal("openFolder"), ...call, result: z.enum(["started", "folderMissing", "folderRefused"]) }).meta({ title: "OpenFolderEnded" }),
+  z.strictObject({ type: z.literal("openFolder"), ...call, result: z.literal("startFailed"), code: Win32Code }).meta({ title: "OpenFolderStartFailed" }),
+]);
+
 export const ProcessReply = z.xor([
   OutputReply,
   ActivityReply,
@@ -1016,6 +1088,9 @@ export const ProcessReply = z.xor([
   SaveCloseReply,
   // Feature 027 contract Δ3.
   NetworkFactsReply.meta({ title: "NetworkFactsGroup" }),
+  // Feature 018 contract Δ2.
+  OpenTerminalReply.meta({ title: "OpenTerminalGroup" }),
+  OpenFolderReply.meta({ title: "OpenFolderGroup" }),
 ]);
 
 // ---- `mutation` frames (contract §6 "Recovery markers") ----
@@ -1217,7 +1292,7 @@ export const TRUST_DIALOG_NAMES = 20;
 const dialogNames = <T extends z.ZodType>(item: T) => z.strictObject({ names: z.array(item).max(TRUST_DIALOG_NAMES), more: Count });
 // Contract Δ6 `details` and data-model §10 `programs`: the repository-controlled programs by name and scope, never a value.
 // A hooks-folder hook names its folder. A `hook.<name>.event` hook names the scope of its command.
-// `other` names each other program key and the keys `core.hooksPath` and `protocol.allow`. Contract Δ6 lists no kind for them.
+// `other` names each other program key and the keys `core.hooksPath`, `protocol.allow`, and the include keys. Contract Δ6 lists no kind for them.
 export const TrustDetails = z
   .strictObject({
     // Plan.md D14: `unlisted` names a hooks folder that the listing cannot read, so approval is needed without a named hook.
@@ -1234,6 +1309,8 @@ export const TrustDetails = z
     mergeTools: dialogNames(z.strictObject({ tool: Text, scope: ConfigScope })),
     signing: dialogNames(z.strictObject({ key: Text, scope: ConfigScope })),
     other: dialogNames(z.strictObject({ key: Text, scope: ConfigScope })),
+    // The keys that start no program and change a connection (`connectionKey` in `trust.ts`).
+    connection: dialogNames(z.strictObject({ key: Text, scope: ConfigScope })),
   })
   .meta({ title: "TrustDetails" });
 export type TrustDetails = z.infer<typeof TrustDetails>;

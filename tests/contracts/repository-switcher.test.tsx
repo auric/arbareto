@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, useState } from "react";
+import type { BridgeResponse } from "../../src/frontend/bridge";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { contractChecked } from "./bridge-contract";
@@ -118,6 +119,11 @@ async function openWith(entries = ENTRIES, options: Options = {}) {
   await settle();
   return view;
 }
+
+test("the empty filter box shows what it filters", async () => {
+  await openWith();
+  expect(filter()!.placeholder).toBe("Filter recent repositories");
+});
 
 describe("switcher button", () => {
   test("it shows the folder icon and the folder name only; its name and its tooltip hold the full path; the tooltip holds the key (004 plan.md D15)", async () => {
@@ -240,6 +246,16 @@ describe("recent list", () => {
     expect(document.activeElement).toBe(trigger(view.host));
   });
 
+  test("during an IME composition, Escape keeps the list open and Enter opens nothing", async () => {
+    const view = await openWith();
+    await key(filter()!, "Escape", { isComposing: true });
+    await settle();
+    expect(filter()).not.toBeNull();
+    await key(filter()!, "Enter", { isComposing: true });
+    expect(view.folders).toEqual([]);
+    expect(filter()).not.toBeNull();
+  });
+
   test("Tab closes the list", async () => {
     const view = await openWith();
     await key(filter()!, "Tab");
@@ -257,6 +273,26 @@ describe("recent list", () => {
     await settle();
     await type("");
     expect(options()).toHaveLength(3);
+  });
+
+  test("a Remove that the shell could not save says so until the next successful Remove (track 41)", async () => {
+    const view = await openWith();
+    const KEPT = "Arbareto could not save the list. The repository stays in it.";
+    const remove = async (response: BridgeResponse) => {
+      await key(filter()!, "Delete");
+      await act(async () => view.last("removeRecentRepository").resolve(response));
+      await settle();
+    };
+    await key(filter()!, "ArrowDown");
+    await remove({ requestId: crypto.randomUUID(), state: "rejected", code: "SETTINGS_NOT_SAVED" });
+    expect(text(listbox()!.parentElement!.querySelector('[role="alert"]'))).toBe(KEPT);
+    // The entry is already gone, so the list alone is the answer.
+    await remove({ requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" });
+    expect(text(listbox()!.parentElement)).not.toContain(KEPT);
+    await remove({ requestId: crypto.randomUUID(), state: "rejected", code: "SETTINGS_NOT_SAVED" });
+    expect(text(listbox()!.parentElement)).toContain(KEPT);
+    await remove(succeeded({ entries: [ENTRIES[1], ENTRIES[2]] }) as BridgeResponse);
+    expect(text(listbox()!.parentElement)).not.toContain(KEPT);
   });
 
   test("Delete with the caret inside the filter text, or on Open folder, removes nothing", async () => {

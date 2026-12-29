@@ -3,6 +3,7 @@
 
 import { useId, type ComponentProps, type Ref } from "react";
 import { S } from "../submodules/texts";
+import { CREATE_PULL_REQUEST } from "../tools/pull-request";
 import { MenubarContent, MenubarGroup, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarTrigger } from "../components/ui/menubar";
 
 // plan.md "Compact token system" (Icons, repository menu). The menu holds actions only. Feature 004 plan.md D12 moves the trust actions to the status bar chip.
@@ -35,14 +36,21 @@ export type RepositoryMenuProps = {
   onSyncSubmodules?(): void;
   /** Feature 005 spec FR-034: Edit .gitignore and Edit info/exclude open the ignore editor. The items stay disabled without it. */
   onEditIgnore?(target: "gitignore" | "exclude"): void;
-  onOpenChange?(open: boolean): void;
+  /** Feature 018 plan.md D5: Open terminal and Open in Explorer open the top level of the repository. The items stay disabled without them. */
+  onOpenTerminal?(): void;
+  onOpenInExplorer?(): void;
+  /** Feature 018 plan.md D6: Create pull request of the current branch. The item stays disabled without it. A reason keeps the item focusable, and it does nothing. */
+  pullRequest?: { reason: string | null; open(): void } | null;
+  onOpenChange?(open: boolean, details?: { reason?: string }): void;
   triggerRef?: Ref<HTMLButtonElement>;
   finalFocus?: ComponentProps<typeof MenubarContent>["finalFocus"];
 };
 
 /** The repository menu of the header menu bar. Render it inside `Menubar`. */
-export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, onClone, onOpenSettings, onUpdateSubmodules, updateSubmodulesReason = null, onAddSubmodule, onSyncSubmodules, onEditIgnore, onOpenChange, triggerRef, finalFocus }: RepositoryMenuProps) {
+export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, onClone, onOpenSettings, onUpdateSubmodules, updateSubmodulesReason = null, onAddSubmodule, onSyncSubmodules, onEditIgnore, onOpenTerminal, onOpenInExplorer, pullRequest = null, onOpenChange, triggerRef, finalFocus }: RepositoryMenuProps) {
   const updateReasonId = useId();
+  const pullReasonId = useId();
+  const pullReason = pullRequest?.reason ?? null;
   const submoduleItem = (run: (() => void) | undefined, label: string) =>
     run === undefined ? null : (
       <>
@@ -103,6 +111,26 @@ export function RepositoryMenu({ onOpenRepository, onOpenRecent, onSelectGit, on
           <MenubarItem disabled={onEditIgnore === undefined} onClick={() => onEditIgnore?.("exclude")}>
             Edit info/exclude
           </MenubarItem>
+        </MenubarGroup>
+        <MenubarSeparator />
+        <MenubarGroup>
+          <MenubarItem disabled={onOpenTerminal === undefined} onClick={onOpenTerminal}>
+            Open terminal
+          </MenubarItem>
+          <MenubarItem disabled={onOpenInExplorer === undefined} onClick={onOpenInExplorer}>
+            Open in Explorer
+          </MenubarItem>
+        </MenubarGroup>
+        <MenubarSeparator />
+        <MenubarGroup>
+          <MenubarItem disabled={pullRequest === null || pullReason !== null} aria-describedby={pullReason === null ? undefined : pullReasonId} onClick={pullReason === null ? pullRequest?.open : undefined}>
+            {CREATE_PULL_REQUEST}
+          </MenubarItem>
+          {pullReason === null ? null : (
+            <div id={pullReasonId} aria-hidden className="max-w-[380px] px-2 py-1.5 text-xs whitespace-normal text-muted-text [overflow-wrap:anywhere]">
+              {pullReason}
+            </div>
+          )}
         </MenubarGroup>
       </MenubarContent>
     </MenubarMenu>

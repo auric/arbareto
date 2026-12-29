@@ -69,9 +69,9 @@ describe("toolbar controls (FR-039)", () => {
     }
   });
 
-  test("the Fetch options and Pull options triggers are at least 24 px wide", async () => {
+  test("the Fetch options, Pull options, and Push options triggers are at least 24 px wide", async () => {
     await open();
-    for (const label of ["Fetch options", "Pull options"]) expect(parseFloat(button(label).style.width)).toBeGreaterThanOrEqual(24);
+    for (const label of ["Fetch options", "Pull options", "Push options"]) expect(parseFloat(button(label).style.width)).toBeGreaterThanOrEqual(24);
   });
 
   test("the Pull main part states that the default pull action is still loading", async () => {
@@ -102,6 +102,129 @@ describe("toolbar controls (FR-039)", () => {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 1200))));
     expect(double.count("reviewSync")).toBe(0);
     expect(double.count("sync")).toBe(0);
+  });
+});
+
+// Tasks.md T104.
+describe("Push menu (FR-024, FR-025, FR-039)", () => {
+  const FORCE = "Force push with lease…";
+  const DESTINATION = { remote: "origin", ref: "refs/heads/main", trackingRef: "refs/remotes/origin/main", url: "u", setUpstream: false, source: "push-default-branch" };
+  const LEASE = { trackingRef: "refs/remotes/origin/main", expect: oid(9), count: 2, commits: [{ objectId: oid(9), subject: "Part 2" }, { objectId: oid(8), subject: "Part 1" }] };
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const items = () => [...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-content"] [role="menuitem"]')];
+  async function force(answered: unknown) {
+    const { double } = await open();
+    await click(button("Push options"));
+    await click(menuItem(FORCE));
+    const review = double.pending("reviewSync")!;
+    expect(review.args[1]).toEqual({ action: "force-push", expectBranch: "refs/heads/main" });
+    await answer(review, answered);
+    await settle();
+    return double;
+  }
+
+  test("the menu lists Push with its key, then Force push with lease as a destructive item with an icon, and Push sends reviewSync push", async () => {
+    const { double } = await open();
+    expect(button("Push options").getAttribute("aria-haspopup")).toBe("menu");
+    await click(button("Push options"));
+    expect(items().map((i) => text(i))).toEqual(["PushCtrl+Up", FORCE]);
+    expect(menuItem(FORCE).getAttribute("data-variant")).toBe("destructive");
+    expect(menuItem(FORCE).querySelector("svg")).not.toBeNull();
+    await click(items()[0]!);
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "push", expectBranch: "refs/heads/main" });
+  });
+
+  test("the item opens the confirmation that names the lost commits with Cancel focused; Cancel starts no push, and the confirm button starts the reviewed one", async () => {
+    const double = await force(reviewed("force-push", { destination: DESTINATION, lease: LEASE }));
+    expect(double.count("sync")).toBe(0);
+    for (const part of ["It removes 2 commits from the remote branch:", "Part 2", "Part 1"]) expect(text(dialog()!)).toContain(part);
+    expect(document.activeElement).toBe(button("Cancel", dialog()!));
+    await click(button("Cancel", dialog()!));
+    expect(dialog()).toBeNull();
+    expect(double.count("sync")).toBe(0);
+    await click(button("Push options"));
+    await click(menuItem(FORCE));
+    await answer(double.pending("reviewSync"), reviewed("force-push", { destination: DESTINATION, lease: LEASE }));
+    await click(button("Force push with lease", dialog()!));
+    expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN, start: true });
+  });
+
+  test("a lease without commits opens no confirmation, starts no push, and names Push", async () => {
+    const double = await force(reviewed("force-push", { destination: DESTINATION, lease: { ...LEASE, count: 0, commits: [] } }));
+    expect(dialog()).toBeNull();
+    expect(double.count("sync")).toBe(0);
+    expect(statusText()).toContain("origin/main has no commits that a force push would remove. Use Push.");
+  });
+
+  test("a review refused with no-lease states that Git has no record of the remote branch", async () => {
+    const double = await force({ requestId: "r", state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "no-lease" } });
+    expect(dialog()).toBeNull();
+    expect(double.count("sync")).toBe(0);
+    expect(statusText()).toContain("Git has no record of the remote branch, so it cannot check a lease. Arbareto changed nothing.");
+    expect(statusText()).not.toContain("SYNC_UNAVAILABLE");
+  });
+
+  test("each other refusal without a lease names its own cause", async () => {
+    for (const [reason, expected] of [
+      ["no-upstream", "The branch has no upstream, so Arbareto cannot check a lease. Push once with Set upstream, then try again. Arbareto changed nothing."],
+      ["push-remote-differs", "The branch pushes to another remote than its upstream, so Arbareto cannot check a lease. Arbareto changed nothing."],
+      ["no-push-destination", "Arbareto cannot read one push destination of the branch from Git, so it cannot check a lease. Arbareto changed nothing."],
+    ] as const) {
+      await force({ requestId: "r", state: "failed", code: "SYNC_UNAVAILABLE", result: { reason } });
+      expect(dialog()).toBeNull();
+      expect(statusText()).toContain(expected);
+      expect(statusText()).not.toContain("no record");
+      await unmountAll();
+    }
+  });
+
+  test("the focus returns to Push options after Escape in the menu, after Cancel in the dialog, and after the push", async () => {
+    const { double } = await open();
+    const trigger = button("Push options");
+    const answered = reviewed("force-push", { destination: DESTINATION, lease: LEASE });
+    trigger.focus();
+    await click(trigger);
+    expect(document.activeElement).not.toBe(trigger);
+    await press(document.activeElement!, "Escape");
+    await settle();
+    expect(items()).toEqual([]);
+    expect(document.activeElement).toBe(trigger);
+    for (const end of ["Cancel", "Force push with lease"]) {
+      await click(trigger);
+      await click(menuItem(FORCE));
+      await answer(double.pending("reviewSync"), answered);
+      await settle();
+      expect(document.activeElement).toBe(button("Cancel", dialog()!));
+      await click(button(end, dialog()!));
+      await settle();
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    }
+    await answer(double.pending("sync"), succeeded({ action: "force-push", push: { status: "updated", oldObjectId: oid(9), newObjectId: oid(1), reasonText: null, lease: true, upstreamWritten: false, outputTail: "" } }));
+    await settle();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  test("a stale review shows its typed refusal and starts no second push", async () => {
+    const double = await force(reviewed("force-push", { destination: DESTINATION, lease: LEASE }));
+    await click(button("Force push with lease", dialog()!));
+    await answer(double.pending("sync"), { requestId: "r", state: "failed", code: "STALE_REVIEW" });
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(double.count("sync")).toBe(1);
+    expect(statusText()).toContain("The repository changed before the action started. Arbareto changed nothing. Try again.");
+  });
+
+  test("both items take the reason of Push and stay unavailable", async () => {
+    const { double } = await open({ head: { state: "detached", oid: oid(1) }, branches: [] });
+    await click(button("Push options"));
+    expect(items().length).toBe(2);
+    for (const item of items()) {
+      expect(disabled(item)).toBe(true);
+      expect(reasonOf(item)).toBe("No branch checked out.");
+      await click(item);
+    }
+    expect(double.count("reviewSync")).toBe(0);
   });
 });
 

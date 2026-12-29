@@ -8,6 +8,8 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { HISTORY_REVISION_TEXT_BYTES } from "../../src/contracts/limits";
 import { peelCommitArgs, resolveRevisionArgs } from "../../src/git-service/commands";
+import type { GitCall } from "../../src/git-service/git-runner";
+import { createHistoryViews } from "../../src/git-service/history-view";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { ambiguousRepo, gotoRepo, RESOLVE } from "./history-nav-facts";
@@ -41,6 +43,30 @@ describe("contract Δ3 resolveRevision argv (plan.md D2)", () => {
   test("the text reaches Git unchanged, without trimming (FR-012)", () => {
     expect(resolveRevisionArgs(" main ").at(-1)).toBe(" main ");
   });
+
+  // The recording runner stands in for the shell, so no distro starts. A second run with a native workspace gives the reference.
+  test("a WSL workspace runs the same two argv arrays as a native workspace", async () => {
+    const oid = "a".repeat(40);
+    const sent = async (wsl: object | undefined) => {
+      const calls: { args: readonly string[]; policy: string }[] = [];
+      const runner = {
+        run: async (call: GitCall) => {
+          calls.push({ args: call.arguments, policy: call.environmentPolicy });
+          call.stdout.push(Buffer.from(`${oid}\n`));
+          return { exitCode: 0, activeDescendants: 0 };
+        },
+      };
+      const trust = { listTrust: async () => ({ ok: true, listing: {} }), gate: () => null, shared: { reuse: async () => null } };
+      const views = createHistoryViews({ runner, trust, listingTuple: async () => null } as never);
+      const workspace = { gitInstallationId: "i", repositoryId: "r", objectFormat: "sha1", ...(wsl === undefined ? {} : { wsl }) };
+      const answer = await views.resolveRevision({ operationId: "o", signal: new AbortController().signal, installation: {}, workspace, generation: 1 } as never, " -x ");
+      expect(answer).toEqual({ result: "succeeded", value: { oid } });
+      return calls;
+    };
+    const native = await sent(undefined);
+    expect(native.map((c) => c.args)).toEqual([resolveRevisionArgs(" -x "), peelCommitArgs(oid)]);
+    expect(await sent({ distro: "Ubuntu-26.04", path: "/usr/bin/git" })).toEqual(native);
+  });
 });
 
 describe("resolveRevision equals the rev-parse oracle (SC-001)", () => {
@@ -68,6 +94,28 @@ describe("resolveRevision equals the rev-parse oracle (SC-001)", () => {
         for (const c of calls) expect(c.arguments.indexOf("--end-of-options")).toBe(c.arguments.length - 2);
       });
       expect(repoBytes(repo)).toEqual(before);
+    },
+    TIMEOUT_MS,
+  );
+
+  // gitrevisions(7): `^<rev>` excludes commits. git-rev-parse(1) prints such a name as `^<oid>` with exit 0, so it names no commit to go to (T055).
+  test(
+    "an exclusion ^<rev> gives REVISION_NOT_RESOLVED after one Git step",
+    async () => {
+      const repo = resolve(gotoRepo(h()).dir);
+      for (const text of ["^HEAD", "^HEAD^{tree}"]) {
+        const first = h().run(repo, [...RESOLVE, text]);
+        expect({ exit: first.exitCode, out: first.stdout.toString("utf8") }).toEqual({ exit: 0, out: expect.stringMatching(/^\^[0-9a-f]{40}\n$/) });
+      }
+      await withService("goto-exclusion", async (service) => {
+        const { repositoryId } = await service.register(repo);
+        for (const text of ["^HEAD", "^HEAD^{tree}", "^nosuch"]) {
+          const before = service.runner.calls.filter((c) => c.arguments.includes("--verify")).length;
+          const got = await resolveNav(service, repositoryId, text);
+          expect({ text, state: got.state, code: got.code }).toEqual({ text, state: "failed", code: "REVISION_NOT_RESOLVED" });
+          expect(service.runner.calls.filter((c) => c.arguments.includes("--verify")).length - before).toBe(1);
+        }
+      });
     },
     TIMEOUT_MS,
   );

@@ -4,7 +4,8 @@
 import { ArrowDown01Icon, ArrowRight01Icon, ArrowTurnBackwardIcon, ArrowUp01Icon, CherryIcon, Copy01Icon, CubeIcon, File01Icon, Folder01Icon, InformationCircleIcon, ListIcon, ListTreeIcon, MoreHorizontalIcon, Search01Icon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
-import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { CommitChanges as Changes, CommitFile } from "../../contracts/envelope";
 import { MULTI_FILE_ACTION_FILES } from "../../contracts/limits";
 import type { BridgeResponse } from "../bridge";
@@ -25,23 +26,27 @@ import { DiffToolbar, viewBlocks, VIEW_TEXT, WhitespaceOnly } from "../changes/D
 import { WordRows } from "../changes/WordRows";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
 import { markIds } from "../changes/file-tree";
-import { changeRows, decodePatch, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { changeRows, decodePatch, firstChange, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { useLineKeeper, wordChange } from "../changes/line-keeper";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
+import { BLOCKED_TEXT } from "../changes/HunkControls";
 import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS, REVERT_UNAVAILABLE } from "../changes/revert-text";
 import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
-import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
+import type { BlameRequest, ChangesRead, HistoryView, Inspection } from "../state/history-view";
 import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
 import { repoPathRefusal } from "../../contracts/repo-path";
 import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
+import { readingLine as blameLineOf } from "./reading-line";
 import { TreeBrowser } from "./TreeBrowser";
 import { TreeFileView } from "./TreeFileView";
-import { textOf } from "../state/history-view";
+import { shownChanges, textOf } from "../state/history-view";
 import { READS_TRUST_TEXT } from "../trust/TrustChip";
 import { linuxPathOf } from "../../contracts/wsl-route";
 import { historyFileMenu, stashFileMenu, utf8Path, type FileTool, type HistoryMenuInput, type SortChoice, type ToolItem } from "./file-menu";
 import { FILE_TOOL_TEXT } from "./file-tools-text";
 import { RenameDialog } from "./RenameDialog";
+import { TARGET_TEXT } from "./SearchView";
 
 // Feature 005 plan.md D3 (layout, selection, parent picker, texts, diff header) and D15 "History view" and "Changed files keys".
 // Spec FR-005 to FR-014, FR-017, FR-068.
@@ -229,7 +234,8 @@ export type CommitChangesProps = {
   /** Trust… of a read that needs trust. It resolves true after an approval. */
   onTrust(): Promise<boolean>;
   /** Blame of the shown file (spec FR-053). */
-  onBlame(request: BlameRequest): void;
+  /** `line` is the line that the user reads in the version of `request`. */
+  onBlame(request: BlameRequest, line?: number): void;
   /** Ctrl+F focuses it while the focus is in Changed files or in the diff (plan.md D15 keyboard map). */
   filterRef?: RefObject<HTMLInputElement | null>;
   /** The Changed files width and layout. The Workbench keeps them, so they survive the blame view. */
@@ -245,12 +251,14 @@ export type CommitChangesProps = {
   paths?: PathTools;
   /** Feature 026 spec FR-002: "Find in files…" in the row menu opens the search view for this commit. */
   onFindInFiles?(): void;
-  /** Feature 026 plan.md D5: Show diff of a search match. A new `seq` selects the file of `pathBytes`. Without that file in the listing, `onAbsent` runs with the listing completeness. */
+  /** False while another view covers History, which stays mounted. A waiting action then drops. */
+  shown?: boolean;
+  /** Feature 026 plan.md D5: Show diff of a search match. It selects the file of `pathBytes` once: `onUsed` drops the target. Without that file in the listing, `onAbsent` runs with the listing completeness. */
   diffTarget?: DiffTarget | null;
 };
-export type DiffTarget = { seq: number; oid: string; pathBytes: string; line: number; onAbsent(complete: boolean): void };
-/** Feature 026 plan.md D5: the diff scrolls to the first hunk whose new-side range holds `line`. */
-export type DiffLine = { seq: number; fileId: number; line: number };
+export type DiffTarget = { oid: string; pathBytes: string; line: number; onAbsent(complete: boolean): void; onUsed(): void };
+/** Feature 026 spec FR-024: the diff scrolls to the new-side `line` when a hunk holds it. */
+export type DiffLine = { oid: string; pathBytes: string; line: number };
 /** Feature 013 data-model §1. The renderer sends listing IDs, never a path. `path` gives only the result texts. */
 export type FileTools = {
   /** Spec FR-062: a stash entry part. The menu has no variants, no keys, and read-only Rename and Stop tracking. */
@@ -303,7 +311,8 @@ const KEY_ACTION = new Map(Object.entries(ACTION_KEY).map(([action, key]) => [ke
 const ACTION_ICON = { "history-revert-files": Undo03Icon, "history-cherry-pick-files": CherryIcon, "history-reset-files": ArrowTurnBackwardIcon, "history-reset-to-commit-files": ArrowTurnBackwardIcon } as const;
 // Feature 005 plan.md D15 "Commit view row menu" width. An unavailable reason wraps below its label.
 const ROW_MENU_WIDTH = 300;
-type Marks = { changesId: string; ids: ReadonlySet<number>; anchor: number | null };
+/** `ids` and `anchor` are file IDs of the listing `result`. */
+type Marks = { result: Changes; ids: ReadonlySet<number>; anchor: number | null };
 type Confirm = { action: HistoryAction; texts: ConfirmTexts; token: string; label: string; anchor: HTMLElement; changesId: string; outcome(response: BridgeResponse): { text: string; lines: string[] } | undefined; done?: () => void };
 /** Feature 013 data-model §10: `layout` and `order` form `HistoryPanes.order`. */
 export type HistoryPanes = { width: number; layout: "tree" | "flat"; order: OrderKey };
@@ -311,7 +320,8 @@ export type HistoryPanes = { width: number; layout: "tree" | "flat"; order: Orde
 export const HISTORY_PANES: HistoryPanes = { width: 288, layout: "tree", order: "path" };
 
 /** Feature 015 plan.md D5: the view ID source of the parts. History passes its view, and a stash part passes a constant. */
-export type ViewSource = Pick<HistoryView, "subscribe" | "readView">;
+export type ViewSource = Pick<HistoryView, "subscribe" | "readView"> & Partial<Pick<HistoryView, "viewFailed">>;
+const neverFails = () => false;
 
 /** Feature 015 plan.md D5: the listing read and the 012 confirm slot that the list part and the diff part share. One instance serves one listing. */
 export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: string, submodules?: SubmoduleReader, filterPaths: readonly string[] = []) {
@@ -324,21 +334,30 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   useEffect(() => {
     if (viewId !== null) void inspection.readChanges(viewId, oid, index, attempt > 0);
   }, [inspection, viewId, oid, index, attempt]);
-  const read = state.changes !== null && state.changes.viewId === viewId && state.changes.oid === oid && state.changes.parent === index ? state.changes : null;
-  const result = read?.state === "loaded" ? read.result : null;
+  // During a Refresh, the listing of the ended view stays until the new view has read the commit (002 FR-008).
+  const read = state.changes !== null && state.changes.oid === oid && state.changes.parent === index && (state.changes.viewId === viewId || shownChanges(state.changes) !== null) ? state.changes : null;
+  const result = shownChanges(read);
+  const ended = useSyncExternalStore(view.subscribe, inspection.listingEnded, inspection.listingEnded);
+  const viewFailed = view.viewFailed ?? neverFails;
+  const failed = useSyncExternalStore(view.subscribe, viewFailed, viewFailed);
   const sorted = useMemo(() => (result === null ? [] : treeOrder(result.files)), [result]);
   const file = state.file !== null && result !== null && state.file.changesId === result.changesId ? state.file : null;
   // The single 012 confirm slot and review lock of the listing: a file action and a line action never run at once.
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   if (confirm !== null && confirm.changesId !== result?.changesId) setConfirm(null);
   const reviewing = useRef(false);
+  // The last review press that waits for a new listing, in the list or in the diff.
+  const heldReview = useRef<object | null>(null);
   const listRef = useRef<HTMLElement>(null);
+  // The diff sets it while it shows: the blame line of `CommitDiff`.
+  const readingLine = useRef<(() => number) | null>(null);
   const listing = useMemo<Listing>(() => listingOf(sorted), [sorted]);
   // The list state lives here, so it survives a profile change that remounts the parts.
   const [collapsed, setCollapsed] = useState<{ id: string | null; keys: ReadonlySet<string> }>({ id: null, keys: new Set() });
   const [query, setQuery] = useState("");
-  // Data-model §10: the marks belong to one listing. A new listing clears them.
+  // Data-model §10: the marks stay in a new listing of the same commit and parent. Another commit, another parent, or a failed read clears them.
   const [marked, setMarked] = useState<Marks | null>(null);
+  if (marked !== null && marked.result !== result) setMarked(result === null ? null : carryMarks(marked, result, listing, index));
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; byKey: boolean } | null>(null);
 
   // Spec FR-007: the first file in tree order shows its diff. Feature 014 spec FR-020: a path filter selects the sticky file first.
@@ -349,26 +368,85 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   const selected = file === null ? null : (sorted.find((e) => e.fileId === file.fileId) ?? null);
   // Contract Δ3 `readSubmoduleChange`: `record` is the `fileId` of the retained listing of this view, commit, and parent.
   const source = selected?.kind === "submodule" && result !== null ? { kind: "commit" as const, viewId: result.viewId, oid: result.oid, parent: index, record: selected.fileId } : null;
-  const change = useSubmoduleChange(submodules, source, null);
-  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId };
+  const submoduleRead = useSubmoduleChange(submodules, source, null);
+  // As `selectFile`: an UNKNOWN_TARGET of the ended listing is no result. The new listing reads again.
+  const change = ended && submoduleRead !== null && submoduleRead !== "pending" && submoduleRead.code === "UNKNOWN_TARGET" ? "pending" : submoduleRead;
+  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, heldReview, listRef, readingLine, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules, viewId, ended, failed };
 }
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
+/** The entry with the same path bytes. `byPath` also holds the old path of a rename. */
+const entryNow = (listing: Listing, pathBytes: string): Entry | undefined => {
+  const now = listing.byPath.get(pathBytes);
+  return now?.pathBytes === pathBytes ? now : undefined;
+};
+/** The marks in a new listing, by path bytes. A path that the new listing does not hold drops. Null: another commit or parent. */
+function carryMarks({ result: old, ids, anchor }: Marks, result: Changes, listing: Listing, parent: number): Marks | null {
+  if (old.oid !== result.oid || old.parents[parent] !== result.parents[parent]) return null;
+  // The contract gives `files[i].fileId === i`.
+  const idNow = (id: number) => entryNow(listing, old.files[id]!.pathBytes)?.fileId ?? null;
+  return { result, ids: new Set([...ids].flatMap((id) => idNow(id) ?? [])), anchor: anchor === null ? null : idNow(anchor) };
+}
+type FailedRead = Extract<ChangesRead, { state: "failed" }>;
+const readFailureText = (read: FailedRead) => (read.trust ? READS_TRUST_TEXT : read.remedy?.text ?? failureText("The changed files", read.code));
+/** A limited listing does not prove that the commit leaves the file unchanged. */
+const goneText = (result: Changes) => (result.completeness.state === "limited" ? limitText(result.completeness.shown) : TARGET_TEXT.notChanged);
+/**
+ * 002 FR-008: the listing ID of a kept row is void. An action on that row waits here for the new listing. It then runs once on the entries with the same path bytes.
+ * `api` gives the functions of the last render. Another commit, parent, or repository shows no kept rows, so the action drops. It also drops after a failed read. The text of that read shows.
+ * `drop` gets the text of a failed listing read, else null. Only the last press of a `review` action runs, because one confirmation shows at a time.
+ * The returned function answers true when the action waits.
+ */
+function useHeld<A>(model: CommitChangesModel, api: A, onStatus: ((text: string) => void) | undefined, waits = model.ended) {
+  const { inspection, read, result, listing, failed, heldReview } = model;
+  const held = useRef(new Map<string, { oid: string; paths: string[]; review: boolean; run(api: A, entries: Entry[]): void; drop?(api: A, text: string | null): void }>());
+  useEffect(() => {
+    if (held.current.size === 0 || (result !== null && !failed && waits)) return;
+    const actions = [...held.current.values()];
+    held.current.clear();
+    for (const action of actions) {
+      const { oid, paths, review, run, drop } = action;
+      if (review && heldReview.current !== action) continue;
+      if (result === null || failed || result.oid !== oid) {
+        drop?.(api, read?.state === "failed" ? readFailureText(read) : null);
+        continue;
+      }
+      const entries = paths.flatMap((path) => entryNow(listing, path) ?? []);
+      if (entries.length === paths.length) run(api, entries);
+      else onStatus?.(goneText(result));
+    }
+  });
+  return (name: string, entries: readonly Entry[], run: (api: A, entries: Entry[]) => void, { wait = inspection.listingEnded(), review = false, drop }: { wait?: boolean; review?: boolean; drop?(api: A, text: string | null): void } = {}): boolean => {
+    if (!wait || result === null) return false;
+    const paths = entries.map((e) => e.pathBytes);
+    const action = { oid: result.oid, paths, review, run, drop };
+    const key = [name, ...paths].join("\n");
+    // A second press during the wait replaces the first one. A deleted key goes to the end, so the actions run in the order of the last presses.
+    held.current.delete(key);
+    held.current.set(key, action);
+    if (review) heldReview.current = action;
+    inspection.listAgain();
+    return true;
+  };
+}
+
 /** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles, diffTarget = null }: CommitChangesProps) {
-  const model = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles, diffTarget = null, shown = true }: CommitChangesProps) {
+  const listed = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
+  const model = shown ? listed : { ...listed, failed: true };
   const [diffLine, setDiffLine] = useState<DiffLine | null>(null);
-  const targetSeq = useRef(0);
+  // Another commit or another file drops the line. A Refresh gives a new listing of the same commit, so the line stays.
+  if (diffLine !== null && (diffLine.oid !== oid || (model.selected !== null && model.selected.pathBytes !== diffLine.pathBytes))) setDiffLine(null);
   useEffect(() => {
     const { result, sorted } = model;
-    if (diffTarget === null || diffTarget.seq === targetSeq.current || diffTarget.oid !== oid || result === null) return;
-    targetSeq.current = diffTarget.seq;
+    if (diffTarget === null || diffTarget.oid !== oid || result === null || model.ended) return;
+    diffTarget.onUsed();
     const entry = sorted.find((e) => e.pathBytes === diffTarget.pathBytes);
     // A limited listing does not prove that the commit leaves the file unchanged.
     if (entry === undefined) return void diffTarget.onAbsent(result.completeness.state === "complete");
-    setDiffLine({ seq: diffTarget.seq, fileId: entry.fileId, line: diffTarget.line });
     if (model.file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
-  }, [diffTarget, model.result, oid]);
+    setDiffLine({ oid, pathBytes: entry.pathBytes, line: diffTarget.line });
+  }, [diffTarget, model.result, model.ended, oid]);
   const tree = paths?.tree;
   const tab = useSyncExternalStore(tree?.subscribe ?? noSubscribe, () => tree?.getState().tab ?? "changed", () => tree?.getState().tab ?? "changed");
   const { viewId } = model;
@@ -386,7 +464,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     if (response?.state === "succeeded") chosen.done?.();
   }
   const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} onBlame={onBlame} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} tools={tools} paths={paths} onFindInFiles={onFindInFiles} />;
-  const diff = tree !== undefined && tab === "tree" ? <TreeFileView tree={tree} inspection={inspection} /> : <ChangesDiff model={model} onBlame={onBlame} revert={revert} tools={tools} line={diffLine} />;
+  const diff = tree !== undefined && tab === "tree" ? <TreeFileView tree={tree} inspection={inspection} /> : <ChangesDiff model={model} onBlame={onBlame} revert={revert} tools={tools} line={diffLine} onLineUsed={() => setDiffLine(null)} />;
   // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
   const treeStop = () => {
     const tree = listRef.current?.querySelector<HTMLElement>('[role="tree"]') ?? null;
@@ -429,21 +507,23 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const { inspection, read, result, sorted, file, listing, index, reviewing, setConfirm, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu } = model;
   const { width, layout, order } = panes;
   const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
-  const keys = collapsed.id === result?.changesId ? collapsed.keys : EMPTY;
+  // A Refresh gives the same listing a new ID, so the folder state belongs to the commit and the parent.
+  const folderId = result === null ? null : `${result.oid}:${index}`;
+  const keys = collapsed.id === folderId ? collapsed.keys : EMPTY;
   const keep = query === "" ? undefined : (_: Entry, path: string) => matches(path, query);
   const rows = useMemo(() => commitRows(sorted, layout, keys, keep, order), [sorted, layout, keys, query, order]);
-  const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement } | null>(null);
+  const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement; waiting: boolean } | null>(null);
   // The final focus of a closing row menu: an element, `false` for a dialog that takes the focus, or null for the anchor.
   const focusAfter = useRef<HTMLElement | false | null>(null);
-  const marks = marked !== null && marked.changesId === result?.changesId ? marked : null;
+  const marks = marked !== null && marked.result === result ? marked : null;
   const copy = useCopy();
 
   const toggle = (key: string, open?: boolean) =>
     setCollapsed(({ id, keys: current }) => {
-      const next = new Set(id === result?.changesId ? current : EMPTY);
+      const next = new Set(id === folderId ? current : EMPTY);
       if (open ?? next.has(key)) next.delete(key);
       else next.add(key);
-      return { id: result?.changesId ?? null, keys: next };
+      return { id: folderId, keys: next };
     });
   const onQuery = (next: string) => {
     setQuery(next);
@@ -462,24 +542,26 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
 
   // Spec FR-022a: the marks apply only when the target row is one of 2 or more marked rows. The set keeps the tree order.
   const targetSet = (entry: Entry): Entry[] => (marks !== null && marks.ids.size > 1 && marks.ids.has(entry.fileId) ? sorted.filter((e) => marks.ids.has(e.fileId)) : [entry]);
+  const setOf = (row: ChangeRow): Entry[] => (row.kind === "file" ? targetSet(row.entry) : []);
+  // The marks can change during the wait, so a waiting action keeps the set of its press.
+  const hold = useHeld(model, { startFile, runTool, onPathTool, renameTo, renaming }, (tools ?? revert ?? paths)?.onStatus);
+  const rowNow = (row: ChangeRow, entries: Entry[]): ChangeRow => (row.kind === "file" ? { ...row, entry: entries.find((e) => e.pathBytes === row.entry.pathBytes)! } : row);
   /** Plan D12 unavailable states. The renderer refuses submodule, link, and type rows from the listing (plan D7). */
-  function fileReason(action: FileAction, row: ChangeRow): string | null {
+  function fileReason(action: FileAction, row: ChangeRow, set = setOf(row)): string | null {
     if (row.kind === "folder") return folderReason(action);
     if (revert === undefined) return null;
     if (revert.reason !== null) return revert.reason;
-    if (result?.base.kind === "shallow") return APPROVED.shallow;
-    const set = targetSet(row.entry);
     if (set.length > MULTI_FILE_ACTION_FILES) return APPROVED.limit;
     const first = set.find((e) => rowLimit(e) !== null);
     if (first === undefined) return null;
     return set.length > 1 ? blockedBy(textOf(first.pathBytes), rowLimit(first)!) : LIMITATION_TEXT[rowLimit(first)!];
   }
-  async function startFile(action: FileAction, row: ChangeRow, anchor: HTMLElement) {
-    if (revert === undefined || result === null || reviewing.current) return;
-    const why = fileReason(action, row);
+  async function startFile(action: FileAction, row: ChangeRow, anchor: HTMLElement, set = setOf(row)): Promise<void> {
+    if (revert === undefined || result === null || reviewing.current || model.confirm !== null) return;
+    const why = fileReason(action, row, set);
     if (why !== null) return void (why === revert.reason && revert.quiet ? undefined : revert.onStatus(why));
-    if (row.kind !== "file") return;
-    const set = targetSet(row.entry);
+    if (row.kind !== "file" || hold(action, set, (now, entries) => void now.startFile(action, rowNow(row, entries), anchor, entries), { review: true })) return;
+    model.heldReview.current = null;
     const fileIds = set.map((e) => e.fileId);
     const label = actionName(fileItem(action, set.length));
     const only = set.length === 1 ? set[0]! : null;
@@ -501,11 +583,11 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     setConfirm({ action, texts: filesConfirm(action, plan, display), token: review.token, label, anchor, changesId, outcome: (response) => historyFilesOutcome(action, response, plan.commit, fileIds, listing) });
   }
   /** Feature 013 plan.md D11 groups 1 to 4 from the typed listing facts. */
-  function toolGroups(row: ChangeRow): ToolItem[][] {
+  function toolGroups(row: ChangeRow, set = setOf(row)): ToolItem[][] {
     if (tools === undefined || result === null || (row.kind === "folder" && row.group)) return [];
     const input: HistoryMenuInput = {
       row: row.kind === "file" ? { kind: "file", entry: row.entry } : { kind: "folder" },
-      set: row.kind === "file" ? targetSet(row.entry) : [],
+      set,
       base: result.base.kind,
       parents: result.parents.length,
       parent: index,
@@ -522,14 +604,17 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     return historyFileMenu(paths === undefined ? input : { ...input, paths: { showInTree: reason("showInTree"), filterFiles: reason("filterFiles"), fileHistory: reason("fileHistory") } });
   }
   /** Feature 013 plan.md D10 and D11: one tool of a row, from the menu or a key. An unavailable tool shows its reason. */
-  function runTool(tool: FileTool, row: ChangeRow, anchor: HTMLElement) {
+  function runTool(tool: FileTool, row: ChangeRow, anchor: HTMLElement, set = setOf(row)): void {
     if (tools === undefined || result === null) return;
-    const item = toolGroups(row)
+    const item = toolGroups(row, set)
       .flat()
       .flatMap((i) => [i, ...(i.items ?? [])])
       .find((i) => i.tool === tool);
     if (item === undefined) return;
     if (item.reason !== null) return void (item.blocked === true && tools.quiet ? undefined : tools.onStatus(item.reason));
+    // Copy, Find file, F, and H need no listing ID. The Rename dialog waits when it sends.
+    const free = tool.startsWith("copy-") || tool === "find" || tool === "filter-files" || tool === "file-history" || tool === "rename";
+    if (!free && hold(row.kind === "folder" ? `${tool}\n${row.key}` : tool, set, (now, entries) => now.runTool(tool, rowNow(row, entries), anchor, entries))) return;
     if (tool === "show-in-tree" || tool === "filter-files" || tool === "file-history") {
       // The closing menu sets the final focus: H gives it to the History list (spec FR-017). T focuses the tree when the reveal ends (spec FR-024). F keeps it on the row (spec FR-006).
       if (tool === "file-history") focusAfter.current = paths?.historyList?.() ?? false;
@@ -542,13 +627,13 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       const folder = row.pathBytes!;
       const prefix = `${atob(folder)}${SLASH}`;
       const below = sorted.find((e) => atob(e.pathBytes).startsWith(prefix));
-      if (tool === "reveal" && below !== undefined) tools.reveal({ changesId, fileId: below.fileId }, row.path, folder);
+      if (tool === "reveal" && below === undefined) return tools.onStatus(goneText(result));
+      if (tool === "reveal") tools.reveal({ changesId, fileId: below!.fileId }, row.path, folder);
       if (tool.startsWith("copy-")) copyPaths(tool, [row.path]);
       if (tool === "find") focusAfter.current = filterRef?.current ?? null;
       return;
     }
     const entry = row.entry;
-    const set = targetSet(entry);
     const fileIds = set.map((e) => e.fileId);
     const source = { changesId, fileId: entry.fileId };
     switch (tool) {
@@ -580,17 +665,43 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       case "blame": {
         // 005 plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
         const at = entry.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
-        return onBlame?.({ source, path: textOf(entry.pathBytes), oid: at });
+        return onBlame?.({ source, path: textOf(entry.pathBytes), oid: at }, entry.fileId === model.selected?.fileId ? model.readingLine.current?.() : undefined);
       }
       case "find":
         focusAfter.current = filterRef?.current ?? null;
         return;
       case "rename":
         focusAfter.current = false;
-        return setRenaming({ entry, anchor });
+        return setRenaming({ entry, anchor, waiting: false });
       case "stop-tracking":
         return tools.stopTracking(source, textOf(entry.pathBytes));
     }
+  }
+  /** The dialog can outlive its listing, so the send finds the file again. Null closes the dialog, and a canceled wait answers nothing. */
+  function renameTo(entry: Entry, to: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      if (tools === undefined || result === null) return resolve(read?.state === "failed" ? readFailureText(read) : null);
+      const setWaiting = (waiting: boolean) => setRenaming((r) => r && { ...r, waiting });
+      const waits = hold(
+        "rename",
+        [],
+        (now) => {
+          if (now.renaming?.waiting !== true) return;
+          setWaiting(false);
+          resolve(now.renameTo(entry, to));
+        },
+        {
+          drop: (now, text) => {
+            if (now.renaming?.waiting !== true) return;
+            setWaiting(false);
+            resolve(text);
+          },
+        },
+      );
+      if (waits) return setWaiting(true);
+      const now = entryNow(listing, entry.pathBytes);
+      resolve(now === undefined ? goneText(result) : tools.rename({ changesId: result.changesId, fileId: now.fileId }, textOf(now.pathBytes), to));
+    });
   }
   /** Plan D10: distinct paths joined with a line feed. */
   function copyPaths(tool: FileTool, rowPaths: string[]) {
@@ -655,10 +766,15 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       : {
           marks: marks?.ids ?? null,
           onTool,
-          onMark: (entry, mode, visible) => {
+          onMark: (entry, mode, visible, held = false) => {
             const next = markIds(marks, file?.fileId ?? null, entry.fileId, mode, visible);
-            setMarked({ changesId: result!.changesId, ...next });
-            if (next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
+            setMarked({ result: result!, ...next });
+            if (!held && next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
+          },
+          onRangeEnd: (entry) => {
+            // A refresh gives new file IDs.
+            const now = entryNow(listing, entry.pathBytes);
+            if (now !== undefined) void inspection.selectFile(now.fileId);
           },
           onAction: (action, row, element) => void startFile(action, row, element),
           onMenu: (row, anchor, byKey) => {
@@ -685,11 +801,12 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     const distinct = [...new Set(wanted as string[])];
     return distinct.length > HISTORY_FILTER_PATHS ? { reason: PATH_LIMIT } : (filterBytesReason(distinct) ?? { paths: distinct });
   }
-  function onPathTool(tool: PathTool, row: ChangeRow) {
+  function onPathTool(tool: PathTool, row: ChangeRow): void {
     if (paths === undefined || result === null) return;
     const plan = pathPlan(tool, row);
     if ("reason" in plan) return paths.onStatus(plan.reason);
     if ("reveal" in plan) {
+      if (hold(`${tool}\n${row.key}`, row.kind === "file" ? [row.entry] : [], (now, entries) => now.onPathTool(tool, rowNow(row, entries)))) return;
       paths.tree.setTab("tree");
       return void paths.tree.open(result.viewId, result.oid, plan.reveal, { focus: true });
     }
@@ -821,13 +938,14 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       {menu === null || menuRow === null ? null : (
         <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => focusAfter.current ?? menu.anchor} width={ROW_MENU_WIDTH} />
       )}
-      {renaming === null || tools === undefined || result === null ? null : (
+      {renaming === null || tools === undefined || (result === null && read?.state !== "failed") ? null : (
         <RenameDialog
           from={textOf(renaming.entry.pathBytes)}
+          waiting={renaming.waiting}
           finalFocus={() => (renaming.anchor.isConnected ? renaming.anchor : null)}
           onCancel={() => setRenaming(null)}
           onRename={async (to) => {
-            const refusal = await tools.rename({ changesId: result.changesId, fileId: renaming.entry.fileId }, textOf(renaming.entry.pathBytes), to);
+            const refusal = await renameTo(renaming.entry, to);
             if (refusal === null) setRenaming(null);
             return refusal;
           }}
@@ -837,25 +955,47 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   );
 }
 
-export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert" | "tools"> & { model: CommitChangesModel; line?: DiffLine | null };
+export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert" | "tools"> & { model: CommitChangesModel; line?: DiffLine | null; onLineUsed?(): void };
 
 /** Feature 015 plan.md D5: the diff region of the selected file. Without `revert`, the diff has no hunk action and no line selection. */
-export function ChangesDiff({ model, onBlame, revert, tools, line = null }: ChangesDiffProps) {
+export function ChangesDiff({ model, onBlame, revert, tools, line = null, onLineUsed }: ChangesDiffProps) {
   const { result, file, selected, listing, reviewing, setConfirm, change, submodules, index } = model;
+  const shown = file?.state === "loading" ? (file.previous ?? file) : file;
+  // The hunk and line actions also need the new diff.
+  const hold = useHeld(model, { difftool, blame, linesAgain }, (tools ?? revert)?.onStatus, model.ended || file?.state === "loading");
   // Feature 013 plan.md D11: F3 in the diff body opens Parent → this commit for the shown file. A stash part has no keys.
   const onDifftool =
     tools === undefined || tools.stash || result === null || selected === null
       ? undefined
-      : () => {
-          const item = historyFileMenu({ row: { kind: "file", entry: selected }, set: [selected], base: result.base.kind, parents: result.parents.length, parent: index, wsl: tools.wsl, block: tools.block, running: tools.quiet })[0]![0]!;
-          if (item.reason !== null) return tools.onStatus(item.reason);
-          tools.difftool({ changesId: result.changesId, fileIds: [selected.fileId] }, "parent-commit");
-        };
+      : () => difftool(selected);
+  function difftool(entry: Entry): void {
+    if (tools === undefined || result === null) return;
+    const item = historyFileMenu({ row: { kind: "file", entry }, set: [entry], base: result.base.kind, parents: result.parents.length, parent: index, wsl: tools.wsl, block: tools.block, running: tools.quiet })[0]![0]!;
+    if (item.reason !== null) return tools.onStatus(item.reason);
+    if (hold("difftool", [entry], (now, [e]) => now.difftool(e!))) return;
+    tools.difftool({ changesId: result.changesId, fileIds: [entry.fileId] }, "parent-commit");
+  }
+  function blame(entry: Entry, line: number): void {
+    if (result === null || hold("blame", [entry], (now, [e]) => now.blame(e!, line))) return;
+    // Plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
+    const oid = entry.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
+    onBlame({ source: { changesId: result.changesId, fileId: entry.fileId }, path: textOf(entry.pathBytes), oid }, line);
+  }
+  /** The hunk and the lines are positions in `patch`. Git names both blobs in its `index` line, so an equal patch has the same content. */
+  function linesAgain(action: LinesAction, request: Parameters<LineActions["start"]>[1], entry: Entry, patch: string | null): void {
+    if (revert === undefined || selected?.fileId !== entry.fileId || file?.state !== "loaded") return;
+    if (revert.reason !== null) return revert.quiet ? undefined : revert.onStatus(revert.reason);
+    if (file.result.patch !== patch) return revert.onStatus(BLOCKED_TEXT.stale);
+    void startLines(action, request);
+  }
   async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
-    if (revert === undefined || result === null || selected === null || file?.state !== "loaded" || reviewing.current) return;
+    if (revert === undefined || result === null || selected === null || shown?.state !== "loaded" || reviewing.current || model.confirm !== null) return;
+    const { patch } = shown.result;
+    if (hold(action, [selected], (now, [e]) => now.linesAgain(action, request, e!, patch), { wait: model.inspection.listingEnded() || file?.state === "loading", review: true })) return;
+    model.heldReview.current = null;
     const label = actionName(hunkItem(action, request.lines === null ? null : request.lines.length));
     const changesId = result.changesId;
-    const payload: HistoryReviewPayload = { action, changesId, fileId: selected.fileId, patchId: file.result.patchId, hunk: request.hunk, ...(request.lines === null ? {} : { lines: request.lines }) };
+    const payload: HistoryReviewPayload = { action, changesId, fileId: selected.fileId, patchId: shown.result.patchId, hunk: request.hunk, ...(request.lines === null ? {} : { lines: request.lines }) };
     reviewing.current = true;
     let review: Awaited<ReturnType<HistoryRevert["review"]>>;
     try {
@@ -873,18 +1013,15 @@ export function ChangesDiff({ model, onBlame, revert, tools, line = null }: Chan
   return (
     <CommitDiff
       entry={selected}
-      file={file}
+      file={shown}
       change={change}
       submodules={submodules}
       lineActions={revert === undefined || selected === null ? undefined : { reason: revert.reason, quiet: revert.quiet, onStatus: revert.onStatus, start: (action, request) => void startLines(action, request) }}
       onDifftool={onDifftool}
       line={line}
-      onBlame={() => {
-        if (selected === null || result === null) return;
-        // Plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
-        const at = selected.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
-        onBlame({ source: { changesId: result.changesId, fileId: selected.fileId }, path: textOf(selected.pathBytes), oid: at });
-      }}
+      onLineUsed={onLineUsed}
+      readingLine={model.readingLine}
+      onBlame={(line) => selected !== null && blame(selected, line)}
     />
   );
 }
@@ -901,7 +1038,7 @@ function HistoryConfirm({ texts, onConfirm, onCancel, finalFocus }: { texts: Con
         <div key={i} className="flex flex-col gap-2">
           {list.heading === null ? null : <p className="font-semibold">{list.heading}</p>}
           {/* A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it. The first list has no heading: the title names its files. */}
-          <ul tabIndex={0} aria-label={list.heading ?? texts.title} className="max-h-[360px] overflow-y-auto overscroll-contain rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          <ul tabIndex={0} aria-label={list.heading ?? texts.title} className="max-h-[360px] overflow-y-auto overscroll-contain rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
             {list.paths.map((path, j) => (
               <li key={j} className="break-all">
                 {path}
@@ -926,7 +1063,7 @@ export function Note({ warning = false, children }: { warning?: boolean; childre
 
 /** Plan.md D3 texts above the tree: loading, failure, trust, root, shallow, limit, and the empty list. */
 function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspection["getState"]>["changes"]; result: Changes | null; root: boolean; onTrust(): void }) {
-  if (read === null || read.state === "loading") return <p className="shrink-0 px-2 text-muted-text">{READING_FILES}</p>;
+  if (read === null || (read.state === "loading" && result === null)) return <p className="shrink-0 px-2 text-muted-text">{READING_FILES}</p>;
   if (read.state === "failed") {
     if (read.trust)
       return (
@@ -937,7 +1074,7 @@ function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspectio
           </Button>
         </div>
       );
-    return <p className="shrink-0 p-2">{read.remedy?.text ?? failureText("The changed files", read.code)}</p>;
+    return <p className="shrink-0 p-2">{readFailureText(read)}</p>;
   }
   const r = result!;
   if (r.base.kind === "shallow") return <Note warning>{SHALLOW_TEXT}</Note>;
@@ -956,7 +1093,9 @@ function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspectio
 /** Feature 012 plan.md D10: the marks, the four keys, and the row menu of the list. Feature 013 plan.md D11 adds the file tool keys. A stash part has only the menu. */
 type TreeActions = {
   marks: ReadonlySet<number> | null;
-  onMark?(entry: Entry, mode: "toggle" | "range", visible: readonly number[]): void;
+  /** `held`: a repeated key marks the row and reads nothing. `onRangeEnd` then names the last row (plan.md, T101). */
+  onMark?(entry: Entry, mode: "toggle" | "range", visible: readonly number[], held?: boolean): void;
+  onRangeEnd?(entry: Entry): void;
   onAction?(action: FileAction, row: ChangeRow, element: HTMLElement): void;
   onTool?(tool: FileTool, row: ChangeRow, element: HTMLElement): void;
   onMenu(row: ChangeRow, anchor: HTMLElement, byKey: boolean): void;
@@ -983,6 +1122,8 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
   const scroller = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const toFocus = useRef<string | null>(null);
+  // The last row of a held keyboard range, until the range ends.
+  const held = useRef<Entry | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const keyIndex = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
   const indexOf = (key: string | null) => (key === null ? -1 : (keyIndex.get(key) ?? -1));
@@ -992,11 +1133,12 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
   // The Tab stop: the last focused row, else the selected file, else the first row.
   const activeIndex = indexOf(activeKey) >= 0 ? indexOf(activeKey) : selectedIndex >= 0 ? selectedIndex : rows.length > 0 ? 0 : -1;
   const virtual = rows.length > VIRTUAL_MIN;
+  const height = useTextRow(ROW_HEIGHT);
   const virtualizer = useVirtualizer({
     count: rows.length,
     enabled: virtual,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => height,
     getItemKey: (i) => rows[i]!.key,
     overscan: 8,
     // The focused row stays mounted.
@@ -1005,6 +1147,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       return activeIndex < 0 || shown.includes(activeIndex) ? shown : [...shown, activeIndex].sort((a, b) => a - b);
     },
   });
+  useRemeasure(virtualizer, height);
   function focusKey(key: string) {
     const i = indexOf(key);
     if (i < 0) return;
@@ -1068,7 +1211,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       for (let i = at - 1; i >= 0; i--) if (rows[i]!.depth < row.depth) return focusKey(rows[i]!.key);
       return;
     }
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
+    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / height));
     const to =
       event.key === "ArrowDown" ? at + 1
       : event.key === "ArrowUp" ? at - 1
@@ -1083,12 +1226,26 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
     focusKey(target.key);
     // Spec FR-007: the diff shows at once, without motion.
     if (target.kind !== "file") return;
-    if (range) actions!.onMark!(target.entry, "range", visible);
+    held.current = range && event.repeat ? target.entry : null;
+    if (range) actions!.onMark!(target.entry, "range", visible, event.repeat);
     else onSelect(target.entry);
   }
 
   const latest = useRef({ onSelect, onToggle, actions, visible, onRowMenu });
   latest.current = { onSelect, onToggle, actions, visible, onRowMenu };
+  const [endRange] = useState(() => () => {
+    const entry = held.current;
+    held.current = null;
+    if (entry !== null) latest.current.actions?.onRangeEnd?.(entry);
+  });
+  // A window without the focus and an unmounted list get no keyup.
+  useEffect(() => {
+    window.addEventListener("blur", endRange);
+    return () => {
+      window.removeEventListener("blur", endRange);
+      endRange();
+    };
+  }, [endRange]);
   const [events] = useState<RowEvents>(() => ({
     ref: (key, element) => void (element ? elements.current.set(key, element) : elements.current.delete(key)),
     focus: (row) => setActiveKey(row.key),
@@ -1096,6 +1253,7 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       setActiveKey(row.key);
       const { actions: a, visible: v } = latest.current;
       if (row.kind === "folder") return latest.current.onToggle(row.key);
+      held.current = null;
       // Spec FR-046 and 004 FR-034: Ctrl+click toggles a mark, Shift+click marks a range.
       if (a?.onMark !== undefined && (event.ctrlKey || event.metaKey)) return a.onMark(row.entry, "toggle", v);
       if (a?.onMark !== undefined && event.shiftKey) return a.onMark(row.entry, "range", v);
@@ -1109,14 +1267,14 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
       open(row, event.currentTarget, false);
     },
   }));
-  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * ROW_HEIGHT }));
+  const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * height }));
   return (
-    <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions?.onMark === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown}>
-      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
+    <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions?.onMark === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown} onKeyUp={(event) => (event.key === "Shift" || event.key === "ArrowDown" || event.key === "ArrowUp") && endRange()} onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && endRange()}>
+      <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * height }}>
         {items.map((item) => {
           const row = rows[item.index]!;
           const selected = row.kind === "file" && (marks !== null && marks.size > 0 ? marks.has(row.entry.fileId) : row.entry.fileId === selectedId);
-          return <Row key={row.key} row={row} selected={selected} tabStop={item.index === activeIndex} top={item.start} events={events} />;
+          return <Row key={row.key} row={row} selected={selected} tabStop={item.index === activeIndex} top={item.start} height={height} events={events} />;
         })}
       </div>
     </div>
@@ -1125,9 +1283,9 @@ export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions,
 
 type RowEvents = { ref(key: string, element: HTMLElement | null): void; focus(row: ChangeRow): void; click(row: ChangeRow, event: ReactMouseEvent<HTMLElement>): void; menu(row: ChangeRow, event: ReactMouseEvent<HTMLElement>): void };
 
-const Row = memo(function Row({ row, selected, tabStop, top, events }: { row: ChangeRow; selected: boolean; tabStop: boolean; top: number; events: RowEvents }) {
+const Row = memo(function Row({ row, selected, tabStop, top, height, events }: { row: ChangeRow; selected: boolean; tabStop: boolean; top: number; height: number; events: RowEvents }) {
   // Plan.md D15: 26 px rows, 8 px plus 16 px per level.
-  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
+  const style: CSSProperties = { position: "absolute", top: 0, left: 0, right: 0, height, transform: `translateY(${top}px)`, paddingLeft: 8 + 16 * row.depth };
   const common = {
     ref: (element: HTMLElement | null) => events.ref(row.key, element),
     role: "treeitem",
@@ -1165,7 +1323,7 @@ const Row = memo(function Row({ row, selected, tabStop, top, events }: { row: Ch
         {folder === "" ? null : <span className="min-w-0 shrink-[1000] truncate text-muted-text">{folder}</span>}
         <span className="min-w-0 truncate">{name}</span>
       </span>
-      <span aria-hidden="true" data-slot="status-letter" className={`w-4 shrink-0 text-center ${LETTER_COLOR[status]}`}>
+      <span aria-hidden="true" data-slot="status-letter" className={`w-[max(16px,1.2em)] shrink-0 text-center ${LETTER_COLOR[status]}`}>
         {STATUS_LETTER[status]}
       </span>
     </div>
@@ -1275,8 +1433,9 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
 /**
  * The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030).
  * Without `onBlame`, the header has no Blame button (feature 016 spec FR-036).
+ * `reading` true: `file` is the old diff, and a new read runs (016 T041). Absent: the header has no reading line.
  */
-export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool, line = null }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions; onDifftool?(): void; line?: DiffLine | null }) {
+export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool, line = null, onLineUsed, reading, readingLine }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(line: number): void; lineActions?: LineActions; onDifftool?(): void; line?: DiffLine | null; onLineUsed?(): void; reading?: boolean; readingLine?: RefObject<(() => number) | null> }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
   // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so the line view gets none.
@@ -1286,29 +1445,31 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   const [pool, setPool] = useState(false);
   if (!pool && patch !== null) setPool(true);
   // Pierre hunks give the anchor of Previous hunk and Next hunk. A patch that Pierre cannot parse gives no hunk steps.
-  const [hunks, setHunks] = useState<{ patch: string; list: readonly PierreHunk[] } | null>(null);
-  const [step, setStep] = useState<{ patch: string | null; index: number | null }>({ patch, index: null });
-  const at = step.patch === patch ? step.index : null;
-  useEffect(() => {
-    if (patch === null) return;
-    let list: readonly PierreHunk[];
+  // They stand in the same render as the patch, so a returned hunk selection is no hunk step for `PatchView`.
+  const hunks = useMemo((): readonly PierreHunk[] | null => {
+    if (patch === null) return null;
     try {
-      list = singularPatch(patch).hunks;
+      return singularPatch(patch).hunks;
     } catch {
-      return;
+      return null;
     }
-    setHunks({ patch, list });
   }, [patch]);
-  const total = patch === null || hunks?.patch !== patch ? 0 : hunks.list.length;
+  const [step, setStep] = useState<{ patch: string | null; index: number | null; line?: number }>({ patch, index: null });
+  // Contract Δ2: the `words` form has hunks without a line patch.
+  const words = result?.words;
+  const stepKey = words === undefined ? patch : result!.patch;
+  const at = step.patch === stepKey ? step.index : null;
+  const atLine = step.patch === stepKey ? (step.line ?? null) : null;
+  const total = words !== undefined ? words.length : (hunks?.length ?? 0);
   // Feature 026 plan.md D5: the hunk header range `+start,count` holds the new-side line. Without such a hunk, the diff does not move.
-  const lineSeq = useRef(0);
   useEffect(() => {
-    if (line === null || line.seq === lineSeq.current || entry?.fileId !== line.fileId || patch === null || hunks?.patch !== patch) return;
-    lineSeq.current = line.seq;
-    const index = hunks.list.findIndex((h) => line.line >= h.additionStart && line.line < h.additionStart + h.additionCount);
-    if (index >= 0) setStep({ patch, index });
-  }, [line, entry, patch, hunks]);
-  const move = (direction: 1 | -1) => total > 0 && setStep({ patch, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
+    const ranges = words?.map((h) => [h.newStart, h.newCount] as const) ?? hunks?.map((h) => [h.additionStart, h.additionCount] as const);
+    if (line === null || entry?.pathBytes !== line.pathBytes || ranges === undefined) return;
+    onLineUsed?.();
+    const index = ranges.findIndex(([start, count]) => line.line >= start && line.line < start + count);
+    if (index >= 0) setStep({ patch: stepKey, index, line: line.line });
+  }, [line, entry, words, hunks]);
+  const move = (direction: 1 | -1) => total > 0 && setStep({ patch: stepKey, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const action = scopedAction(event.nativeEvent, "diff");
     if (action !== "previousHunk" && action !== "nextHunk") return;
@@ -1316,12 +1477,20 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     move(action === "nextHunk" ? 1 : -1);
   };
   const path = entry === null ? null : textOf(entry.pathBytes);
-  const anchor = at === null || hunks?.patch !== patch ? null : (hunks.list[at] ?? null);
+  const anchor = at === null ? null : (hunks?.[at] ?? null);
   // Data-model §10: the line selection belongs to the shown patch. A new patch clears it.
   const rows = useMemo(() => (patch === null || lineActions === undefined ? null : patchRows(patch)), [patch, lineActions === undefined]);
   const [lineSel, setLineSel] = useState<{ patch: string | null; range: LineRange | null }>({ patch, range: null });
   const range = lineSel.patch === patch ? lineSel.range : null;
   const onLines = (next: LineRange | null) => setLineSel({ patch, range: next });
+  const region = useRef<HTMLElement>(null);
+  function blameAt(): number {
+    const body = region.current?.querySelector('[data-slot="diff-body"]') ?? null;
+    // Contract Δ3 `readBlame`: a deleted file blames the parent. Every other file, also a renamed one, blames the commit.
+    return blameLineOf(body, { words: result?.words, rows: patch === null ? null : patchRows(patch).rows, range, hunk: at, old: entry?.status === "deleted", starts: hunks ?? [] });
+  }
+  useImperativeHandle(readingLine, () => blameAt);
+  const keeper = useLineKeeper(file === null ? null : `${file.changesId}:${file.fileId}`, () => (at === null ? null : atLine !== null ? { side: "additions", lineNumber: atLine } : words !== undefined ? wordChange(words[at]!) : patch === null ? null : firstChange(patchRows(patch).rows, at)));
   const loaded = file?.state === "loaded" ? file.result : null;
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
@@ -1407,7 +1576,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
         {file.result.whitespaceOnly === true ? <WhitespaceOnly /> : null}
         {file.result.patch === null ? null : file.result.words !== undefined ? (
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
-            <WordRows words={file.result.words} />
+            <WordRows words={file.result.words} keeper={keeper} selected={at} />
           </div>
         ) : patch === null ? (
           <p className="p-2">{failureText("The diff", "DISPLAY_MAPPING_FAILED")}</p>
@@ -1415,10 +1584,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
             <Suspense fallback={<p className="p-2 text-muted-text">{READING_DIFF}</p>}>
               {lineActions === undefined ? (
-                <PatchView patch={patch} selected={null} anchor={anchor} />
+                <PatchView patch={patch} selected={null} anchor={anchor} line={atLine} keeper={keeper} />
               ) : (
                 // Plan D10: the stepped hunk is the selected hunk of R and S.
-                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
+                <PatchView patch={patch} selected={anchor} anchor={anchor} line={atLine} keeper={keeper} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
               )}
             </Suspense>
           </div>
@@ -1433,13 +1602,21 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
       </section>
     );
   return (
-    <section aria-label="Diff of the selected file" data-slot="history-diff" data-section="historyDiff" data-file-tools={onDifftool === undefined ? undefined : ""} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <section ref={region} aria-label="Diff of the selected file" data-slot="history-diff" data-section="historyDiff" data-file-tools={onDifftool === undefined ? undefined : ""} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {path === null ? null : (
         // The zero basis of the path keeps it out of the wrap decision. Only the controls wrap, and only when they do not fit.
         <div data-slot="diff-header" className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
           <TextTooltip text={path}>
             <span className="min-w-0 flex-1 basis-0 truncate font-mono font-semibold">{path}</span>
           </TextTooltip>
+          {/* The zero basis and the negative margin keep the line out of the wrap decision, so the diff does not move. The region stays mounted for one polite announcement. */}
+          {reading === undefined ? null : (
+            <TextTooltip text={READING_DIFF} disabled={!reading}>
+              <span role="status" className={`-ml-2 min-w-0 max-w-max basis-0 truncate text-muted-text ${reading ? "grow-3" : ""}`}>
+                {reading ? <span className="ml-2">{READING_DIFF}</span> : null}
+              </span>
+            </TextTooltip>
+          )}
           {total > 0 ? <span className="num shrink-0 text-muted-text">{`${total} ${total === 1 ? "hunk" : "hunks"}`}</span> : null}
           <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
             <IconButton icon={Copy01Icon} label="Copy path" onClick={() => copy(path)} />
@@ -1450,7 +1627,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
               </>
             ) : null}
             {onBlame === undefined ? null : (
-              <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onBlame}>
+              <Button variant="outline" size="sm" onClick={() => onBlame(blameAt())}>
                 Blame
               </Button>
             )}

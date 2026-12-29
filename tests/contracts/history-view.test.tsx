@@ -10,7 +10,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
 import type { BridgeResponse } from "../../src/frontend/bridge";
-import { createFake, oid, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
+import { createFake, oid, stubLayout, stubListWidth, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 import { hoverTooltip } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
@@ -59,7 +59,7 @@ async function mount(options: Partial<FakeOptions> = {}, { entries = [] as Entry
   const fake = createFake({ total: 3, loaded: 3, ...options });
   const view = createHistoryView(fake.bridge, TARGET);
   const selected: string[] = [];
-  const host = await show(<HistoryList view={view} entries={entries} density="compact" profile="wide" dateFormat={dateFormat} onSelect={(id) => void selected.push(id)} onScope={() => {}} />);
+  const host = await show(<HistoryList view={view} entries={entries} density="compact" dateFormat={dateFormat} onSelect={(id) => void selected.push(id)} onScope={() => {}} />);
   await act(async () => void (await view.open("all", false)));
   await settle();
   return { fake, view, host, selected, list: host.querySelector<HTMLElement>('[role="listbox"]')! };
@@ -163,7 +163,8 @@ describe("History list", () => {
     const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tokyo" });
     const local = dateFormat.format(new Date(1577836800 * 1000));
     expect(local).toContain("9:00");
-    const { host } = await mount({ total: 1, loaded: 1 }, { dateFormat });
+    const restoreWidth = stubListWidth(1000);
+    const { host } = await mount({ total: 1, loaded: 1 }, { dateFormat }).finally(restoreWidth);
     expect(commits(host)[0]!.getAttribute("aria-label")).toContain(`, Ada, ${local}`);
     expect(text(commits(host)[0]!)).toContain(local.replace(/\s+/g, " "));
     expect(text(commits(host)[0]!)).not.toContain("2020-01-01T00:00:00Z");
@@ -302,13 +303,44 @@ describe("row labels", () => {
     expect(copy.querySelectorAll(".chip").length).toBe(0);
   });
 
+  test("the branch label of HEAD never falls into the +<n> chip", async () => {
+    const saved = [Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect"), globalThis.ResizeObserver] as const;
+    // Each label is 100 px wide, and half of the subject cell is `room`.
+    let room = 0;
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!;
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => room * 2 });
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { width: this.classList.contains("chip-measure") ? 100 : 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0 } as DOMRect;
+    };
+    globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
+    try {
+      const names = async (size: number) => {
+        room = size;
+        const { host } = await mount({ text: labels, head: { state: "branch", target: "refs/heads/topic", oid: oid(0) } });
+        const chips = [...commits(host)[0]!.querySelectorAll<HTMLElement>('[data-slot="row-labels"] > .chip')];
+        expect(chips.filter((c) => c.classList.contains("min-w-0")).map((c) => c.textContent)).toEqual(["topic"]);
+        return chips.map((c) => c.textContent);
+      };
+      expect(await names(1000)).toEqual(["main", "topic", "origin/main", "v1"]);
+      expect(await names(310)).toEqual(["main", "topic", "+2"]);
+      expect(await names(210)).toEqual(["topic", "+3"]);
+      expect(await names(40)).toEqual(["topic", "+3"]);
+    } finally {
+      if (saved[0] === undefined) delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      else Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", saved[0]);
+      globalThis.ResizeObserver = saved[1];
+      if (own === undefined) delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      else Object.defineProperty(HTMLElement.prototype, "clientWidth", own);
+    }
+  });
+
   test("the labels share one region that takes at most half of the subject cell and clips at its edge", async () => {
     const long = (i: number) => (i === 0 ? { subject: "Change 1", labels: [{ kind: "branch" as const, name: LONG, invalidUtf8: false }, { kind: "remote" as const, name: `origin/${LONG}`, invalidUtf8: false }] } : {});
     const { host } = await mount({ total: 1, loaded: 1, text: long, head: { state: "branch", target: `refs/heads/${LONG}`, oid: oid(0) } });
     const option = commits(host)[0]!;
     const region = option.querySelector<HTMLElement>('[data-slot="row-labels"]')!;
     expect(region !== null).toBe(true);
-    expect(region.className.split(/\s+/)).toEqual(expect.arrayContaining(["max-w-[50%]", "overflow-hidden", "min-w-0"]));
+    expect(region.className.split(/\s+/)).toEqual(expect.arrayContaining(["max-w-[max(50%,min(80%,16em,var(--larger)))]", "overflow-hidden", "min-w-0"]));
     // The subject sits outside the label region and keeps its own ellipsis.
     const subject = [...option.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === "Change 1")!;
     expect(region.contains(subject)).toBe(false);
@@ -673,7 +705,7 @@ describe("OUTPUT_LIMIT by response state", () => {
       readHistoryRows: (target, payload) => (payload.text === "rows" ? new Promise((resolve) => setTimeout(() => resolve(FAILED), 0)) : fake.bridge.readHistoryRows(target, payload)),
     };
     const view = createHistoryView(bridge, TARGET);
-    const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" dateFormat={UTC} onSelect={() => {}} onScope={() => {}} />);
+    const host = await show(<HistoryList view={view} entries={[]} density="compact" dateFormat={UTC} onSelect={() => {}} onScope={() => {}} />);
     await act(async () => void (await view.open("all", false)));
     await settle();
     expect(view.getState().stale?.code).toBe("OUTPUT_LIMIT");

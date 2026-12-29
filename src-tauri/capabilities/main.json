@@ -45,6 +45,7 @@
     "allow-choose-sync-path",
     "allow-clear-sync-path",
     "allow-launch-puttygen",
+    "allow-choose-clone-parent",
     "allow-read-branches",
     "allow-read-worktrees",
     "allow-read-git-settings",
@@ -83,6 +84,11 @@
     "allow-read-command-log",
     "allow-clear-command-log",
     "allow-save-text-file",
+    "allow-open-terminal",
+    "allow-open-repository-folder",
+    "allow-read-tool-settings",
+    "allow-set-terminal",
+    "allow-set-fonts",
     "allow-read-commit-identity",
     "allow-read-earlier-messages",
     "allow-read-commit-template",
@@ -97,6 +103,8 @@
     "allow-search-files",
     "allow-read-working-file",
     "allow-read-compare-changes",
+    "allow-review-pull-request",
+    "allow-open-pull-request",
     "core:event:allow-listen"
   ]
 }

@@ -756,7 +756,7 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 ### 2026-12-11: M7 and D8 defaults, U1 and D11 keys
 
 - DECISION (main session, 2026-12-11, delegated-decision rule): the proposed defaults are accepted. M7: a `.git` or protectNTFS target gives `GIT_FAILED` with the cause `verification` and no `outputTail` (DECISION F1). D8: an absent target below a parent folder whose disk name differs in letter case is not refused (OPEN T003 above, plan.md D8). This is the built behavior; the 2026-11-29 records name no other proposal.
-- OPEN: U1 (the window check, T071) and the real-key check of the D11 keys (T068). Both need the user's packaged session on app copy c3 (0.1.7 release item U4, not the U4 row above). T071: Deferred to 0.1.8 by the user on 2026-12-11.
+- OPEN: U1 (the window check, T071) and the real-key check of the D11 keys (T068). Both need the user's packaged session on app copy c3 (0.1.7 release item U4, not the U4 row above). T071: Deferred to 0.1.8 by the user on 2026-12-11. Not run in 0.1.8 (Target 0.1.9).
 
 ### 2026-12-11: T074 review round
 
@@ -814,10 +814,41 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - The split meets the T104 gate rule (read sum above half of the B6 warm median). This run used the trunk package, not the 0.1.7 package of T104, so T104 stays open.
 - RECORD T107 (same app copy): B1 arms on the first status render after the key, which is the busy line. Warm medians: F3 10.0 ms (cold 28.7), Shift+Alt+F3 13.7 ms (cold 31.9), Shift+F4 11.8 ms (cold 12.5), Ctrl+F3 1 MiB 11.8 ms (cold 11.9), Ctrl+F3 512 MiB 12.5 ms (cold 14.1), Ctrl+S 15.9 ms (cold 18.2). Every run is below 100 ms.
 
-### 2026-12-16 and 2026-12-17: 0.1.8 release gate G1 (T068, T102)
+### 2026-12-16 and 2026-12-17: freeze #3 gate G1 (T068, T102)
 
 - Build: freeze #3 6660f454, app copy `arbareto.exe` SHA-256 229d62ca… The gate results give only this prefix and no WebView2 or Git version. G1 found no `ORIGIN` mismatch.
 - `tests/windows/file-tools-packaged.test.ts`: 11 pass, 0 fail, 5 skip (text scale 150% and 225%, T067 Sandbox, P11 OneDrive fixture, real OS input), 1.9 min.
 - `tests/windows/file-tools-facts.test.ts`: 8 pass, 1 skip (P6 `SHOpenWithDialog` Cancel, dropped case), 0.2 min.
 - OBSERVATION T102 (`tests/windows/file-tools-perf.test.ts`, 6 pass, 2 fail, 2 skip for the two `test.skip` cases, 26.6 min): B1 median / cold (budget 100 ms): F3 9.5 / 9.8 ms; Shift+Alt+F3 12.6 / 10.8 ms; Shift+F4 11.5 / 10.7 ms; Ctrl+F3 1 MiB 11.1 / 12.1 ms; Ctrl+F3 512 MiB 11.6 / 14 ms; Ctrl+S 16.9 / 22.2 ms. B5 median 153.2 ms for 1 MiB (budget 1000 ms) and 5422.5 ms for 512 MiB (budget 30000 ms). The two fails are the waived measures: Ctrl+S on 1000 files B6 median 55659.3 ms against 20000 ms (cold 58282 ms); Ctrl+F3 512 MiB B8 service rise median 80.0 MiB against 64 MiB (cold 81.2 MiB).
 - Gate status: freeze #3 (6660f454) gate found no new 013 red; freeze #4 (31bb570b) gate G1 (app copy e9c7500d…, 2026-12-18) found no new 013 red. `file-tools-packaged.test.ts` 11 pass, 5 skip; `file-tools-facts.test.ts` 8 pass, 1 skip; `file-tools-perf.test.ts` 6 pass, 2 fail, 2 skip. The two fails are the waived measures only (plan.md "Budgets"): Ctrl+S on 1000 files B6 median 55057.9 ms against 20000 ms, and Ctrl+F3 512 MiB B8 service rise median 72.0 MiB against 64 MiB.
+
+### 2026-12-20: post-release review (T074, T110)
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, read only, no runs. 013 commits: 9ac93958 (busy line), ce281dbd (Save as of many files with Cancel), a90b3d2b and 70befa8a (a save without Cancel holds other actions), 74b16279 (texts), and 0a1b9cfa (a keyboard-opened row menu shows at once). A path listing of the 013 service, text, menu, and Save as shell files over v0.1.7..v0.1.8 also shows 9528a3af (014 T067), which changes `file-tools-text.ts`. `src-tauri/src/save_as.rs`, `file_replace.rs`, and `file_facts.rs` did not change in that range.
+- Verdict: ship. Counts: 0 must-fix, 0 should-fix, 2 nits, 0 suspicions. No nit is a 013 item.
+- Checked with no defect: Save as in `Workbench.tsx` (`free` is set at the first event; a save without Cancel holds `waiting` through `detachedSaves`; the bridge never rejects, so the status operation always ends). The busy line (`clear` removes only its own line). The late-commit part read 0a1b9cfa with no finding (`data-instant` reaches the popup, and `index.css` sets `animation: none` for it).
+- Verify-fixed: the report holds no early 2026-12-10 review item for 013.
+- Not read: `src/frontend/history/file-tools-text.ts` and `src/frontend/history/file-menu.ts` (changed by 9ac93958, ce281dbd, a90b3d2b, 74b16279, and 9528a3af). No report in local scratch `review-0118` names them. Also not read: the WP6 test diff (T068, T069; tests are outside the scope), a line-by-line read of the Rust shell after 616ef501, and an environment-policy check. T074 and T110 stay open.
+- Earlier reviewer run without a tracked record (local scratch `analyze-0118/reviews-found.md`, transcript only): the 2026-12-16 review of trunk 52c25570..1c128b06 gave no must-fix finding. Its one should-fix suspicion is about the B1 arming of the T069 cases (T107). No report file holds its scope or the outcome of that suspicion. Status: unverified.
+- Reports in local scratch `review-0118/013-015.md` and `review-0118/026-late.md`.
+
+### 2026-12-20: follow-up review (T074, T110)
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src/frontend/history/file-menu.ts src/frontend/history/file-tools-text.ts` (9ac93958, ce281dbd, a90b3d2b, 74b16279, 9528a3af). Context read: the `CommitChanges.tsx` tool groups and the `Workbench.tsx` `historyRevert` and `historyTools` parts. Static review, no runs.
+- Verdict: ship. 013 counts: must-fix 0, should-fix 0, nit 0, suspicions 0. The whole listed scope was read.
+- Checked with no defect: `running` is a required field of the Save as menu input, and both callers pass `tools.quiet`. A folder or limit reason still wins over the running reason. `saveText` gives the saved text for `canceled` with a numeric `saved`. Each new text has a caller.
+- Still not read: the WP6 test diff (T068, T069), a line-by-line read of the Rust shell after 616ef501, and an environment-policy check. T074 stays open. T110 waits for its heap cases.
+- Report in local scratch review-0118/followup-C.md.
+- 2026-12-27, Rest of the review (T074). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. Older findings for the next version: Save as replaces a file that appears after the dialog. The reason for a file without an extension misleads. Stop tracking or Rename can end without a shown result.
+
+### 2026-12-21: Host Text size runs (T068)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `file-tools-packaged.test.ts` "SC-012 at text size 150%" at Text size 150%: 1 pass, 0 fail. `RECORD T068 SC-012 150%: text-scale registry=150 css=1.5`.
+- "SC-012 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T068 SC-012 225%: text-scale registry=225 css=2.25`.
+- Not run: the contrast-theme case and the real-input part. T068 stays open for them.
+- Logs in local scratch `s150` and `s225`.

@@ -9,6 +9,7 @@ import type { Clock } from "../../src/frontend/state/requests";
 import { act } from "react";
 import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
 import { contractChecked, fixtureId } from "./bridge-contract";
+import { stubLayout } from "./history-fake";
 import { latinKeyCode } from "./key-codes";
 
 export const oid = (n: number) => n.toString(16).padStart(40, "0");
@@ -20,6 +21,8 @@ type Track = { state: "none" } | { state: "gone" } | { state: "counts"; ahead: n
 export type World = {
   head: Head;
   operationState: WorkspaceSnapshot["operationState"];
+  /** Feature 017 contract Δ4: a stopped cherry-pick of several commits. */
+  sequence?: true;
   entries: WorkspaceSnapshot["entries"];
   /** History commits, newest first. Row 0 is the checkout. */
   oids: string[];
@@ -61,6 +64,7 @@ export function snapshot(world: World): WorkspaceSnapshot {
     identity: { worktreeRoot: "C:\\repo", gitDirectory: "C:\\repo\\.git", commonDirectory: "C:\\repo\\.git", indexPath: "C:\\repo\\.git\\index", objectFormat: "sha1", refFormat: "files" },
     head: world.head,
     operationState: world.operationState,
+    ...(world.sequence === undefined ? {} : { sequence: world.sequence }),
     bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
@@ -155,6 +159,8 @@ export function createSyncBridge(world: World) {
     readWorkspace: () => succeeded(snapshot(world)),
     readRefs: () => succeeded(refList(world)),
     readTracking: () => succeeded(trackingList(world)),
+    // Feature 020 contract Δ7: the commit menu reads it at each open.
+    readFixupTarget: () => succeeded({ contained: true }),
     readSyncSettings: () => succeeded(settings(world.defaultPullAction)),
     openHistory: (args) => history(world, "openHistory", args),
     loadHistory: (args) => history(world, "loadHistory", args),
@@ -199,7 +205,7 @@ export async function unmountAll() {
 
 /** Mounts the Workbench with a restored registration of `world`. The caller registers the DOM and imports the module first. */
 // `rerender` renders the same Workbench again with changed props, such as a feature 027 `backgroundFetch` event or a new `session`.
-type MountProps = { textScale?: number; clock?: Clock; backgroundFetch?: unknown; session?: number };
+type MountProps = { environment?: Parameters<WorkbenchModule["Workbench"]>[0]["environment"]; textScale?: number; clock?: Clock; backgroundFetch?: unknown; session?: number; drafts?: Parameters<WorkbenchModule["Workbench"]>[0]["drafts"] };
 export async function mountWorkbench(module: WorkbenchModule, world: World, HistoryView: WorkbenchModule["HistoryViewMount"] = module.HistoryViewMount, props: MountProps = {}) {
   const { createRoot } = await import("react-dom/client");
   const double = createSyncBridge(world);
@@ -232,6 +238,26 @@ export async function mountWorkbench(module: WorkbenchModule, world: World, Hist
     await settle();
   };
   return Object.assign(double, { rerender });
+}
+
+/**
+ * Loads the `lazy()` views of the Workbench and mounts it once. A test file awaits it at its top level, after `registerDom()` and its `mock.module()` calls.
+ * On a busy computer the first mount takes seconds, and a lazy view can load later than `settle()` waits. Inside a case, both count against the case limit.
+ */
+export async function warmWorkbench(module: WorkbenchModule) {
+  await Promise.all([
+    import("../../src/frontend/changes/PatchPool"),
+    import("../../src/frontend/changes/PatchView"),
+    import("../../src/frontend/settings/SettingsView"),
+    import("../../src/frontend/about/AboutMount"),
+  ]);
+  const restoreLayout = stubLayout(800);
+  try {
+    await mountWorkbench(module, createWorld());
+  } finally {
+    await unmountAll();
+    restoreLayout();
+  }
 }
 
 // Lets the responses settle, React commit, and the next animation frame run.

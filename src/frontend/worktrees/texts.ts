@@ -11,6 +11,8 @@ import { trustGate } from "../trust/ask";
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
+const these = (n: number) => (n === 1 ? "this commit" : "these commits");
+
 export const W = {
   tooltip: "Open, add, or remove a worktree.",
   buttonLabel: (name: string, n: number) => `${name}, ${count(n, "worktree", "worktrees")}`,
@@ -49,6 +51,11 @@ export const W = {
   // Remove confirmation (spec FR-054 to FR-056).
   removeTitle: (path: string) => `Remove worktree ${path}?`,
   folderNote: "The folder is deleted. The commits stay in the repository.",
+  // PROPOSAL 2026-12-24: the texts of the commits that only this worktree holds, and of its bisect.
+  folderOnly: "The folder is deleted.",
+  ownCommits: (n: number) => `Only this worktree holds ${count(n, "commit", "commits")}.`,
+  ownCommitsNote: (n: number) => `Removing the worktree loses ${n === 1 ? "it" : "them"}.`,
+  bisecting: "A bisect is in progress.",
   reading: "Arbareto reads the status of this worktree.",
   counts: (tracked: number, untracked: number) => `${count(tracked, "uncommitted change", "uncommitted changes")} and ${count(untracked, "untracked file", "untracked files")}.`,
   lostNote: "They are in no commit and no stash. Removing deletes them for good.",
@@ -56,12 +63,16 @@ export const W = {
   // Spec FR-055 fixes the first label. Without changes, the second label states what the force option removes.
   force: "Delete my uncommitted changes too",
   forceSubmodules: "Delete the worktree with its submodules too",
+  forceCommits: (n: number) => `Delete ${these(n)} too`,
+  forceBoth: (n: number) => `Delete my uncommitted changes and ${these(n)} too`,
+  forceSubmodulesCommits: (n: number) => `Delete the worktree with its submodules and ${these(n)} too`,
   forceHint: "Remove stays unavailable until you check this.",
   deleteBranch: "Also delete the branch",
   removeButton: "Remove worktree",
   removeForce: "Remove worktree and changes",
   // Without changes, a remove that needs force only for submodules names them.
   removeSubmodules: "Remove worktree and submodules",
+  removeCommits: "Remove worktree and commits",
   // Plan O-20: the target worktree gate refuses. Only an approval in that worktree opens it.
   targetTrust: (path: string) => `To trust the worktree ${path}, open it and trust it there.`,
   // Add worktree panel (spec FR-052, plan D15 "Docked panel").

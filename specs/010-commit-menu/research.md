@@ -287,6 +287,49 @@ Build: freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d… Every app
 - Same-day comparison on the 0.1.7 app copy c4 (SHA-256 c35a6c76…): Soft cold p95 112 ms, max 128 ms. Hard median 4358.8 ms, max 4667.2 ms, cold 4235 ms. The 0.1.7 app misses the same two measures by the same amount.
 - User decision 2026-12-19: both misses are waived to 0.1.9 (plan.md D9, T026, 001 T436).
 
+#### Hard reset waves (2026-12-22, T026)
+
+Code: trunk dc42ad6f plus the T026 change. Probe: the service test harness with real Git 2.56.0.windows.2 on an own copy of M-R, not the packaged app. A wave holds the Git processes that wait only for the waves above it. A read that follows another read has its own wave.
+
+One Hard run on M-R (no remote, no ignored file in the way):
+
+| Step | Before | After |
+|---|---|---|
+| Trust listing | wave 1: 2 processes | wave 1: 2 |
+| HEAD | wave 2: 2 | wave 2: 2 |
+| Index, target commit, remotes, tracked status | wave 3: 4 | wave 3: 4 |
+| Push record | wave 4: 1 | wave 4: 1 |
+| Commit counts | wave 5: 3 | wave 4: 2 |
+| In-the-way listings (`diff-index`, `ls-files -v`) | wave 6: 2 | wave 5: 2 |
+| In-the-way `ls-files --stage` | wave 7: 1 | wave 6: 1 |
+| Observation before the step | wave 8: 4 | wave 7: 4 |
+| `git reset --hard` | wave 9: 1 | wave 8: 1 |
+| Observation and tracked status after the step | wave 10: 5 | wave 9: 5 |
+| `diff-index --cached --quiet` | wave 11: 1 | wave 9: 1 |
+| Second tracked status | wave 12: 1 | none |
+| Total of the run | 27 processes, 12 waves | 25 processes, 9 waves |
+| Total of the review (the first 7 rows) | 15 processes, 7 waves | 14 processes, 6 waves |
+
+- The count of 11 waves before this record put the push record into wave 3.
+- One `rev-list --left-right --count HEAD...<target>` gives the commits that leave and the commits that arrive.
+- The counts start after the index read and the target read, and they run beside the tracked status. So the review keeps its bound of 4 processes at once. The result reads go from 5 to 6 processes at once.
+- No read runs beside the in-the-way check. A slow count beside it could make the time between the check and the reset longer. So the counts moved to the earlier wave, and the check stays last.
+- The second tracked status (`--ignore-submodules=all`) runs only when the first one (`dirty`) has a record. git-status(1): `all` hides more than `dirty`.
+- Times, before and after in turn, 15 runs each, other work on the PC. Median (minimum to maximum):
+
+| Part | Before | After |
+|---|---|---|
+| Hard run | 4,707 ms (4,186 to 5,015) | 4,299 ms (3,979 to 4,583) |
+| Before the step | 1,705 ms (1,473 to 1,932) | 1,662 ms (1,362 to 1,761) |
+| `git reset --hard` | 2,144 ms (1,951 to 2,516) | 2,236 ms (2,057 to 2,452) |
+| After the step | 855 ms (719 to 976) | 442 ms (392 to 522) |
+| Hard review | 1,593 ms (1,436 to 1,760) | 1,591 ms (1,365 to 1,716) |
+
+- The gain is in the reads after the step. The gain before the step and in the review is inside the spread.
+- The rest of the time before the step is the tracked status, the `diff-index` listing, and the file facts of the 1,000 changed paths. The file facts use no Git process. They took 430 ms to 620 ms in the harness, and their packaged time is not measured.
+- Tests: `reset.test.ts` "SC-010d: one Hard run takes 28 Git processes in 12 serial waves…" (a repository with a tracking ref and an ignored file), "SC-010b and SC-010d: every count…", and one case for each protective read. Each control mutation turned its case red.
+- Open: the packaged SC-010d measurement on M-R.
+
 ### Requirement-to-test map (T022)
 
 Review 2026-11-06 by the reviewer on `9c8dfe0e`. The map below adds the later fixes and tests up to `22cdcac9`. Test files are in `tests/git/`, `tests/contracts/`, `tests/wsl/`, and `tests/windows/`.
@@ -365,3 +408,25 @@ Known items for after v0.1.0:
 - The resolve view shows no "theirs" name during a cherry-pick or a revert.
 - A bare repository in an ignored folder counts as ignored files.
 - With `core.ignoreStat=true`, the Hard review can refuse with `limit`.
+
+### Post-release review (2026-12-20)
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. 010 files changed through later features (013 to 026) and the import-cycle fix 93379ec9: `src/frontend/history/CommitActions.tsx`, `src/frontend/history/commit-texts.ts`, `src/git-service/commit-actions.ts`, and `src/git-service/submodule-review.ts`.
+- Feature reviews that read 010 parts (local scratch review-0118): 017-022.md (`commit-actions.ts` `observeSeveral`, `runPick`), 013-015.md (`CommitActions.tsx`), 024-025.md (the Bisect parts of `CommitActions.tsx`, and `submodule-review.ts`), followup-B.md (`CommitActions.tsx` lines 240 to 300), and followup-C.md (93379ec9). None of them names a 010 finding.
+- Follow-up review E (2026-12-20) read the whole `commit-texts.ts` diff and the 4d0157c0 part of `CommitActions.tsx`, and `commit-actions.ts` lines 240 to 369 as context only. In 4d0157c0, a single Cherry-pick sends `commits: [oid]` and `recordOrigin: false`, so Git gets no `-x`, as in 010. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 owns it). Report in local scratch review-0118/followup-E.md.
+- Verify-fixed of the early 2026-12-10 review: none for 010.
+- Not proven read: the other `CommitActions.tsx` commits, the 4d0157c0 and 638dad07 parts of `commit-actions.ts`, and the `submodule-review.ts` commits (tasks.md T028). T028 stays open, Target 0.1.9.
+- 2026-12-27, Rest of the review (T028). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. No older finding is in a 010 file.
+
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `commit-menu-packaged.test.ts` "SC-009 at text size 150%" at Text size 150%: 1 pass, 0 fail. `RECORD T017 SC-009 150%: text-scale registry=150 css=1.5`.
+- "SC-009 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T017 SC-009 225%: text-scale registry=225 css=2.25`.
+- T024 is done.
+- Logs in local scratch `s150` and `s225`.

@@ -41,7 +41,7 @@ Refusals: `several-push-urls`, `mirror`, `remote-helper`, `UNKNOWN_TARGET` (011)
 
 Row: `{ ref, oid, available: boolean, reason, worktree: string | null, checked: boolean, defaultOf: remote | null }`. `available` is true exactly when `reason` is null.
 
-Row reasons: `other-worktree` and `head-unresolved` (004 worktree check), `config-in-include` (an included file sets a `branch.<name>` key, 004 rule), and `invalid-name` (the ref or its remote name is no valid UTF-8). `defaultOf` names the remote whose `HEAD` names the upstream of the row.
+Row reasons: `other-worktree` and `head-unresolved` (004 worktree check), `config-in-include` (an included file sets a `branch.<name>` key, 004 rule), `letter-case` (0.1.9, contract "Shared ref file"), and `invalid-name` (the ref or its remote name is no valid UTF-8). `defaultOf` names the remote whose `HEAD` names the upstream of the row.
 
 Run result: `{ deleted: ref[], failed: { ref, reason: "moved" | "step-failed" } | null, untouched: ref[] }`. The fresh read gives the lists. A section step that fails after its ref delete puts the ref in `deleted` and in `failed` with `step-failed`.
 
@@ -69,9 +69,11 @@ A change of `upstream`, `rawRemote`, or `rawMerge` before the step gives `STALE_
 | recordOrigin | boolean | adds `-x` |
 | oldHead | ObjectId | bound |
 
-Refusals: `merge-in-selection`, `already-on-branch` (with the commit ID in `commit`), `limit`, and the 010 refusals.
+Refusals: `merge-in-selection`, `already-on-branch` (with the commit ID in `commit`), `limit`, `UNTRACKED_IN_WAY`, `INVALID_REQUEST` for a commit after its descendant, and the 010 refusals.
 
-Plan: `{ commits, parents, mainline, branch }`. `parents` names the parents of a single commit. It is empty for two or more commits.
+Plan: `{ commits, parents, mainline, branch, ignoredReplaced?, laterUnchecked? }`. `parents` names the parents of a single commit. It is empty for two or more commits.
+
+The plans of the conflict actions also hold `discards`, `ignoredReplaced`, `laterUnchecked`, and `quit`. Their results also hold `stopCommits` and `abortEnd` (contracts/operations.md Δ4, added 2026-12-22).
 
 ## 6. History selection (renderer only)
 

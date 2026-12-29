@@ -12,7 +12,8 @@ use serde_json::Value;
 use crate::close::Mutation;
 use crate::process_requests::{Code, path};
 use crate::settings::{
-    BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, TRUST_RECORD_BYTES, utc_time,
+    BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, FontRefusal, Fonts, TRUST_RECORD_BYTES,
+    utc_time,
 };
 use crate::wsl::WslIdentity;
 
@@ -155,12 +156,12 @@ pub fn native_first(
             .as_str()
             .is_some_and(|path| path.split('/').all(crate::file_facts::is_component)),
         // Feature 027 data-model §1: typify drops the integer range of `minutes`.
-        Some("setBackgroundFetch") => payload["minutes"]
-            .as_u64()
-            .is_some_and(|minutes| {
-                (u64::from(BACKGROUND_MINUTES_MIN)..=u64::from(BACKGROUND_MINUTES_MAX))
-                    .contains(&minutes)
-            }),
+        Some("setBackgroundFetch") => payload["minutes"].as_u64().is_some_and(|minutes| {
+            (u64::from(BACKGROUND_MINUTES_MIN)..=u64::from(BACKGROUND_MINUTES_MAX))
+                .contains(&minutes)
+        }),
+        // Feature 018 contract Δ3: typify drops the integer range of both sizes. `setFonts` answers a refused name with its reason.
+        Some("setFonts") => Fonts::parse(payload) != Err(FontRefusal::Form),
         // Feature 006 data-model §8: typify drops the item bound and the repeat rule of `languages`.
         Some("setSpelling") => payload["languages"].as_array().is_some_and(|ids| {
             ids.len() <= SPELLING_LANGUAGES
@@ -506,9 +507,14 @@ pub fn event(value: &Value) -> bool {
     };
     typed::<event::ServiceEvent>(value).is_some_and(|event| {
         value["type"] == "backgroundFetch"
-            && value.get("changed").is_none_or(|changed| changed.as_u64().is_some())
+            && value
+                .get("changed")
+                .is_none_or(|changed| changed.as_u64().is_some())
             && utc_time(&event.at).is_some()
-            && event.remote.as_deref().is_none_or(|remote| !remote.is_empty())
+            && event
+                .remote
+                .as_deref()
+                .is_none_or(|remote| !remote.is_empty())
             && event.output.as_deref().is_none_or(|output| {
                 output.len() <= OUTPUT_TAIL_BYTES && tail_lines(output) <= OUTPUT_TAIL_LINES
             })
@@ -529,13 +535,21 @@ fn skipped_valid(value: &Value) -> bool {
     };
     !list.is_empty()
         && list.len() <= SYNC_REMOTES
-        && list.iter().all(|s| s["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
-        && list.iter().all(|s| s.get("value").is_none() || s["reason"] == "helper")
+        && list.iter().all(|s| {
+            s["remote"]
+                .as_str()
+                .is_some_and(|remote| !remote.is_empty())
+        })
+        && list
+            .iter()
+            .all(|s| s.get("value").is_none() || s["reason"] == "helper")
         && (value["outcome"] == "fetched"
             || value["outcome"] == "failed"
             || (value["outcome"] == "skipped"
                 && list.len() >= 2
-                && ["remote", "reason", "value"].iter().all(|key| value.get(key) == list[0].get(key))))
+                && ["remote", "reason", "value"]
+                    .iter()
+                    .all(|key| value.get(key) == list[0].get(key))))
 }
 
 /// User decision 2026-12-14 (G7): only `failed` carries `failures`, with 1 to `SYNC_REMOTES` entries.
@@ -551,10 +565,16 @@ fn failures_valid(value: &Value, tail_lines: impl Fn(&str) -> usize) -> bool {
     value["outcome"] == "failed"
         && !list.is_empty()
         && list.len() <= SYNC_REMOTES
-        && list.iter().all(|f| f["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
+        && list.iter().all(|f| {
+            f["remote"]
+                .as_str()
+                .is_some_and(|remote| !remote.is_empty())
+        })
         && outputs().map(str::len).sum::<usize>() <= OUTPUT_TAIL_BYTES
         && outputs().map(&tail_lines).sum::<usize>() <= OUTPUT_TAIL_LINES
-        && ["remote", "exitCode", "output"].iter().all(|key| value.get(key) == list[0].get(key))
+        && ["remote", "exitCode", "output"]
+            .iter()
+            .all(|key| value.get(key) == list[0].get(key))
 }
 
 /// The `process`, `mutation`, and `trust` refused codes are one contract §6 list. typify gives each schema its own enum.
@@ -565,6 +585,7 @@ impl From<process_reply::RefusedCode> for mutation_reply::RefusedCode {
             P::InvalidRequest => Self::InvalidRequest,
             P::UnknownTarget => Self::UnknownTarget,
             P::GitChanged => Self::GitChanged,
+            P::RepositoryUnavailable => Self::RepositoryUnavailable,
             P::ProcessOwnershipFailed => Self::ProcessOwnershipFailed,
         }
     }
@@ -577,6 +598,7 @@ impl From<process_reply::RefusedCode> for trust_reply::RefusedCode {
             P::InvalidRequest => Self::InvalidRequest,
             P::UnknownTarget => Self::UnknownTarget,
             P::GitChanged => Self::GitChanged,
+            P::RepositoryUnavailable => Self::RepositoryUnavailable,
             P::ProcessOwnershipFailed => Self::ProcessOwnershipFailed,
         }
     }
@@ -878,6 +900,25 @@ pub mod reply {
             sha256: target.map(|bytes| field(&hex(&sha256(bytes)))),
             target_bytes: target.map(|bytes| field(&encode_base64(bytes))),
         }
+    }
+
+    /// Feature 023 contract Δ6: the written plan with its Linux folder. `None`: the schema refuses the text.
+    pub fn wsl_written(folder: &str) -> Option<p::WslFilesResultsResultsItem> {
+        Some(p::WslFilesResultsResultsItem::Written {
+            folder: folder.parse().ok()?,
+        })
+    }
+
+    /// Feature 020 contract Δ6: the file bytes or the refusal of the file at `path`. `None`: the schema refuses the path.
+    pub fn wsl_template(
+        path: &str,
+        file: Result<&[u8], &str>,
+    ) -> Option<p::WslFilesResultsResultsItem> {
+        Some(p::WslFilesResultsResultsItem::Template {
+            bytes: file.ok().map(|bytes| field(&encode_base64(bytes))),
+            path: path.parse().ok()?,
+            refused: file.err().map(field),
+        })
     }
 
     /// A `digest` file: its SHA-256, or the bound name above the bound.
@@ -1531,6 +1572,61 @@ pub mod reply {
         }))
     }
 
+    /// Feature 018 contract Δ2 `openTerminal`.
+    pub fn open_terminal(call_id: &str, outcome: &crate::terminal::Outcome) -> Value {
+        use crate::terminal::Outcome as O;
+        let ended = |result| p::OpenTerminalGroup::Ended {
+            call_id: field(call_id),
+            result,
+            type_: "openTerminal".into(),
+        };
+        encode(p::ProcessReply::OpenTerminalGroup(match outcome {
+            O::Started => ended(p::OpenTerminalEndedResult::Started),
+            O::FolderMissing => ended(p::OpenTerminalEndedResult::FolderMissing),
+            O::ProgramMissing { program, searched } => p::OpenTerminalGroup::ProgramMissing {
+                call_id: field(call_id),
+                program: field(program),
+                result: "programMissing".into(),
+                searched: searched.as_ref().map(|path| field(&path.to_string_lossy())),
+                type_: "openTerminal".into(),
+            },
+            O::FolderRefused { program } => p::OpenTerminalGroup::FolderRefused {
+                call_id: field(call_id),
+                program: field(program),
+                result: "folderRefused".into(),
+                type_: "openTerminal".into(),
+            },
+            O::StartFailed { program, code } => p::OpenTerminalGroup::StartFailed {
+                call_id: field(call_id),
+                code: (*code).into(),
+                program: field(program),
+                result: "startFailed".into(),
+                type_: "openTerminal".into(),
+            },
+        }))
+    }
+
+    /// Feature 018 contract Δ2 `openFolder`.
+    pub fn open_folder(call_id: &str, opened: &crate::folder_open::Opened) -> Value {
+        use crate::folder_open::Opened as O;
+        let ended = |result| p::OpenFolderGroup::Ended {
+            call_id: field(call_id),
+            result,
+            type_: "openFolder".into(),
+        };
+        encode(p::ProcessReply::OpenFolderGroup(match opened {
+            O::Started => ended(p::OpenFolderEndedResult::Started),
+            O::FolderMissing => ended(p::OpenFolderEndedResult::FolderMissing),
+            O::FolderRefused => ended(p::OpenFolderEndedResult::FolderRefused),
+            O::Failed(code) => p::OpenFolderGroup::StartFailed {
+                call_id: field(call_id),
+                code: (*code).into(),
+                result: "startFailed".into(),
+                type_: "openFolder".into(),
+            },
+        }))
+    }
+
     pub fn wsl_distros_path(call_id: &str, path: &str) -> Value {
         encode(p::ProcessReply::WslDistrosGroup(p::WslDistrosGroup::Path {
             call_id: field(call_id),
@@ -1811,7 +1907,7 @@ mod tests {
     /// The shell writes process, mutation, and trust replies and never reads them. It reads only the `requestId` of a response.
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
-    /// The same holds for the `chooseWorktreeFolder` result.
+    /// The same holds for the `chooseWorktreeFolder` and `chooseCloneParent` result.
     const NOT_READ: [&str; 66] = [
         "service-envelope",
         "open-recent-repository-result",
@@ -2082,9 +2178,14 @@ mod tests {
         // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
         // Feature 027 G7 and G8 add 3 `event` vectors of the list `failures` and 4 of the list `skipped` (user decisions 2026-12-14).
         // A `skipped` entry with a helper `value` and a refused `value: null` add 2 `event` vectors (orchestrator default 2026-12-14).
+        // Feature 018 T011 adds 3 vectors of the terminal and the tool settings (contract Δ2, Δ3).
+        // Feature 003 T102 adds 2 `native-first-envelope` vectors for `chooseCloneParent` (contract Δ3).
+        // Feature 018 T031 adds 2 `native-first-envelope` vectors for `setFonts` (contract Δ3).
+        // Feature 026 T022 and T024 add 1 `run` vector of the `script` value `grepProbe` and 2 `fileFacts` vectors of the field `large` (contract Δ2, Δ3).
+        // Feature 026 T040 adds 2 `fileFacts` vectors of the Linux names of a `large` request (contract Δ2).
         assert_eq!(
             checked,
-            if cfg!(windows) { 331 } else { 326 },
+            if cfg!(windows) { 343 } else { 338 },
             "shell-read vectors"
         );
     }
@@ -2529,6 +2630,48 @@ mod tests {
                 typed::<process_reply::NetworkFactsGroup>(&built).is_some(),
                 "{built}"
             );
+        }
+        // Feature 018 contract Δ2: each `openTerminal` and `openFolder` reply equals its vector.
+        {
+            use crate::folder_open::Opened;
+            use crate::terminal::Outcome;
+            let git = std::path::PathBuf::from("C:\\Program Files\\Git\\git-bash.exe");
+            for (outcome, name) in [
+                (Outcome::Started, "started"),
+                (
+                    Outcome::ProgramMissing {
+                        program: "wt.exe",
+                        searched: None,
+                    },
+                    "program-missing",
+                ),
+                (
+                    Outcome::ProgramMissing {
+                        program: "git-bash.exe",
+                        searched: Some(git),
+                    },
+                    "program-missing-file",
+                ),
+                (Outcome::FolderRefused { program: "wt.exe" }, "refused"),
+                (
+                    Outcome::StartFailed {
+                        program: "pwsh.exe",
+                        code: 5,
+                    },
+                    "start-failed",
+                ),
+            ] {
+                let expected = vector(&format!("tools-reply-open-terminal-{name}.json"));
+                assert_eq!(reply::open_terminal(call, &outcome), expected);
+            }
+            for (opened, name) in [
+                (Opened::FolderMissing, "missing"),
+                (Opened::FolderRefused, "refused"),
+                (Opened::Failed(5), "start-failed"),
+            ] {
+                let expected = vector(&format!("tools-reply-open-folder-{name}.json"));
+                assert_eq!(reply::open_folder(call, &opened), expected);
+            }
         }
         assert_eq!(deadline("identity"), vector("identity-reply-deadline.json"));
         for (built, expected) in cases {

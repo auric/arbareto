@@ -69,8 +69,8 @@ export type SubmoduleUpdateOptions = {
   snapshotId: string | null;
   /** The target and the snapshot ID of the shown read, or null without one. */
   current(): { target: Target; snapshotId: string } | null;
-  /** Each `trackOperation` report of an `updateSubmodules` request. */
-  onOperation(op: StatusOperation): void;
+  /** Each `trackOperation` report of an `updateSubmodules` request. The last one can give the snapshot ID of the reconcile read. */
+  onOperation(op: StatusOperation): Promise<string | null> | void;
   /** The code of a review from a user action that did not succeed. */
   onReviewFailed(code: string): void;
   /** A host line or a refusal waits for the user. */
@@ -109,6 +109,13 @@ function scopeSet(rows: readonly SubmodulePlanRow[], scope: string | null): Read
   return new Set(rows.filter(inside).map((row) => row.path));
 }
 
+/** Spec 025 FR-017: the uninitialized nested rows below `paths`. The workspace read does not see them (001 FR-053). */
+export function nestedUninitialized(rows: readonly SubmodulePlanRow[] | null, paths: readonly string[]): number {
+  if (rows === null) return 0;
+  const below = new Set(paths.flatMap((path) => [...scopeSet(rows, path)]));
+  return rows.filter((row) => row.depth > 0 && below.has(row.path) && (row.action === "clone" || row.action === "reuse")).length;
+}
+
 function resultRows(result: unknown): SubmoduleRowResult[] {
   const rows = isObject(result) ? result.rows : undefined;
   return Array.isArray(rows) ? (rows.filter((row) => isObject(row) && typeof row.path === "string" && typeof row.state === "string") as SubmoduleRowResult[]) : [];
@@ -127,6 +134,11 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   // The snapshot ID after which the next read lists the rows again. Undefined: no list waits.
   const listAfter = useRef<string | null | undefined>(undefined);
   const listedFor = useRef<string | null>(null);
+  // The newest `refreshed` read whose list waits for `followed`. No armed list goes out before it.
+  const refreshing = useRef<object | null>(null);
+  // The request order of the reviews and lists, and the newest review of every row that gave its rows. An older list response is dropped.
+  const requestSeq = useRef(0);
+  const reviewedSeq = useRef(0);
 
   const same = (target: Target) => latest.current.current()?.target.repositoryId === target.repositoryId;
   const patch = (target: Target, change: (s: GroupState) => GroupState) => setState((s) => (s.repositoryId === target.repositoryId ? change(s) : s));
@@ -136,6 +148,7 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   };
 
   async function review(target: Target, snapshotId: string, scope: string | null, retried: boolean): Promise<void> {
+    const seq = ++requestSeq.current;
     const response = await latest.current.bridge.reviewSubmodules(target, scope === null ? { snapshotId } : { snapshotId, scope: { path: scope } });
     if (!same(target)) return;
     if (response.state !== "succeeded") {
@@ -146,6 +159,7 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
     }
     const value = response.result;
     if (!isReviewValue(value)) return patch(target, (s) => ({ ...s, listFailure: { code: null } }));
+    if (scope === null) reviewedSeq.current = seq;
     patch(target, (s) => ({ ...s, ...(scope === null || s.rows === null ? { rows: value.rows, branches: marksOf(value) } : {}), refusals: value.refusals, hosts: null, listFailure: null }));
     if (value.refusals.length > 0) return attention(target);
     if (value.hosts.length > 0) {
@@ -161,12 +175,13 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
     if (now === null) return;
     if (busy.current || listingNow.current) return void (queued.current = true);
     listingNow.current = true;
+    const seq = ++requestSeq.current;
     const { target, snapshotId } = now;
     patch(target, (s) => ({ ...s, listing: true }));
     void latest.current.bridge
-      .reviewSubmodules(target, { snapshotId })
+      .reviewSubmodules({ ...target, background: true }, { snapshotId })
       .then((response) => {
-        if (!same(target)) return;
+        if (!same(target) || seq < reviewedSeq.current) return;
         const value = response.result;
         if (response.state === "succeeded") patch(target, (s) => (isReviewValue(value) ? { ...s, rows: value.rows, branches: marksOf(value), listFailure: null } : { ...s, listFailure: { code: null } }));
         else patch(target, (s) => ({ ...s, listFailure: { code: response.code ?? response.state } }));
@@ -186,13 +201,14 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   // FR-077: the rows show at rest. The first read of a registration lists them, and so does the first read after a run or a Refresh.
   const { repositoryId, snapshotId } = options;
   useEffect(() => {
-    if (repositoryId === null || snapshotId === null) return;
+    // A service restart can leave the read without a reply, so the wait ends here.
+    if (repositoryId === null || snapshotId === null) return void (refreshing.current = null);
     if (listedFor.current !== repositoryId) {
       listedFor.current = repositoryId;
       listAfter.current = undefined;
       return list();
     }
-    if (listAfter.current !== undefined && listAfter.current !== snapshotId) {
+    if (refreshing.current === null && listAfter.current !== undefined && listAfter.current !== snapshotId) {
       listAfter.current = undefined;
       list();
     }
@@ -201,12 +217,13 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
   async function start(value: SubmoduleReviewValue, target: Target, scope: string | null, confirmHosts: boolean, retried: boolean): Promise<void> {
     const inScope = scopeSet(value.rows, scope);
     const payload = { submoduleReviewToken: value.submoduleReviewToken, start: true as const, ...(confirmHosts ? { confirmHosts: true as const } : {}) };
+    let read = undefined as Promise<string | null> | void;
     const response = await trackOperation(
       "updateSubmodules",
       undefined,
       (onProgress) => latest.current.bridge.updateSubmodules(target, payload, onProgress),
       (op) => {
-        latest.current.onOperation(op);
+        read = latest.current.onOperation(op);
         if (op.response !== null) return;
         const event = op.progress;
         const counted = event?.path !== undefined && (event.phase === "fetch" || event.phase === "update");
@@ -226,8 +243,14 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
       }
       return;
     }
-    // The read after the run gives a new snapshot ID. That read lists the rows again.
+    // A read with a new snapshot ID lists the rows again.
     listAfter.current = latest.current.current()?.snapshotId ?? null;
+    // An equal full read keeps the snapshot ID (contract §8), so the end of the read starts the list. A Refresh in progress lists the rows itself.
+    void read?.then((id) => {
+      if (id === null || !same(target) || refreshing.current !== null || listAfter.current !== id) return;
+      listAfter.current = undefined;
+      list();
+    });
     // Contract Δ12: rows above the scope row keep their state. A found row has no plan row.
     const planned = new Set(value.rows.map((row) => row.rowId));
     const kept = resultRows(response.result).filter((row) => inScope.has(row.path) || !planned.has(row.rowId));
@@ -273,13 +296,21 @@ export function useSubmoduleUpdate(options: SubmoduleUpdateOptions): SubmoduleUp
       if (read === undefined) return void (listAfter.current = shownId());
       // An equal full read keeps the snapshot ID (contract §8), so the end of the read itself starts the list. A paged read shows its snapshot after the last page.
       const id = latest.current.repositoryId;
+      const token = {};
+      refreshing.current = token;
       void read.then((snapshotId) => {
         if (latest.current.repositoryId !== id) return;
         const before = shownId();
         void followed.then(() => {
           if (latest.current.repositoryId !== id) return;
-          if ((snapshotId !== null && before === snapshotId) || shownId() !== before) list();
-          else listAfter.current = before;
+          if (refreshing.current === token) refreshing.current = null;
+          const now = shownId();
+          // A new snapshot ID came after an armed list. The list below replaces it, also when this read failed.
+          const owed = listAfter.current !== undefined && listAfter.current !== now;
+          if ((snapshotId === null && owed) || (snapshotId !== null && before === snapshotId) || now !== before) {
+            if (owed) listAfter.current = undefined;
+            list();
+          } else listAfter.current = before;
         });
       });
     },
@@ -375,6 +406,8 @@ const validUtf8 = (base64: string) => {
     return false;
   }
 };
+/** The reason of a nested row: only its parent repository can act on it. */
+const openParentText = (rows: readonly SubmodulePlanRow[], row: SubmodulePlanRow) => `Open ${rows.find((r) => r.rowId === row.parentRowId)?.path ?? row.path} first.`;
 /**
  * The reason that blocks Open submodule, or null. A `clone` or `reuse` row has no `.git` entry (001 contract §12 "Actions").
  * A Commit view row without a group row of the same path bytes stays available, and the service checks decide.
@@ -382,7 +415,7 @@ const validUtf8 = (base64: string) => {
 export function openSubmoduleReason(rows: readonly SubmodulePlanRow[] | null, pathBytes: string | null, chain: number): string | null {
   const row = pathBytes === null ? undefined : rows?.find((r) => r.pathBytes === pathBytes);
   if (row !== undefined && (row.action === "clone" || row.action === "reuse")) return notInitializedText(row.active);
-  if (row !== undefined && row.depth > 0) return `Open ${rows!.find((r) => r.rowId === row.parentRowId)?.path ?? row.path} first.`;
+  if (row !== undefined && row.depth > 0) return openParentText(rows!, row);
   if (chain >= SUBMODULE_REVIEW_NESTING_LEVELS) return `Arbareto opens at most ${SUBMODULE_REVIEW_NESTING_LEVELS} nested submodules in a row. Open this submodule with Open repository.`;
   if (pathBytes !== null && !validUtf8(pathBytes)) return "The submodule path is not valid UTF-8, so Arbareto cannot open it.";
   return null;
@@ -795,7 +828,9 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
     const target: ManageRow = { path, name: row?.row?.name ?? null };
     // Contract Δ7: Initialize… only for a top-level row that Git reads as not active. Null is no fact.
     if (manage !== undefined && row?.row?.depth === 0 && row.row.active === false) actions.push({ label: S.rowInit, reason, onSelect: () => manage.onInit(target) });
-    if (manage !== undefined) actions.push({ label: S.rowSync, reason, onSelect: () => manage.onSync(target) });
+    // 025 FR-002: the top `.gitmodules` does not name a nested path, so Sync and Remove refuse it.
+    const nested = row?.row != null && row.row.depth > 0 ? openParentText(rows ?? [], row.row) : null;
+    if (manage !== undefined) actions.push({ label: S.rowSync, reason: nested ?? reason, onSelect: () => manage.onSync(target) });
     if (failed) actions.push({ label: "Retry", reason, onSelect: () => update.update(path) });
     if (failed && (result.outputTail !== undefined || result.remedy !== undefined)) actions.push({ label: "Show output", onSelect: () => setOpened((s) => toggle(s, path)) });
     // The 025 line buttons in a row are no Tab stops (arbareto-ux). The step name labels each Copy command group.
@@ -804,7 +839,7 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
       ...(line.output === undefined ? [] : [[{ label: "Show output", onSelect: () => setNotesOpen((s) => toggle(s, line.key)) }]]),
     ]);
     const groups: ActionGroup[] = [actions, ...lineGroups, [{ label: "Copy path", onSelect: () => copy(path) }]];
-    if (manage !== undefined) groups.push({ label: S.dangerGroup, items: [{ label: S.rowRemove, danger: true, reason, onSelect: () => manage.onRemove(target) }] });
+    if (manage !== undefined) groups.push({ label: S.dangerGroup, items: [{ label: S.rowRemove, danger: true, reason: nested ?? reason, onSelect: () => manage.onRemove(target) }] });
     return groups;
   }
 
@@ -913,15 +948,6 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
               ))}
             </ul>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : reasonId} onClick={() => {
-                  if (reason !== null) return;
-                  update.confirmHosts();
-                  // The focused line leaves the DOM. Plan D15: focus goes to Update submodules.
-                  updateButton.current?.focus();
-                }}
-              >
-                Update anyway
-              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -932,6 +958,15 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
                 }}
               >
                 Cancel
+              </Button>
+              <Button type="button" size="sm" disabled={reason !== null} focusableWhenDisabled aria-describedby={reason === null ? undefined : reasonId} onClick={() => {
+                  if (reason !== null) return;
+                  update.confirmHosts();
+                  // The focused line leaves the DOM. Plan D15: focus goes to Update submodules.
+                  updateButton.current?.focus();
+                }}
+              >
+                Update anyway
               </Button>
             </div>
           </div>

@@ -7,10 +7,11 @@ import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
+import type { CallMatch } from "./bun-runner";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { barrier, git, gitText, putHook, readOk, repoState, until, withService } from "./hunk-harness";
 import { reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
-import { caseTest, type Service } from "./service-harness";
+import { caseTest, deadlineAfterExit, type Service } from "./service-harness";
 
 for (const module of ["interactive-rebase", "rebase-state", "workbench-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 
@@ -64,13 +65,27 @@ describe("interactive-rebase stale facts", () => {
     TIMEOUT_MS,
   );
 
+  caseTest(TASK, "a result file that the service cannot read gives an unknown outcome and keeps the plan", SHELL, () =>
+    withService({ name: "f023-result" }, async (service) => {
+      const t = twin("result", THREE);
+      const tip = gitText(t.app, ["rev-parse", "HEAD"]).trim();
+      putHook(t.app, "post-rewrite", 'rm -f "$ARBARETO_REBASE_PLAN/result"; mkdir "$ARBARETO_REBASE_PLAN/result"');
+      const { run } = await startRebase(service, t.app, t.base, REORDER(t.ids));
+      expect(run as unknown).toEqual({ state: "unknown", code: "STATE_UNKNOWN", result: { action: "interactive-rebase" } });
+      expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).not.toBe(tip);
+      expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
+    }),
+    TIMEOUT_MS,
+  );
+
   const name = "f023-sweep";
   const leftover = crypto.randomUUID();
   caseTest(TASK, "service start removes a plan without its marker and keeps other names", SHELL, async () => {
     const plans = join(fixtureDir(name), "launch", "rebase-plans");
     mkdirSync(join(plans, leftover), { recursive: true });
     mkdirSync(join(plans, "keep-me"), { recursive: true });
-    writeFileSync(join(plans, leftover, "meta.json"), JSON.stringify({ planId: leftover, gitDirectory: join(fixtureDir(name), "absent", ".git") }));
+    writeFileSync(join(plans, leftover, "meta.json"), JSON.stringify({ planId: leftover, gitDirectory: join(fixtureDir(name), "ended", ".git") }));
+    mkdirSync(join(fixtureDir(name), "ended", ".git"), { recursive: true });
     await withService({ name }, async (service) => {
       await until(() => !existsSync(join(service.runner.rebasePlans, leftover)), "plan sweep");
       expect(readdirSync(service.runner.rebasePlans)).toEqual(["keep-me"]);
@@ -129,6 +144,39 @@ describe("interactive-rebase Cancel (FR-037, FR-046, SC-005)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  // The first own step of the run resolves the `rebase-merge` path, before the plan write.
+  for (const end of ["cancel", "deadline"] as const)
+    caseTest("T063", `a ${end} in the first step of the run gives not-started, writes no plan, and changes nothing`, SHELL, () =>
+      withService({ name: `f023-first-step-${end}` }, async (service) => {
+        const t = twin(`first-step-${end}`, THREE);
+        const before = repoState(t.app);
+        const { repositoryId, review } = await reviewRebase(service, t.app, t.base, REORDER(t.ids));
+        let sent = false;
+        const isPath: CallMatch = (call) => sent && call.arguments.at(-2) === "--git-path" && call.arguments.at(-1) === "rebase-merge";
+        let held = false;
+        const release = end === "cancel" ? service.runner.holdStart((call) => isPath(call) && (held = true)) : deadlineAfterExit(service, isPath, () => sent);
+        let response;
+        try {
+          sent = true;
+          const requestId = sendRun(service, repositoryId, review);
+          if (end === "cancel") {
+            await until(() => held, "the path step", 60_000);
+            await service.cancel(await service.operationId(requestId));
+            release();
+          }
+          response = await service.response<{ outcome?: string }>(requestId);
+        } finally {
+          release();
+        }
+        expect({ state: response.state, code: response.code, result: response.result as unknown }).toEqual({ ...(end === "cancel" ? { state: "canceled", code: "CANCELED" } : { state: "failed", code: "DEADLINE" }), result: { action: "interactive-rebase", outcome: "not-started" } });
+        expect(service.runner.calls.some((call) => call.arguments.includes("rebase"))).toBe(false);
+        expect(existsSync(service.runner.rebasePlans) ? readdirSync(service.runner.rebasePlans) : []).toEqual([]);
+        expect(repoState(t.app)).toEqual(before);
+        expect(await freshFacts(service, repositoryId)).toEqual(gitFacts(t.app));
+      }),
+      TIMEOUT_MS,
+    );
 
   // sequencer.c `checkout_onto` runs `post-checkout` after it writes rebase-merge/ and detaches HEAD at the onto commit.
   caseTest(TASK, "Cancel in the Git step ends the process tree, fresh reads equal Git's state, and Abort restores the branch, index, and files", SHELL, () =>

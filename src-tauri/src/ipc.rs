@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 93] = [
+pub const OPERATIONS: [&str; 101] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -66,6 +66,7 @@ pub const OPERATIONS: [&str; 93] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     // Feature 004 contract Δ1.
     "readBranches",
     "readWorktrees",
@@ -113,6 +114,11 @@ pub const OPERATIONS: [&str; 93] = [
     "readCommandLog",
     "clearCommandLog",
     "saveTextFile",
+    "openTerminal",
+    "openRepositoryFolder",
+    "readToolSettings",
+    "setTerminal",
+    "setFonts",
     // Feature 020 contract Δ4 to Δ7.
     "readCommitIdentity",
     "readEarlierMessages",
@@ -135,11 +141,14 @@ pub const OPERATIONS: [&str; 93] = [
     "readWorkingFile",
     // Feature 016 contract Δ3.
     "readCompareChanges",
+    // Feature 018 contract Δ1 and Δ3.
+    "reviewPullRequest",
+    "openPullRequest",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 29] = [
+const NATIVE_FIRST: [&str; 34] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -156,6 +165,7 @@ const NATIVE_FIRST: [&str; 29] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     // Feature 004 contract Δ1.
     "openWorktree",
     "setSwitchChoice",
@@ -175,12 +185,17 @@ const NATIVE_FIRST: [&str; 29] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    "readToolSettings",
+    "setTerminal",
+    "setFonts",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
+    // Feature 018 contract Δ3.
+    "openPullRequest",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 17] = [
+const NATIVE_ANSWERS: [&str; 21] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -189,6 +204,7 @@ const NATIVE_ANSWERS: [&str; 17] = [
     "chooseSyncPath",
     "clearSyncPath",
     "launchPuttygen",
+    "chooseCloneParent",
     "setSwitchChoice",
     "chooseWorktreeFolder",
     "setSpelling",
@@ -199,6 +215,9 @@ const NATIVE_ANSWERS: [&str; 17] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    "readToolSettings",
+    "setTerminal",
+    "setFonts",
     // Feature 027 contract Δ2.
     "setBackgroundFetch",
 ];
@@ -523,8 +542,9 @@ impl Ipc {
                 return rejected("SERVICE_UNAVAILABLE");
             };
             // Feature 004 contract Δ6: the `worktreeAdd` binding takes the `repositoryId` of the envelope.
+            // Feature 018 contract Δ3: `finish` compares it with the open repository.
             let mut payload = envelope["payload"].clone();
-            if operation == "reviewWorkbench" {
+            if matches!(operation, "reviewWorkbench" | "openPullRequest") {
                 payload["repositoryId"] = envelope["repositoryId"].clone();
             }
             match native.prepare(operation, &payload) {
@@ -550,6 +570,11 @@ impl Ipc {
                     if operation == "openRecentRepository" {
                         envelope["operation"] = json!("restoreWorkspace");
                     }
+                    // Feature 018 plan.md D6: the service builds the URL. `NativeFirst::finish` checks and opens it.
+                    if operation == "openPullRequest" {
+                        envelope["operation"] = json!("reviewPullRequest");
+                        envelope["payload"] = json!({ "branch": native.payload["branch"] });
+                    }
                     prepared = Some(native);
                     public_request_body(&envelope.to_string())
                 }
@@ -561,7 +586,14 @@ impl Ipc {
             return rejected("FRAME_LIMIT");
         };
         if !(self.forward)(body) {
-            return rejected("SERVICE_UNAVAILABLE");
+            let refused = json!({ "requestId": request_id, "state": "rejected", "code": "SERVICE_UNAVAILABLE" });
+            // Feature 018 data-model §4: About shows a check that did not reach the service as failed.
+            if operation == "checkForUpdate"
+                && let (Some(native), Some(prepared)) = (self.native(), &prepared)
+            {
+                native.finish(operation, prepared, refused.clone());
+            }
+            return answer(refused);
         }
         Submitted::Waiting(response, prepared)
     }
@@ -1172,6 +1204,15 @@ pub async fn clear_sync_path(
 }
 
 #[tauri::command]
+pub async fn choose_clone_parent(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "chooseCloneParent", request.body().clone()).await
+}
+
+#[tauri::command]
 pub async fn read_branches(
     webview: Webview,
     ipc: State<'_, Arc<Ipc>>,
@@ -1283,6 +1324,24 @@ pub async fn read_compare_changes(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readCompareChanges", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn review_pull_request(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "reviewPullRequest", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_pull_request(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openPullRequest", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -1545,6 +1604,57 @@ pub async fn save_text_file(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "saveTextFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_terminal(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openTerminal", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_repository_folder(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(
+        webview,
+        &ipc,
+        "openRepositoryFolder",
+        request.body().clone(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn read_tool_settings(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readToolSettings", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_terminal(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setTerminal", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_fonts(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setFonts", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2228,6 +2338,32 @@ mod tests {
         assert_eq!(pending(&ipc), 0);
     }
 
+    /// Feature 003 contract Δ1 and Δ3: the shell answers `chooseCloneParent` itself, also without a service session.
+    #[test]
+    fn choose_clone_parent_is_answered_natively_and_never_forwarded() {
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        ipc.set_session(None);
+        assert_eq!(
+            send(&ipc, &request("chooseCloneParent", json!({}))),
+            Outcome::Answer(
+                json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": { "operation": "chooseCloneParent", "entries": [] } })
+            )
+        );
+        assert_eq!(*native.prepares.lock().expect("prepares"), 1);
+        for payload in [
+            json!({ "path": "C:\\src" }),
+            json!({ "repositoryId": OPERATION_ID }),
+        ] {
+            assert_eq!(
+                send(&ipc, &request("chooseCloneParent", payload)),
+                rejected("INVALID_REQUEST")
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 1, "no dialog");
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(pending(&ipc), 0);
+    }
+
     /// Feature 004 contract Δ1 and Δ3: `openWorktree` and the `worktree-add` review run their native step.
     /// The step of the review gets the `repositoryId` of the envelope. The service gets the native payload.
     #[test]
@@ -2468,6 +2604,12 @@ mod tests {
                 json!({ "target": "tag", "version": "0.1.8" }),
             ),
             ("readUpdateStatus", json!({})),
+            ("readToolSettings", json!({})),
+            ("setTerminal", json!({ "terminal": "gitBash" })),
+            (
+                "setFonts",
+                json!({ "uiSize": null, "codeSize": 14, "codeFont": "Iosevka" }),
+            ),
             ("setUpdateCheck", json!({ "enabled": true })),
             (
                 "saveTextFile",
@@ -2490,7 +2632,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(*native.prepares.lock().expect("prepares"), 14);
+        assert_eq!(*native.prepares.lock().expect("prepares"), 20);
         assert!(
             native.prepared.lock().expect("prepared").is_empty(),
             "no prepare step"
@@ -2950,6 +3092,52 @@ mod tests {
         );
     }
 
+    /// Feature 018 T041 and spec FR-029: the shell forwards `openPullRequest` as `reviewPullRequest` with only the branch.
+    /// A renderer payload that names a URL, a remote, or a host fails the schema before the native step.
+    #[test]
+    fn an_open_of_a_pull_request_forwards_the_review_and_takes_no_renderer_url() {
+        let prepared = json!({ "repositoryId": OPERATION_ID, "branch": "topic" });
+        let answered = prepared.clone();
+        let (ipc, frames, native) = connected(Box::new(move || {
+            Ok(Some(Prepared {
+                payload: answered.clone(),
+                path: None,
+            }))
+        }));
+        let envelope = |operation: &str, payload: Value| {
+            let mut envelope = request(operation, payload);
+            envelope["repositoryId"] = json!(OPERATION_ID);
+            envelope
+        };
+        for payload in [
+            json!({ "branch": "topic", "url": "https://github.com/o/r" }),
+            json!({ "branch": "topic", "remote": "origin" }),
+            json!({ "url": "https://github.com/o/r" }),
+            json!({ "branch": "" }),
+            json!({}),
+        ] {
+            assert_eq!(
+                send(&ipc, &envelope("openPullRequest", payload.clone())),
+                rejected("INVALID_REQUEST"),
+                "{payload}"
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 0);
+        assert!(frames.lock().expect("frames").is_empty());
+        let open = envelope("openPullRequest", json!({ "branch": "topic" }));
+        assert_eq!(send(&ipc, &open), Outcome::Forwarded);
+        assert_eq!(
+            *native.prepared.lock().expect("prepared"),
+            [("openPullRequest".to_string(), prepared)]
+        );
+        let frames = frames.lock().expect("frames");
+        let frame: Value = serde_json::from_str(&frames[0]).expect("frame");
+        assert_eq!(
+            frame,
+            json!({ "kind": "public", "request": envelope("reviewPullRequest", json!({ "branch": "topic" })) })
+        );
+    }
+
     /// Contract §9: a not-found Windows folder ends `failed` before any forward.
     #[test]
     fn a_failed_native_step_answers_failed_with_its_result_and_forwards_nothing() {
@@ -3195,7 +3383,10 @@ mod tests {
     #[test]
     fn set_background_target_is_forwarded_and_set_background_fetch_is_answered_natively() {
         assert!(!NATIVE_FIRST.contains(&"setBackgroundTarget"));
-        for payload in [json!({ "repositoryId": OPERATION_ID }), json!({ "repositoryId": null })] {
+        for payload in [
+            json!({ "repositoryId": OPERATION_ID }),
+            json!({ "repositoryId": null }),
+        ] {
             let (ipc, frames, _) = connected(Box::new(|| Ok(None)));
             let body = request("setBackgroundTarget", payload).to_string();
             assert_eq!(

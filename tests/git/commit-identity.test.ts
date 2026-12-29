@@ -16,7 +16,7 @@ printOrigins();
 useFixtureRoot();
 
 const TASK = "T017";
-type Ident = { name: string; email: string; nameKey: string; emailKey: string } | { missing: string; keys: readonly string[] };
+type Ident = { name: string; email: string; nameKey: string; emailKey: string } | { missing: string; keys: readonly string[]; unusable?: readonly string[] };
 
 async function identity(service: Service, repo: string): Promise<{ author: Ident; committer: Ident }> {
   const { repositoryId } = await service.register(repo);
@@ -65,7 +65,7 @@ describe("readCommitIdentity (research.md R11)", () => {
       expect(id.author).toEqual({ ...gitVar(repo, "GIT_AUTHOR_IDENT"), nameKey: "user.name", emailKey: "user.email" });
     }), TIMEOUT_MS);
 
-  caseTest(TASK, "each missing key gives IDENTITY_MISSING with the key: no name, no email, and neither", SHELL, async () => {
+  caseTest(TASK, "each missing key gives `missing` with the key: no name, no email, and neither", SHELL, async () => {
     const dir = fixtureDir("t017-missing");
     for (const [tag, content, expected] of [
       ["both", "[user]\n\tuseConfigOnly = true\n", { missing: "both", keys: ["user.name", "user.email"] }],
@@ -84,13 +84,25 @@ describe("readCommitIdentity (research.md R11)", () => {
     }
   }, TIMEOUT_MS);
 
+  caseTest(TASK, "a user.name that is empty or no valid UTF-8 is unusable, and an absent email beside it is not", SHELL, async () => {
+    const dir = fixtureDir("t017-unusable");
+    for (const [tag, value] of [["empty", Buffer.from("")], ["bytes", Buffer.from([0x41, 0xff])]] as const) {
+      const config = join(dir, `${tag}.gitconfig`);
+      writeFileSync(config, Buffer.concat([Buffer.from("[user]\n\tuseConfigOnly = true\n\tname = "), value, Buffer.from("\n[init]\n\tdefaultBranch = main\n")]));
+      await withService({ name: `t017-unusable-${tag}`, environment: serviceEnv({ GIT_CONFIG_GLOBAL: config }) }, async (service) => {
+        const id = await identity(service, buildRepo(`t017-unusable-${tag}`));
+        expect({ tag, author: id.author }).toEqual({ tag, author: { missing: "both", keys: ["user.name", "user.email"], unusable: ["user.name"] } });
+      });
+    }
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "an empty GIT_AUTHOR_NAME blocks Git and is the key named; an empty user.email is used as git var uses it", SHELL, async () => {
     const env = { GIT_AUTHOR_NAME: "" };
     await withService({ name: "t017-blocking", environment: serviceEnv(env) }, async (service) => {
       const repo = buildRepo("t017-blocking");
       git(repo, ["config", "user.email", ""]);
       const id = await identity(service, repo);
-      expect(id.author).toEqual({ missing: "name", keys: ["GIT_AUTHOR_NAME"] });
+      expect(id.author).toEqual({ missing: "name", keys: ["GIT_AUTHOR_NAME"], unusable: ["GIT_AUTHOR_NAME"] });
       expect(git(repo, ["var", "GIT_AUTHOR_IDENT"], { env, allowExit: [0, 128] }).length).toBe(0);
       expect(id.committer).toEqual({ ...gitVar(repo, "GIT_COMMITTER_IDENT"), nameKey: "user.name", emailKey: "user.email" });
       expect(plain(id.committer)).toEqual({ name: gitVar(repo, "GIT_COMMITTER_IDENT").name, email: "" });

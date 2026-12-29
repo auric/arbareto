@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from "./errors";
 import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, PROCESS_EXIT_CODE_MAX, SUBMODULE_REVIEW_SUBMODULES } from "./limits";
 import { Count, Fingerprint, Identifier, OutputTail, Phase, ProgressFields, Text, TrackState } from "./operations";
 import { buildRemedyCommand, type RemedyValue } from "./remedy-command";
+import { USER_INFO_END } from "./user-info";
 
 export const SUBMODULE_ACTIONS = ["clone", "reuse", "checkout", "fetch-checkout", "none", "skip"] as const;
 export type SubmoduleAction = (typeof SUBMODULE_ACTIONS)[number];
@@ -171,32 +172,54 @@ export function parseSubmoduleProgress(stderr: string): number | null {
   return percent <= 100 ? percent : null;
 }
 
-// Contract §7 "URL user information". Each `://` starts its own authority, so a match never hides a later URL.
-// Git `transport_anonymize_url` ends the authority at `/` only (research R5).
+// connect.c `host_end` takes the first `@[` of the whole decoded URL, also after a `/`.
+const BRACKET_HOST = /(?:@|%40)(?:\[|%5b)/i;
+const AUTHORITY_END = /[/\r\n]/g;
+
+// The place of each user information in `text`. Every redaction and every refusal reads this one rule.
+// Each `://` starts its own authority. Git `transport_anonymize_url` ends the authority at `/` only (research R5). A line end also ends it, because the text can be output of several lines.
+// `decoded`: Git decodes the URL before it splits it.
+export function urlUserInfos(text: string): { start: number; end: number; decoded: boolean }[] {
+  const found: { start: number; end: number; decoded: boolean }[] = [];
+  let from = 0;
+  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
+    let start = at + 3;
+    if (start < from) continue;
+    const scheme = text.slice(Math.max(0, at - 5), at);
+    // curl also sends the user information after a third slash or a backslash (probe on Git 2.56). Git prints a URL that curl refuses for more slashes.
+    if (/(?:https?|ftps?)$/i.test(scheme)) while (text[start] === "/" || text[start] === "\\") start++;
+    AUTHORITY_END.lastIndex = start;
+    const last = [...text.slice(start, AUTHORITY_END.exec(text)?.index).matchAll(USER_INFO_END)].at(-1);
+    let end = last === undefined ? -1 : start + last.index;
+    const decoded = /(?:ssh|git)$/.test(scheme);
+    if (decoded) {
+      // The end of the line and the next `://` bound the search, so other output stays and a hostile value takes linear time.
+      const next = text.indexOf("://", start);
+      const bracket = /^[^\r\n]*/.exec(text.slice(start, next < 0 ? text.length : next))![0].search(BRACKET_HOST);
+      if (bracket >= 0) end = Math.max(end, start + bracket);
+    }
+    if (end < 0) continue;
+    found.push({ start, end, decoded });
+    from = end;
+  }
+  return found;
+}
+
 export function redactUrlUserInfo(text: string): string {
   let out = "";
   let from = 0;
-  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
-    const start = at + 3;
-    if (start < from) continue;
-    const end = text.indexOf("/", start) - start;
-    const authority = end < 0 ? text.slice(start) : text.slice(start, start + end);
-    const userEnd = authority.lastIndexOf("@");
-    if (userEnd < 0) continue;
+  for (const { start, end } of urlUserInfos(text)) {
     out += `${text.slice(from, start)}<redacted>`;
-    from = start + userEnd;
+    from = end;
   }
   return out + text.slice(from);
 }
 
-// Contract §7 "URL user information": true when an authority holds an `@`. The redaction cannot show this, because `<redacted>@` stays the same.
-export function hasUrlUserInfo(text: string): boolean {
-  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
-    const slash = text.indexOf("/", at + 3);
-    if ((slash < 0 ? text.slice(at + 3) : text.slice(at + 3, slash)).includes("@")) return true;
-  }
-  return false;
-}
+// The redaction cannot show this, because `<redacted>@` stays the same.
+export const hasUrlUserInfo = (text: string): boolean => urlUserInfos(text).length > 0;
+
+// RFC 3986 section 3.2.1: a `:` in the user information starts the password. A `%3A` is a part of the user name, except where Git decodes first.
+export const hasUrlPassword = (text: string): boolean => urlUserInfos(text).some(({ start, end, decoded }) => (decoded ? /:|%3a/i : /:/).test(text.slice(start, end)));
 
 // Feature 004 plan.md D13: the host of a URL. `local` is this computer. `unknown` means that no exact host follows from the URL.
 export const SubmoduleHost = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("host"), name: Text }), z.strictObject({ kind: z.literal("local") }), z.strictObject({ kind: z.literal("unknown") })]);
@@ -267,7 +290,8 @@ export function submoduleUrlHost(url: string, platform: "windows" | "posix"): Su
   const at = url.indexOf("@[");
   if (at > colon) return UNKNOWN_HOST;
   const start = at >= 0 ? at + 1 : 0;
-  if (url[start] !== "[") return authorityHost(url.slice(0, colon));
+  // Git does not decode this form. A `%` is in no host name, and a token can stand in front of `%40`.
+  if (url[start] !== "[") return url.slice(0, colon).includes("%") ? UNKNOWN_HOST : authorityHost(url.slice(0, colon));
   const close = url.indexOf("]", start);
   return close < 0 || url[close + 1] !== ":" ? UNKNOWN_HOST : authorityHost(url.slice(0, close + 1));
 }
@@ -306,8 +330,8 @@ function boundBytes(text: string, max = COMMIT_OUTPUT_TAIL_BYTES): string {
 }
 
 // Contract §9 "Commit failure output". `progress` adds the §12 "Output tail" change. `retained` holds the raw stderr bytes of the ring buffer.
-// `droppedBefore` is true when bytes were dropped before the buffer.
-export function buildSubmoduleOutputTail(retained: Uint8Array, droppedBefore: boolean, mode: "progress" | "plain" = "progress"): string {
+// `droppedBefore` is true when bytes were dropped before the buffer. `hide` replaces the values that only the service knows, before each cut of the text.
+export function buildSubmoduleOutputTail(retained: Uint8Array, droppedBefore: boolean, mode: "progress" | "plain" = "progress", hide: (text: string, cut: boolean) => string = (text) => text): string {
   let bytes = retained;
   let dropped = droppedBefore;
   if (bytes.length > COMMIT_OUTPUT_TAIL_BYTES) {
@@ -319,8 +343,7 @@ export function buildSubmoduleOutputTail(retained: Uint8Array, droppedBefore: bo
     const lf = bytes.indexOf(LF);
     bytes = lf < 0 ? new Uint8Array(0) : bytes.subarray(lf + 1);
   }
-  const sanitized = new TextDecoder("utf-8", { ignoreBOM: true })
-    .decode(bytes)
+  const sanitized = hide(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes), dropped)
     .replace(CONTROL_STRING, "")
     .replace(CONTROL_SEQUENCE, "")
     .replace(ESCAPE_SEQUENCE, "")
@@ -607,6 +630,8 @@ export const SubmoduleRemovePlan = z
     ignored: z.strictObject({ count: Count, paths: z.array(Text.min(1)).max(REMOVE_IGNORED_PATHS) }).meta({ title: "SubmoduleIgnoredFiles" }),
     programs: z.array(SubmoduleProgram),
     steps: z.array(z.int().min(1).max(3)).min(2).max(3),
+    // The repository settings hold a `submodule.<name>` section, so step 3 has work.
+    section: z.boolean(),
   })
   .meta({ title: "SubmoduleRemovePlan" });
 // Data-model §4. A checked-out row names the remote that Git changes.
@@ -628,6 +653,11 @@ export const SubmoduleSyncPlan = z
 export const SubmoduleInitPlan = z
   .strictObject({ row: SubmoduleRowFacts, values: z.strictObject({ url: Text, update: Text.nullable() }) })
   .meta({ title: "SubmoduleInitPlan" });
+// Data-model §6. The review binds the identity of each folder and the facts of each file.
+const LeftoverFolder = { kind: z.enum(["folder", "stored-repository"]), path: Text.min(1) };
+export const SubmoduleLeftoversPlan = z
+  .strictObject({ folders: z.array(z.strictObject({ ...LeftoverFolder, fileCount: Count }).meta({ title: "SubmoduleLeftoverFolder" })).min(1).max(2), wsl: z.boolean() })
+  .meta({ title: "SubmoduleLeftoversPlan" });
 
 const ExitCode = z.int().min(0).max(PROCESS_EXIT_CODE_MAX).nullable();
 // Contract Δ5. Each part comes from a fresh read (spec FR-018). `nested`: the new submodule has submodules (spec FR-017).
@@ -640,9 +670,20 @@ export const SubmoduleAddRun = z
     exitCode: ExitCode.optional(),
     // The user cancelled the run. Only the cancel flag of the operation sets it.
     canceled: z.literal(true).optional(),
+    // The service keeps a leftovers record of this run, so a `submodule-leftovers` review of its token can find a folder (plan.md D7).
+    leftovers: z.literal(true).optional(),
     outputTail: OutputTail.optional(),
   })
   .meta({ title: "SubmoduleAddRun" });
+// Each fact comes from a fresh read. `files` counts the outcomes of 005 data-model §5. `parts` names what stays (spec FR-019).
+export const SubmoduleLeftoversRun = z
+  .strictObject({
+    action: z.literal("submodule-leftovers"),
+    folders: z.array(z.strictObject({ ...LeftoverFolder, removed: z.boolean() }).meta({ title: "SubmoduleLeftoverResult" })).min(1).max(2),
+    files: z.array(z.strictObject({ outcome: z.enum(["recycled", "deleted", "kept", "changed", "absent", "not-regular", "error", "stopped"]), count: z.int().positive() }).meta({ title: "SubmoduleLeftoverFiles" })).max(8),
+    parts: z.strictObject({ modulesSection: z.boolean(), indexEntry: z.boolean(), settingsSection: z.boolean() }).meta({ title: "SubmoduleLeftoverParts" }),
+  })
+  .meta({ title: "SubmoduleLeftoversRun" });
 // Data-model §3 "Result". `command` is the copyable command of a step that is not done. `stale`: a bound fact changed before a later step.
 export const SubmoduleRemoveStep = z
   .strictObject({ step: z.int().min(1).max(3), state: z.enum(["done", "not-done", "unknown"]), exitCode: ExitCode.optional(), outputTail: OutputTail.optional(), command: Text.nullable().optional() })

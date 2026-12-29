@@ -31,9 +31,13 @@ const KEYS: Record<string, { key: string; code: string; vk: number; text?: strin
   F5: { key: "F5", code: "F5", vk: 0x74 },
   F6: { key: "F6", code: "F6", vk: 0x75 },
   F10: { key: "F10", code: "F10", vk: 0x79 },
+  ContextMenu: { key: "ContextMenu", code: "ContextMenu", vk: 0x5d },
   a: { key: "a", code: "KeyA", vk: 0x41 },
   b: { key: "b", code: "KeyB", vk: 0x42 },
+  d: { key: "d", code: "KeyD", vk: 0x44 },
+  e: { key: "e", code: "KeyE", vk: 0x45 },
   f: { key: "f", code: "KeyF", vk: 0x46 },
+  g: { key: "g", code: "KeyG", vk: 0x47 },
   s: { key: "s", code: "KeyS", vk: 0x53 },
   r: { key: "r", code: "KeyR", vk: 0x52 },
 };
@@ -73,6 +77,8 @@ export function freePort(): number {
 
 export interface Cdp {
   url: string;
+  // `matchMedia` of `prefers-reduced-motion: reduce` in the page at the connection.
+  reducedMotion: boolean;
   // `sessionId` names a flat session of an attached target (CDP `Target.setAutoAttach` with `flatten`). `ms` bounds the reply wait (default CALL_MS).
   send(method: string, params?: object, sessionId?: string, ms?: number): Promise<Record<string, unknown>>;
   evaluate<T>(expression: string): Promise<T>;
@@ -261,6 +267,38 @@ export async function heapByConstructor(c: Cdp, ms: number): Promise<Constructor
   return [...sums.values()].toSorted((a, b) => b.selfSize - a.selfSize);
 }
 
+// src/frontend/layout/text-scale.ts sets this inline value from the service. index.css gives a computed 1 before that, so the case reads the inline value.
+const TEXT_SCALE = `document.documentElement.style.getPropertyValue('--text-scale')`;
+
+// The applied `--text-scale` must equal the Windows Text size `registry` (TextScaleFactor, percent) / 100. The registry value alone does not prove a scaled page.
+export async function assertTextScale(c: Pick<Cdp, "poll">, label: string, registry: number): Promise<string> {
+  const css = await c.poll<string>(TEXT_SCALE, (v) => v !== "", CALL_MS);
+  console.log(`RECORD ${label}: text-scale registry=${registry} css=${css}`);
+  if (css === "") throw new Error(`${label}: --text-scale stayed empty for ${CALL_MS} ms; the registry says ${registry}%`);
+  if (Number(css) !== registry / 100) throw new Error(`${label}: the registry says ${registry}%, the app applies --text-scale ${css}`);
+  return css;
+}
+
+// T441: the constrained profile starts with References collapsed (Workbench.tsx `referencesShown`), so its Tree exists only after "Show references".
+// The profile counts only after the page applies the text scale: before that, the page lays out at scale 1.
+// The toggle has `aria-expanded`, so UI Automation gives it no Invoke pattern (ReferencesSidebar.tsx). Only a typed Enter activates it.
+export async function showReferences(c: Pick<Cdp, "poll" | "evaluate" | "send">, ms: number): Promise<void> {
+  const toggle = (expanded: boolean) => `document.querySelector('button[aria-label="Show references"][aria-expanded=${expanded}]')`;
+  const profile = await c.poll<string | null>(`${TEXT_SCALE} === '' ? null : document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`, (v) => v !== null, ms);
+  if (profile === null) throw new Error(`no layout profile after ${ms} ms`);
+  if (profile !== "constrained") return;
+  if (!(await c.poll<boolean>(`${toggle(false)} !== null`, (v) => v, ms))) throw new Error(`no collapsed Show references toggle after ${ms} ms`);
+  if (!(await c.evaluate<boolean>(`(() => { const b = ${toggle(false)}; b?.focus(); return b !== null && document.activeElement === b; })()`))) throw new Error("the Show references toggle did not take the focus");
+  for (const params of keyEvents("Enter", 0, { typed: true })) await c.send("Input.dispatchKeyEvent", params);
+  if (!(await c.poll<boolean>(`${toggle(true)} !== null`, (v) => v, ms))) throw new Error(`the References section did not open within ${ms} ms`);
+}
+
+// Page code: `inside(rect)` holds when a client rectangle lies in the window. `innerWidth` and `innerHeight` are whole numbers, but at 125 % scaling the viewport is not.
+// index.css gives the root `height: 100%` and `overflow: hidden`, so the root rectangle is the exact viewport.
+export const INSIDE_WINDOW = "const inside = (b) => { const w = document.documentElement.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= w.right && b.bottom <= w.bottom; };";
+
+export const REDUCED_MOTION = "matchMedia('(prefers-reduced-motion: reduce)').matches";
+
 export async function connectPage(port: number, ms: number): Promise<Cdp> {
   let url: string | undefined;
   let socketUrl: string | undefined;
@@ -331,5 +369,45 @@ export async function connectPage(port: number, ms: number): Promise<Cdp> {
     for (const params of keyEvents(name, modifiers, { commands })) await send("Input.dispatchKeyEvent", params);
   }
 
-  return { url: url!, send, evaluate, poll, key, on, close: () => ws.close() };
+  // The target list can name the application address while the page still holds `about:blank`. A navigation during the read fails that read.
+  for (const end = performance.now() + ms; ; await Bun.sleep(POLL_MS)) {
+    let state: unknown;
+    try {
+      state = await evaluate<string>("location.origin");
+      if (state === PAGE_ORIGIN) break;
+    } catch (error) {
+      state = error;
+    }
+    if (performance.now() >= end) {
+      ws.close();
+      throw new Error(`the page on port ${port} is not at ${PAGE_ORIGIN} within ${ms} ms: ${String(state)}`);
+    }
+  }
+  // T434: the value goes into the record of each run. A page that gives none fails the run.
+  let reducedMotion: unknown;
+  try {
+    reducedMotion = await evaluate<unknown>(REDUCED_MOTION);
+    if (typeof reducedMotion !== "boolean") throw new Error(`the page on port ${port} gave no prefers-reduced-motion value: ${JSON.stringify(reducedMotion)}`);
+  } catch (error) {
+    ws.close();
+    throw error;
+  }
+  console.log(`RECORD page on port ${port}: prefers-reduced-motion=${reducedMotion ? "reduce" : "no-preference"}`);
+  return { url: url!, reducedMotion, send, evaluate, poll, key, on, close: () => ws.close() };
+}
+
+export type Place = { x: number; y: number; width: number; height: number; dpr: number };
+const PLACE_MS = 10_000;
+// A part of the page that arrives late can move an element. The picture counts only when each element has the same position before and after it.
+export async function stillPicture(c: Pick<Cdp, "send" | "evaluate">, label: string, targets: readonly [string, string][]): Promise<{ data: string; places: (Place | null)[] }> {
+  const place = () => c.evaluate<(Place | null)[]>(`[${targets.map(([, expression]) => `(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`).join(",")}]`);
+  const end = performance.now() + PLACE_MS;
+  for (let places = await place(); ; ) {
+    const { data } = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
+    const after = await place();
+    if (JSON.stringify(after) === JSON.stringify(places)) return { data, places };
+    console.log(`MOVED ${label}: ${JSON.stringify(places)} then ${JSON.stringify(after)}`);
+    if (performance.now() >= end) throw new Error(`an element moved for ${PLACE_MS} ms: ${label}`);
+    places = after;
+  }
 }

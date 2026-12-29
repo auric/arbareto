@@ -15,7 +15,7 @@ import { faGit, write } from "./file-actions-fixtures";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { workingFileDigests } from "./git-oracle";
 import { copyRepo, gitPath, gitPathOf, mutationFrames, outcome, readOk, SUCCEEDED, TIMEOUT_MS, until, withService } from "./hunk-harness";
-import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, type Capability, type RegistrationResult, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
+import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, ownMs, type Capability, type RegistrationResult, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
 
 for (const module of ["revert", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -332,7 +332,11 @@ describe("revert all unstaged changes: refusals (data-model §7, spec FR-026, FR
         expect(outcome(await run(service, r, reviewed.workbenchToken))).toEqual(SUCCEEDED);
         // The double runner records every frame and call. Production keeps no such record.
         for (const value of Object.values(service.runner)) if (Array.isArray(value)) value.length = 0;
-        for (let i = 0; i < 3; i++) Bun.gc(true);
+        // JSC can hold the scope of the ended run (`plans`, `names`) until the current event loop turn ends. Only a leak stays after a turn.
+        for (let i = 0; i < 3; i++) {
+          await new Promise((next) => setImmediate(next));
+          Bun.gc(true);
+        }
         arrays.push(heapStats().objectTypeCounts.Array ?? 0);
       }
       expect(arrays[2]! - arrays[1]!).toBeLessThan(count / 2);
@@ -363,7 +367,7 @@ describe("revert all unstaged changes: Cancel and the per-file outcomes (plan.md
         await service.cancel(await service.operationId(requestId));
         const done = await service.response<RevertRun>(requestId);
         expect(RunWorkbenchResult.safeParse(done.result).success).toBe(true);
-        expect(service.responseAt.get(requestId)! - canceledAt).toBeLessThan(CANCEL_MS);
+        expect(ownMs(service, canceledAt, service.responseAt.get(requestId)!, 1)).toBeLessThan(CANCEL_MS);
         // Plan.md D10: the first file reverted, the held write stopped before it wrote, and the third file got no request.
         expect({ state: done.state, code: done.code, counts: done.result?.counts, files: done.result?.files }).toEqual({
           state: "failed-with-effects",

@@ -357,7 +357,7 @@ export function createFileTools(o: FileToolsOptions) {
     // Spec FR-013: `git-diff(1)` `--quiet` exits 0 for equal sides and 1 for different sides. Every check runs before any tool starts.
     for (const f of files) {
       if (f.quiet === undefined) continue;
-      const tail = createTailCollector("plain");
+      const tail = createTailCollector("plain", w.repositoryId);
       const exit = await o.runner.run({ operationId, context: contextOf(w), arguments: f.quiet, environmentPolicy: "read", limits: { deadlineMs: GIT_PROCESS_DEADLINE_MS }, stdout: createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), stderr: tail, signal });
       if (signal.aborted) return { kind: "canceled" };
       if (exit.deadline !== undefined) return { kind: "deadline" };
@@ -373,7 +373,7 @@ export function createFileTools(o: FileToolsOptions) {
     const child = async (args: string[]): Promise<{ exit: GitExit | null; refused?: ErrorCode; tail: string }> => {
       open++;
       report();
-      const stderr = createTailCollector("plain");
+      const stderr = createTailCollector("plain", w.repositoryId);
       try {
         // Plan.md D3: a closed stdin and the ceiling alone, as for `mergetool`. Each child of the operation shares its one Job.
         const exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: "difftool", limits: { ceilingMs: SUBMODULE_UPDATE_CEILING_MS }, stdout: createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), stderr, signal });

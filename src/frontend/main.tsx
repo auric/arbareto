@@ -5,13 +5,15 @@ import { Suspense, use, useEffect, useLayoutEffect, useState, useSyncExternalSto
 import { createRoot } from "react-dom/client";
 import { ChangesPaneMount, ComparisonViewMount, HistoryViewMount, Workbench } from "./app/Workbench";
 import { createBridge, type BridgeResponse, type OnProgress, type ProgressEvent } from "./bridge";
-import { BootView, bootActions, markBootView, type Environment } from "./boot/BootView";
+import { BootView, bootActions, gitSaveFailed, markBootView, type Environment } from "./boot/BootView";
+import { applyFonts, fontsOf, scaleFonts } from "./layout/fonts";
 import { createTextScale } from "./layout/text-scale";
 import "./index.css";
 
 let sessionChanged = () => {};
 // The capability grants no `unlisten`, so the bridge must exist once for the page life, outside React.
 const textScale = createTextScale(document.documentElement);
+textScale.subscribe(() => scaleFonts(textScale.current()));
 // Feature 027 data-model §4: the renderer keeps only the latest background result. A new service session has no result yet.
 let background: unknown = null;
 const backgroundListeners = new Set<() => void>();
@@ -32,6 +34,11 @@ const load = () => ({
   environment: bridge.getEnvironment(),
   hasSession: bridge.currentSession().then((response) => {
     textScale.session(response);
+    // A failed read keeps the default fonts. Settings > Appearance shows the failure.
+    void bridge.readToolSettings().then(({ result }) => {
+      const fonts = fontsOf(result);
+      if (fonts !== null) applyFonts(fonts);
+    });
     return response.state === "succeeded";
   }),
 });
@@ -61,7 +68,11 @@ function App() {
   const [session, setSession] = useState(0);
   const scale = useSyncExternalStore(textScale.subscribe, textScale.current);
   const backgroundFetch = useSyncExternalStore(subscribeBackground, () => background);
-  const reload = () => setView(load());
+  const [gitUnsaved, setGitUnsaved] = useState(false);
+  const reload = (chosen?: BridgeResponse) => {
+    if (chosen !== undefined) setGitUnsaved(gitSaveFailed(chosen));
+    setView(load());
+  };
   useEffect(() => {
     sessionChanged = ready === null ? reload : () => setSession((n) => n + 1);
   }, [ready]);
@@ -92,6 +103,7 @@ function App() {
         restored={ready.restored}
         restoreProgress={ready.restoreProgress}
         session={session}
+        gitSaveFailed={gitUnsaved}
         onSelectGit={selectGit}
         onEnvironment={onEnvironment}
         ChangesPane={ChangesPaneMount}
@@ -109,7 +121,7 @@ function App() {
   );
 }
 
-function Boot({ view, reload, onPass }: { view: { environment: Promise<BridgeResponse>; hasSession: Promise<boolean> }; reload: () => void; onPass: (environment: Environment) => void }) {
+function Boot({ view, reload, onPass }: { view: { environment: Promise<BridgeResponse>; hasSession: Promise<boolean> }; reload: (chosen?: BridgeResponse) => void; onPass: (environment: Environment) => void }) {
   const result = use(view.environment);
   const session = use(view.hasSession);
   const pass = passed(result);

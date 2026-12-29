@@ -81,7 +81,8 @@ const KIND_LIMIT = (e: Pick<Entry, "kind" | "status">): string | null =>
   e.kind === "submodule" ? LIMITATION_TEXT.submodule : e.kind === "link" ? LIMITATION_TEXT.symlink : e.status === "type-changed" ? LIMITATION_TEXT.type : null;
 const VERSION_LIMIT = (e: Entry): string | null => (e.status === "deleted" ? T.deleted : e.kind === "submodule" ? LIMITATION_TEXT.submodule : e.kind === "link" ? LIMITATION_TEXT.symlink : null);
 
-const strict = new TextDecoder("utf-8", { fatal: true });
+// `ignoreBOM` keeps a leading U+FEFF, which is part of the name.
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const count = new Intl.NumberFormat("en-US");
 /** The path as strict UTF-8, or null. */
 export function utf8Path(pathBytes: string): string | null {

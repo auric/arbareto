@@ -419,22 +419,64 @@ caseTest(TASK, "contract Δ3: a key outside FR-060 and the effective tools, a re
   expect(digests(f)).toEqual(before);
 }, TIMEOUT_MS);
 
+// Control: lock only `http.proxy` in `configView`.
+caseTest(TASK, "contract §7: a value that the redaction changes is read-only in its scope, so no save writes `<redacted>` over it", SHELL, async () => {
+  const f = build("config-xdg");
+  const stored: [string, string][] = [["commit.template", "https://user:SAMPLE@host.invalid/t"], ["core.editor", "edit --server ssh://SAMPLE%40host.invalid/x"], ["merge.tool", "canary"], ["mergetool.canary.cmd", "tool https:///user:SAMPLE@host.invalid/x"]];
+  for (const [key, v] of stored) git(f, ["config", "set", "--local", key, v]);
+  const before = digests(f);
+  await withConfig("t050-redacted", f, async (service) => {
+    const { r, gitInstallationId } = await open(service, f.repo);
+    const s = await settings(service, gitInstallationId, f, r.repositoryId);
+    const from = service.runner.calls.length;
+    for (const [key, v] of stored) {
+      const redacted = v.includes("SAMPLE");
+      const shown = value(s, key).scopes.local[0]!.value!;
+      expect({ key, redacted: shown !== v, readOnly: value(s, key).readOnly }).toEqual({ key, redacted, readOnly: { local: redacted ? "credentials-in-value" : null, global: null } });
+      // The page starts its field with the shown value, so an edit carries the redaction.
+      if (redacted) expect({ key, ...refusal(await review(service, r, save("local", [{ key, value: `${shown} --wait` }]))) }).toEqual({ key, state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "credentials-in-value" } });
+    }
+    expect(writes(service, from)).toEqual([]);
+  });
+  expect(digests(f)).toEqual(before);
+}, TIMEOUT_MS);
+
+caseTest(TASK, "contract §7: the stall notice of a save keeps its command, except when an argument holds URL user information", SHELL, async () => {
+  const f = build("config-xdg");
+  await withConfig("t050-stall", f, async (service) => {
+    const { r } = await open(service, f.repo);
+    const isSet = (call: { arguments: readonly string[] }) => call.arguments.includes("config") && call.arguments.includes("set");
+    service.runner.inject.stall = isSet;
+    for (const [key, v, command] of [["core.editor", "vi", true], ["commit.template", "https://user:SAMPLE@host.invalid/t", false]] as const) {
+      const token = (await reviewed(service, r, save("local", [{ key, value: v }]))).workbenchToken;
+      const release = service.runner.holdStart(isSet);
+      const requestId = sendRun(service, r, token);
+      await until(() => (service.progress as { requestId?: string; stalled?: boolean }[]).some((e) => e.requestId === requestId && e.stalled === true), "stalled event");
+      const result = (await service.getOperation(await service.operationId(requestId))).result as { stallRemedy?: { command?: string } };
+      release();
+      await service.response(requestId);
+      expect({ key, command: result.stallRemedy?.command !== undefined, secret: JSON.stringify(result).includes("SAMPLE") }).toEqual({ key, command, secret: false });
+    }
+    service.runner.inject.stall = null;
+  });
+}, TIMEOUT_MS);
+
 caseTest(TASK, "FR-067 and contract §7: the read and the save run no configured program, and no credential or URL user information reaches the result or the log", SHELL, async () => {
   const f = build("config-xdg");
   const editor = canary(f.root, "editor");
   const helper = canary(f.root, "helper");
   const tool = canary(f.root, "tool");
-  for (const [key, v] of [["core.editor", editor.command], ["credential.helper", `!${helper.command}`], ["merge.tool", "canary"], ["mergetool.canary.cmd", tool.command], ["mergetool.canary.path", tool.command], ["commit.template", "https://user:secret@host.invalid/t"]]) git(f, ["config", "set", "--local", key!, v!]);
+  const monitor = canary(f.root, "monitor");
+  for (const [key, v] of [["core.editor", editor.command], ["core.fsmonitor", monitor.command], ["credential.helper", `!${helper.command}`], ["merge.tool", "canary"], ["mergetool.canary.cmd", tool.command], ["mergetool.canary.path", tool.command], ["commit.template", "https://user:secret@host.invalid/t"]]) git(f, ["config", "set", "--local", key!, v!]);
   await withConfig("t050-programs", f, async (service) => {
     const { r, gitInstallationId } = await open(service, f.repo);
     const s = await settings(service, gitInstallationId, f, r.repositoryId);
     expect(value(s, "commit.template").effective?.value).toBe("https://<redacted>@host.invalid/t");
     expect(value(s, "mergetool.canary.cmd").effective?.value).toBe(tool.command);
-    const shown = await reviewed(service, r, save("local", [{ key: "commit.template", value: "t.txt" }, { key: "mergetool.canary.cmd", value: "true" }]));
-    expect(shown.plan.changes[0]!.earlier).toEqual({ origin: "file:.git/config", value: "https://<redacted>@host.invalid/t" });
+    const shown = await reviewed(service, r, save("local", [{ key: "mergetool.canary.cmd", value: "true" }]));
     const response = await service.response<SaveResult>(sendRun(service, r, shown.workbenchToken));
     expect(outcome(response)).toEqual({ state: "succeeded", code: undefined });
     expect(JSON.stringify([s, shown, response, service.log()])).not.toContain("secret");
   });
-  for (const c of [editor, helper, tool]) expect({ log: c.log, exists: existsSync(c.log) }).toEqual({ log: c.log, exists: false });
+  for (const c of [editor, helper, tool, monitor]) expect({ log: c.log, exists: existsSync(c.log) }).toEqual({ log: c.log, exists: false });
 }, TIMEOUT_MS);

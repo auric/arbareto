@@ -203,7 +203,12 @@ mod tests {
         {
             use windows::Networking::Connectivity::NetworkCostType as Raw;
             assert_eq!(
-                [Raw::Unknown.0, Raw::Unrestricted.0, Raw::Fixed.0, Raw::Variable.0],
+                [
+                    Raw::Unknown.0,
+                    Raw::Unrestricted.0,
+                    Raw::Fixed.0,
+                    Raw::Variable.0
+                ],
                 [0, 1, 2, 3]
             );
         }
@@ -255,9 +260,11 @@ mod tests {
 
     #[test]
     fn the_three_flags_pass_through() {
-        for (roaming, over_data_limit, background_restricted) in
-            [(true, false, false), (false, true, false), (false, false, true)]
-        {
+        for (roaming, over_data_limit, background_restricted) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
             let connection = Connection::Cost {
                 cost_type: 1,
                 roaming,

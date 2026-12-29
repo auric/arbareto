@@ -6,6 +6,7 @@ import type { ChangeEntry, RequestOf, SubmoduleChange, SubmoduleWork } from "../
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
+import { labelColumns } from "../layout/fonts";
 import { notInitializedText } from "../submodules/SubmodulesGroup";
 import { NOT_LOCATED_TEXT } from "./limitation-text";
 
@@ -119,7 +120,7 @@ const REPLACED = new Set(["UNKNOWN_TARGET", "REPOSITORY_CHANGED"]);
 
 /**
  * Contract Δ3 "Page cycle" after each complete `readWorkspace` result. At most one page runs.
- * A newer snapshot stops the cycle after its running page. The result of another repository never shows.
+ * A newer snapshot stops the cycle after its running page. An equal full read (contract §8) queues one more cycle after the running one, because a submodule can change without a new `snapshotId`. The result of another repository never shows.
  */
 export function useSubmoduleWork(read: (target: WorkTarget, page: number) => Promise<BridgeResponse>, repositoryId: string | null, snapshot: { snapshotId: string; generation: number } | null): WorkRead | null {
   const [shown, setShown] = useState<{ repositoryId: string; read: WorkRead } | null>(null);
@@ -190,13 +191,15 @@ export function useSubmoduleWork(read: (target: WorkTarget, page: number) => Pro
           f.resume = 0;
           show(c.t, false, new Map(), null, response.code ?? response.state);
         }
-        if (later !== null) return start(later, f.resume);
+        const more = restart || next !== null;
+        if (later !== null && !(more && later.snapshotId === c.t.snapshotId)) return start(later, f.resume);
+        f.due = later;
         if (restart) return start(c.t, 0);
         if (next !== null) run(c, next);
       });
     };
     if (f.running === null) return start(target, f.resume);
-    f.due = f.running.snapshotId === target.snapshotId && f.running.repositoryId === target.repositoryId ? null : target;
+    f.due = target;
   }, [repositoryId, snapshot]);
   return shown !== null && shown.repositoryId === repositoryId ? shown.read : null;
 }
@@ -277,7 +280,6 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
           <Button
             variant="outline"
             size="sm"
-            style={{ height: 24 }}
             disabled={reason !== null || reader === undefined}
             focusableWhenDisabled
             aria-describedby={reason === null ? undefined : reasonId}
@@ -293,7 +295,7 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
         </p>
       )}
       {reasonLine === undefined ? null : <div className="flex shrink-0 px-2 pt-1">{reasonLine}</div>}
-      <dl className="grid shrink-0 gap-x-4 gap-y-1 p-2" style={{ gridTemplateColumns: "96px minmax(0, 1fr)" }}>
+      <dl className="grid shrink-0 gap-x-4 gap-y-1 p-2" style={{ gridTemplateColumns: labelColumns(96) }}>
         {change === null ? null : (
           <>
             <dt className="text-muted-text">Commit</dt>
@@ -346,7 +348,7 @@ function CommitList({ heading, total, list }: { heading: string; total: number; 
       <h3 className="font-semibold">{heading}</h3>
       <ul>
         {list.map((c) => (
-          <li key={c.oid} className="flex items-center gap-4" style={{ height: 20 }}>
+          <li key={c.oid} className="flex items-center gap-4" style={{ height: "calc(20px + var(--grow))" }}>
             <code className="shrink-0">{shortId(c.oid)}</code>{" "}
             <TextTooltip text={c.subject}>
               <span className="min-w-0 truncate">{c.subject}</span>
@@ -354,7 +356,7 @@ function CommitList({ heading, total, list }: { heading: string; total: number; 
           </li>
         ))}
         {more > 0 ? (
-          <li className="text-muted-text" style={{ height: 20 }}>
+          <li className="text-muted-text" style={{ height: "calc(20px + var(--grow))" }}>
             {`and ${count.format(more)} more`}
           </li>
         ) : null}

@@ -5,13 +5,18 @@ import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import * as sync from "../../src/git-service/sync-commands";
 import * as parsers from "../../src/git-service/sync-parsers";
+import { parseRefListing } from "../../src/git-service/sync-review";
+import { changes } from "../../src/git-service/sync";
 
 printOrigin("../../src/git-service/sync-commands.ts", import.meta.dir);
 printOrigin("../../src/git-service/sync-parsers.ts", import.meta.dir);
+printOrigin("../../src/git-service/sync-review.ts", import.meta.dir);
+printOrigin("../../src/git-service/sync.ts", import.meta.dir);
 
 // Contract Δ3 and plan.md D3 to D7: the argv vectors of `sync-commands.ts` (T014).
 
 const L = "--no-lazy-fetch";
+const TODO = ["-c", "rebase.instructionFormat=", "-c", "i18n.logOutputEncoding=UTF-8"];
 const R = [L, "--no-optional-locks"];
 const HEAD = "1".repeat(40);
 const T = "2".repeat(40);
@@ -37,14 +42,33 @@ const READS: [string, string[], string[]][] = [
   ["remote get-url --push --all", sync.pushUrlArgs("origin"), [...R, "remote", "get-url", "--push", "--all", "--", "origin"]],
   ["lease count", sync.leaseCountArgs(T, HEAD, "sha1"), [...R, "rev-list", "--count", T, `^${HEAD}`]],
   ["lease subjects", sync.leaseCommitsArgs(T, HEAD, "sha1"), [...R, "rev-list", "--max-count=100", T, `^${HEAD}`]],
-  ["sync refs listing", sync.syncRefsArgs(), [...R, "for-each-ref", "--format=%(refname)%00%(objectname)"]],
-  ["ahead and behind count", sync.aheadBehindArgs("4".repeat(64), U, "sha256"), [...R, "rev-list", "--left-right", "--count", `${"4".repeat(64)}...${U}`]],
+  ["sync refs listing", sync.syncRefsArgs(), [...R, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)"]],
+  ["ahead and behind count", sync.aheadBehindArgs("4".repeat(64), U, "sha256"), [...R, "rev-list", "--left-right", "--count", `${"4".repeat(64)}...${U}`, "--"]],
   ["skip REBASE_HEAD exists", sync.rebaseHeadExistsArgs(), [...R, "show-ref", "--exists", "REBASE_HEAD"]],
   ["skip REBASE_HEAD object ID", sync.rebaseHeadArgs(), [...R, "show-ref", "--verify", "REBASE_HEAD"]],
   ["skip CHERRY_PICK_HEAD exists", sync.rebaseHeadExistsArgs("CHERRY_PICK_HEAD"), [...R, "show-ref", "--exists", "CHERRY_PICK_HEAD"]],
   ["skip CHERRY_PICK_HEAD object ID", sync.rebaseHeadArgs("CHERRY_PICK_HEAD"), [...R, "show-ref", "--verify", "CHERRY_PICK_HEAD"]],
+  ["stop AUTO_MERGE exists", sync.rebaseHeadExistsArgs("AUTO_MERGE"), [...R, "show-ref", "--exists", "AUTO_MERGE"]],
+  ["stop tracked status", sync.stopStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash", "--no-renames"]],
+  ["stopped merge again", sync.stepAgainArgs(null, "MERGE_HEAD"), [...R, "merge-tree", "--write-tree", "-z", "--no-messages", "HEAD", "MERGE_HEAD"]],
+  ["stopped cherry-pick again", sync.stepAgainArgs("CHERRY_PICK_HEAD^1", "CHERRY_PICK_HEAD"), [...R, "merge-tree", "--write-tree", "-z", "--no-messages", "--merge-base=CHERRY_PICK_HEAD^1", "HEAD", "CHERRY_PICK_HEAD"]],
+  [
+    "paths of a merge without its drivers",
+    sync.stepAgainArgs(null, "refs/heads/topic", { drivers: ["a.b c", "Übung"], apart: "C:/repo/.git" }),
+    [...R, "-C", "C:/repo/.git", "--git-dir=.", "-c", "attr.tree=HEAD", "-c", "merge.a.b c.driver=exit 1", "-c", "merge.Übung.driver=exit 1", "merge-tree", "--write-tree", "-z", "--no-messages", "HEAD", "refs/heads/topic"],
+  ],
+  ["the pick again with the names of a stash", sync.stepAgainArgs("a", "b", { ours: "c", noReplace: true }), [...R, "--no-replace-objects", "merge-tree", "--write-tree", "-z", "--no-messages", "--merge-base=a", "c", "b"]],
+  ["attributes that HEAD does not hold", sync.attributesStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignored", "--ignore-submodules=all", "--no-show-stash", "--no-renames", "--", ":(glob,icase)**/.gitattributes"]],
+  ["paths of HEAD", sync.headPathsArgs(), [...R, "ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"]],
+  ["attributes files of the index", sync.attributeFilesArgs(), [...R, "ls-files", "-v", "-z", "--cached", "--modified", "--", ":(glob,icase)**/.gitattributes"]],
+  ["programs of a merge", sync.mergeProgramsArgs(), [...R, "config", "get", "--all", "--show-names", "-z", "--regexp", "^(merge\\.(.*\\.driver|renormalize)|filter\\..*\\.(clean|smudge|process)|core\\.attributesfile|attr\\.tree)$"]],
+  ["merge bases", sync.mergeBasesArgs("refs/heads/topic"), [...R, "merge-base", "--all", "HEAD", "refs/heads/topic"]],
+  ["index changes against a tree", sync.indexChangesArgs("a".repeat(40), "sha1"), [...R, "diff-index", "--cached", "-z", "--name-only", "--no-renames", "--ignore-submodules=dirty", "a".repeat(40), "--"]],
+  ["hand edits in unmerged files", sync.conflictEditsArgs(), [...R, "diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=dirty", "AUTO_MERGE", "--"]],
+  ["IDs and parents of the todo commits", sync.commitParentsArgs(), [...R, "rev-list", "--no-walk=unsorted", "--parents", "--stdin"]],
+  ["options of a sequence", sync.stdinConfigArgs(), [...R, "config", "--file", "-", "--no-includes", "--null", "--list"]],
   ["changed working files", sync.worktreeChangesArgs(), [...R, "diff-files", "--name-only", "-z", "--no-relative"]],
-  ["continue index listing", sync.indexStageArgs(), [...R, "ls-files", "--stage", "-z"]],
+  ["continue index listing", sync.indexStageArgs(), [...R, "-c", "core.fsmonitor=false", "ls-files", "--stage", "-z"]],
   ["Git-resolved path", sync.gitPathArgs("index.lock"), [...R, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"]],
   ["merge message preview", sync.mergeMessageArgs(), [...R, "fmt-merge-msg"]],
 ];
@@ -70,6 +94,8 @@ const WRITES: [string, string[], string[]][] = [
     [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", `--force-with-lease=refs/heads/trunk:${T}`, "--", "origin", "refs/heads/main:refs/heads/trunk"],
   ],
   ["fast-forward", sync.fastForwardArgs("refs/remotes/origin/main"), [L, "merge", "--ff-only", "--no-autostash", "refs/remotes/origin/main"]],
+  ["guarded fast-forward", sync.fastForwardArgs("refs/remotes/origin/main", true), [L, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "refs/remotes/origin/main"]],
+  ["guarded merge", sync.mergeArgs("refs/remotes/origin/main", null, null, true), [L, "merge", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "refs/remotes/origin/main"]],
   ["merge --ff", sync.mergeArgs("refs/remotes/origin/main", "--ff", null), [L, "merge", "--no-edit", "--no-autostash", "--ff", "refs/remotes/origin/main"]],
   ["merge --no-ff", sync.mergeArgs("refs/remotes/origin/main", "--no-ff", null), [L, "merge", "--no-edit", "--no-autostash", "--no-ff", "refs/remotes/origin/main"]],
   ["merge without ff option", sync.mergeArgs("refs/remotes/origin/main", null, null), [L, "merge", "--no-edit", "--no-autostash", "refs/remotes/origin/main"]],
@@ -79,14 +105,19 @@ const WRITES: [string, string[], string[]][] = [
     [L, "merge", "--no-edit", "--no-autostash", "--no-ff", "--no-log", "-m", "Merge remote-tracking branch 'origin/main'\n", "refs/remotes/origin/main"],
   ],
   ["Mark resolved blob", sync.hashWriteArgs("dir/-a b.txt"), [L, "hash-object", "-w", "--", "dir/-a b.txt"]],
-  ["rebase", sync.rebaseArgs("refs/remotes/origin/main", false), [L, "rebase", "--no-autostash", "--fork-point", "refs/remotes/origin/main"]],
-  ["rebase --rebase-merges", sync.rebaseArgs("refs/remotes/origin/main", true), [L, "rebase", "--no-autostash", "--fork-point", "--rebase-merges", "refs/remotes/origin/main"]],
-  ["abort a merge", sync.abortArgs("merging"), [L, "merge", "--abort"]],
+  ["rebase", sync.rebaseArgs("refs/remotes/origin/main", false), [L, ...TODO, "rebase", "--no-autostash", "--fork-point", "refs/remotes/origin/main"]],
+  ["rebase --rebase-merges", sync.rebaseArgs("refs/remotes/origin/main", true), [L, ...TODO, "rebase", "--no-autostash", "--fork-point", "--rebase-merges", "refs/remotes/origin/main"]],
+  ["abort a merge", sync.abortArgs("merging"), [L, "-c", "submodule.recurse=false", "merge", "--abort"]],
   ["abort a rebase", sync.abortArgs("rebasing"), [L, "rebase", "--abort"]],
   ["continue a merge", sync.continueArgs("merging"), [L, "commit", "--quiet"]],
   ["continue a rebase", sync.continueArgs("rebasing"), [L, "rebase", "--continue"]],
+  ["paths that a reset to HEAD restores", sync.restoredPathsArgs(null, false, false, "sha1"), [...R, "diff-index", "--cached", "-R", "-z", "--raw", "--no-renames", "--diff-filter=A", "--ignore-submodules=dirty", "HEAD", "--"]],
+  ["paths that a hard reset restores or gives another type", sync.restoredPathsArgs(null, true, true, "sha1"), [...R, "diff-index", "-R", "-z", "--raw", "--no-renames", "--diff-filter=AT", "--ignore-submodules=dirty", "HEAD", "--"]],
+  ["hashes of working files", sync.fileHashesArgs(), [...R, "hash-object", "--stdin-paths"]],
   ["skip", sync.skipArgs("rebasing"), [L, "rebase", "--skip"]],
-  ["skip a cherry-pick sequence", sync.skipArgs("cherry-picking"), [L, "cherry-pick", "--skip"]],
+  ["quit a sequence", sync.quitArgs(false), [L, "cherry-pick", "--quit"]],
+  ["quit a rebase", sync.quitArgs(true), [L, "rebase", "--quit"]],
+  ["skip a cherry-pick sequence", sync.skipArgs("cherry-picking"), [L, "-c", "submodule.recurse=false", "cherry-pick", "--skip"]],
   ["clone", sync.cloneArgs("https://example.test/team/tool.git", "D:\\src\\tool"), [L, "clone", "--progress", "--no-recurse-submodules", "--", "https://example.test/team/tool.git", "D:\\src\\tool"]],
 ];
 
@@ -264,5 +295,33 @@ describe("the REBASE_HEAD read of the skip review", () => {
     ];
     for (const text of malformed) expect(parse(text)).toBeNull();
     expect(parse(`${SHA1} REBASE_HEAD\n`, "sha256")).toBeNull();
+  });
+});
+
+// T099: the sync refs listing `%(refname) NUL %(objectname) NUL %(symref) LF`, and the effect compare of a symbolic ref by its target.
+describe("sync refs listing (T099)", () => {
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const listing = (text: string) => parseRefListing(Buffer.from(text, "latin1"), "sha1");
+
+  test("exactly three fields per line", () => {
+    expect(listing(`refs/heads/main\0${A}\0\nrefs/remotes/o/HEAD\0${A}\0refs/remotes/o/main\n`)).toEqual({
+      oids: new Map([["refs/heads/main", A], ["refs/remotes/o/HEAD", A]]),
+      targets: new Map([["refs/remotes/o/HEAD", "refs/remotes/o/main"]]),
+    });
+    expect(listing(`refs/heads/main\0${A}\n`)).toBeNull();
+    expect(listing(`refs/heads/main\0${A}\0\0\n`)).toBeNull();
+  });
+
+  test("a symbolic ref changes only with its target, its creation, or its deletion", () => {
+    const of = (text: string) => listing(text)!;
+    const before = of(`refs/remotes/o/HEAD\0${A}\0refs/remotes/o/main\nrefs/remotes/o/main\0${A}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    const moved = of(`refs/remotes/o/HEAD\0${B}\0refs/remotes/o/main\nrefs/remotes/o/main\0${B}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    expect(changes(before, moved).map((c) => c.ref)).toEqual(["refs/remotes/o/main"]);
+    const retargeted = of(`refs/remotes/o/HEAD\0${A}\0refs/remotes/o/topic\nrefs/remotes/o/main\0${A}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    expect(changes(before, retargeted)).toEqual([{ ref: "refs/remotes/o/HEAD", oldObjectId: A, newObjectId: A }]);
+    const gone = of(`refs/remotes/o/main\0${A}\0\nrefs/remotes/o/topic\0${A}\0\n`);
+    expect(changes(gone, before).map((c) => c.ref)).toEqual(["refs/remotes/o/HEAD"]);
+    expect(changes(before, gone).map((c) => c.ref)).toEqual(["refs/remotes/o/HEAD"]);
   });
 });

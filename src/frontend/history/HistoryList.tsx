@@ -4,24 +4,25 @@
 import { Archive01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark01Icon, Calendar03Icon, Cancel01Icon, CloudIcon, File01Icon, GitBranchIcon, GitMergeIcon, NextIcon, Search01Icon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, UserIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
-import { HISTORY_FIND_PREFIX_UNITS, HISTORY_VIEW_COMMITS } from "../../contracts/limits";
+import { HISTORY_FIND_PREFIX_UNITS, HISTORY_VIEW_COMMITS, PICK_COMMITS } from "../../contracts/limits";
 import { CopyButton, unknownFormText, unknownReadText } from "../app/RepositoryStates";
 import { WarningIcon } from "../app/NoticeBand";
 import { Button } from "../components/ui/button";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
-import { metrics, type Density, type Profile } from "../layout/profiles";
+import { useFontChanges } from "../layout/fonts";
+import { metrics, type Density } from "../layout/profiles";
 import type { TrackLabel } from "../state/tracking";
 import { KEYS, scopedAction } from "../keyboard/shortcuts";
 import { shortRef } from "../refs/ReferencesSidebar";
-import { SPECIAL_ROWS, type FindOutcome, type Head, type HistoryView, type NavNotice, type Scope, type SearchState, type ViewRow } from "../state/history-view";
+import { SPECIAL_ROWS, type FindOutcome, type Head, type HistoryState, type HistoryView, type NavNotice, type Scope, type SearchState, type ViewRow } from "../state/history-view";
 import { canBack, canForward } from "../state/navigation";
 import { FilterOptions } from "./FilterOptions";
 import { GoToCommit } from "./GoToCommit";
 import { fieldRefusal, NAV } from "./nav-texts";
 import { BOUNDARY_TEXT, columnWidth, LANE_SPACING, ViewCell, WorkingLineCell } from "./AncestryCell";
 import { INVALID_UTF8_TEXT, LOCAL_DATE } from "./CommitDetails";
-import { LABEL as BISECT_LABEL, LABEL_NAME as BISECT_LABEL_NAME } from "./bisect-texts";
+import { BISECT_KINDS, isBisect, LABEL as BISECT_LABEL, LABEL_NAME as BISECT_LABEL_NAME } from "./bisect-texts";
 import { CMP, COMMIT_ANNOUNCE } from "./commit-texts";
 import { countText, HistoryFilter } from "./HistoryFilter";
 import { branchName, INDEX_ROW, LIMIT_TEXT, specialParts, WORKING_ROW, type Counted } from "./HistoryView";
@@ -58,6 +59,9 @@ export function revealTop(item: number, virtualTop: number, rowHeight: number, c
   return Math.max(0, Math.min(next, total * rowHeight - clientHeight));
 }
 
+/** 001 plan.md "Document the shell": in the wide profile, the width beside the sidebar is at least 768 DIPs. A narrower list hides the author and the date. */
+const AUTHOR_DATE_MIN = 768;
+
 const fmt = new Intl.NumberFormat("en-US");
 const commits = (n: number) => `${fmt.format(n)} ${n === 1 ? "commit" : "commits"}`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -83,6 +87,9 @@ const NO_EARLIER = "No earlier matching commit";
 const TEXT_LIMIT = "Commit object larger than 256 KiB";
 const RESTART = "The shown rows stay, but no more rows load. Refresh to start a new history list.";
 const LOADING = "Loading…";
+// Feature 017 FR-054, and plan.md D12 G40c.
+const PICK_LIMIT = `A selection holds at most ${PICK_COMMITS} commits. The selection did not change.`;
+const PICKED = (n: number) => `${n} commits selected.`;
 /** UI Events KeyboardEvent key values: the modifier keys and the dead key. They give no character by themselves. */
 const NO_CHARACTER_KEYS = new Set(["Alt", "AltGraph", "CapsLock", "Control", "Fn", "FnLock", "Hyper", "Meta", "NumLock", "ScrollLock", "Shift", "Super", "Symbol", "SymbolLock", "Dead"]);
 
@@ -95,8 +102,9 @@ function staleText({ code, reason }: { code: string; reason?: string }): string 
   if (code === "GIT_FAILED") return "Git failed while it read the history.";
   if (code === "REPOSITORY_UNAVAILABLE") return "Git cannot read the object store of this repository.";
   if (code === "UNKNOWN_TARGET" || code === "STATE_UNKNOWN" || code === "SERVICE_UNAVAILABLE") return "The Git service restarted, so this history list ended.";
-  return `Arbareto cannot continue this history list: ${code}.`;
+  return cannotContinue(code);
 }
+const cannotContinue = (code: string) => `Arbareto cannot continue this history list: ${code}.`;
 
 /** Contract Δ3 `OUTPUT_LIMIT` reasons. */
 function limitText(reason: string): string {
@@ -114,7 +122,6 @@ export function refusedText(search: Pick<SearchState, "code" | "reason" | "found
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "date-range") return NAV.dateOrder;
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "date-bounds") return NAV.dateBounds;
   if (search.code === "DATE_FILTER_UNSUPPORTED") return NAV.dateUnsupported;
-  if (search.code === "WSL_UNSUPPORTED") return NAV.wslUnsupported;
   if (search.code === "UNSUPPORTED_FILTER_TEXT") {
     // `filter-text.ts`: reason `length` with a found character is text that is not well-formed. Without one, it is the byte bound.
     const what =
@@ -139,6 +146,8 @@ export function refusedText(search: Pick<SearchState, "code" | "reason" | "found
 /** Feature 019 FR-014: the notice text of a target that the shown list does not hold. */
 function noticeText(notice: NavNotice): string {
   if (notice.kind === "running") return NAV.running;
+  if (notice.kind === "pickLimit") return PICK_LIMIT;
+  if (notice.kind === "noCommit") return NAV.notResolved(notice.name);
   return notice.limit ? NAV.limit(shortId(notice.oid)) : NAV.missing(shortId(notice.oid));
 }
 const CAUSE_ACTION = { scope: NAV.showAllBranches, firstParent: NAV.showAllParents, filter: NAV.clearFilter } as const;
@@ -176,6 +185,107 @@ export function NavNoticeNote({ view, bindButton, live = false }: { view: Histor
   );
 }
 
+type Progress = { text: string; count: string | null; cancel(): void };
+type BindButton = (element: HTMLElement | null) => () => void;
+const loadProgress = (load: NonNullable<HistoryState["load"]>, view: HistoryView): Progress => ({ text: load.kind === "end" ? "Loading all commits…" : load.kind === "oid" ? "Loading commits up to the selected commit…" : "Loading more commits…", count: `${fmt.format(load.rows)} loaded`, cancel: view.stopLoad });
+const loadFailureText = (failure: NonNullable<HistoryState["loadFailure"]>) => `Loading more commits stopped: ${failure.code}.`;
+
+function ProgressRow({ progress, bindButton }: { progress: Progress; bindButton: BindButton }) {
+  return (
+    <p className="flex items-center gap-2">
+      <span>{progress.text}</span>
+      {progress.count === null ? null : <span className="num text-muted-text">{progress.count}</span>}
+      <Button ref={bindButton} variant="outline" size="sm" onClick={progress.cancel}>
+        Cancel
+      </Button>
+    </p>
+  );
+}
+
+/** The notes of a failed open, an ended view, and a stopped load. `listed` is false when no list shows that can scroll. */
+function failureNotes(state: HistoryState, view: HistoryView, bindButton: BindButton, listed = true): ReactNode[] {
+  const again = listed ? " Scroll to the end of the loaded rows to try again." : "";
+  const notes: ReactNode[] = [];
+  if (state.openFailure !== null)
+    notes.push(
+      <p key="open" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>{state.openFailure.code === "OUTPUT_LIMIT" && state.openFailure.reason !== undefined ? limitText(state.openFailure.reason) : state.openFailure.code === null ? unknownReadText("The history") : `Arbareto cannot open the history: ${state.openFailure.code}.`}</span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={() => void view.refresh()}>
+          Refresh
+        </Button>
+      </p>,
+    );
+  if (state.stale !== null)
+    notes.push(
+      <p key="stale" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>
+          {staleText(state.stale)} {RESTART}
+        </span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={() => void view.refresh()}>
+          Refresh
+        </Button>
+      </p>,
+    );
+  if (state.place?.state === "failed")
+    notes.push(
+      <p key="place" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>{cannotContinue(state.place.code)}</span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={() => void view.refresh()}>
+          Refresh
+        </Button>
+      </p>,
+    );
+  if (state.loadFailure !== null)
+    notes.push(
+      <p key="load-failure" className="flex items-center gap-2">
+        <WarningIcon />
+        <span>{`Loading more commits stopped: ${state.loadFailure.code}${state.loadFailure.reason === undefined ? "" : ` ${state.loadFailure.reason}`}.${again}`}</span>
+        <Button ref={bindButton} variant="outline" size="sm" onClick={view.retry}>
+          Retry
+        </Button>
+      </p>,
+    );
+  if (state.deadline !== null)
+    notes.push(
+      <div key="deadline" className="flex flex-wrap items-center gap-2">
+        <WarningIcon />
+        <span>{`Loading more commits stopped after 120 seconds.${again} ${state.deadline.text}`}</span>
+        {state.deadline.command === null ? null : (
+          <>
+            <code className="break-all">{state.deadline.command}</code>
+            <CopyButton text={state.deadline.command}>Copy command</CopyButton>
+          </>
+        )}
+      </div>,
+    );
+  return notes;
+}
+
+/** The FR-014 notice, the load row, and the failure notes for a view that hides the History list. */
+export function HiddenListNotes({ view, bindButton }: { view: HistoryView; bindButton: BindButton }) {
+  const state = useSyncExternalStore(view.subscribe, view.getState);
+  const notes = failureNotes(state, view, bindButton, false);
+  const progress = state.load === null ? null : loadProgress(state.load, view);
+  const announce = [state.stale === null ? null : staleText(state.stale), state.place?.state === "failed" ? cannotContinue(state.place.code) : null, state.loadFailure === null ? null : loadFailureText(state.loadFailure), progress?.text ?? null];
+  return (
+    <>
+      <NavNoticeNote view={view} bindButton={bindButton} live />
+      {notes.length === 0 && progress === null ? null : (
+        <div className="flex shrink-0 flex-col gap-1 px-2 py-1">
+          {notes}
+          {progress === null ? null : <ProgressRow progress={progress} bindButton={bindButton} />}
+        </div>
+      )}
+      <p role="status" className="sr-only">
+        {announce.filter((t) => t !== null).join(" ")}
+      </p>
+    </>
+  );
+}
+
 // plan.md "History graph design": label kinds in this order. Feature 002 adds the stash (contract Δ3).
 const LABEL_KINDS: { kind: ViewRow["labels"][number]["kind"]; label: string }[] = [
   { kind: "branch", label: "Branches" },
@@ -193,8 +303,6 @@ const LABEL_ICON: Record<ViewRow["labels"][number]["kind"], IconSvgElement> = {
   "bisect-good": ThumbsUpIcon,
   "bisect-skip": NextIcon,
 };
-const BISECT_KINDS = ["bisect-bad", "bisect-good", "bisect-skip"] as const;
-const isBisect = (kind: string): kind is (typeof BISECT_KINDS)[number] => (BISECT_KINDS as readonly string[]).includes(kind);
 /** A kind from a newer service has no icon here. Its label still shows its name. */
 const iconOf = (kind: string): IconSvgElement | undefined => (Object.hasOwn(LABEL_ICON, kind) ? LABEL_ICON[kind as keyof typeof LABEL_ICON] : undefined);
 const chipText = (label: { kind: string; name: string }) => (isBisect(label.kind) ? BISECT_LABEL[label.kind] : label.name);
@@ -217,13 +325,14 @@ type Tracking = ReadonlyMap<string, TrackLabel>;
 const countOf = (label: ViewRow["labels"][number], tracking: Tracking | undefined) => (label.kind === "branch" ? (tracking?.get(label.name) ?? null) : null);
 
 type Label = ViewRow["labels"][number];
-/** Feature 004 spec FR-014: the branch menu of a local or remote-tracking branch label. */
-type LabelMenu = (label: Label, anchor: HTMLElement, byKey?: boolean) => void;
+/** Feature 004 spec FR-014 and feature 017 spec FR-001: the menu of a branch or tag label. `commit` is the commit of its row. Only a tag label gives `delete`, the Del key. */
+type LabelMenu = (label: Label, commit: string, action: "menu" | "delete", anchor: HTMLElement, byKey?: boolean) => void;
 
-/** Feature 004 plan.md D15 "History labels": the labels that have a branch menu. */
-const hasMenu = (label: Label) => label.kind === "branch" || label.kind === "remote";
+/** Feature 004 plan.md D15 "History labels": the labels that have a menu, with the kind that the announcement names. */
+const MENU_KIND: Partial<Record<Label["kind"], string>> = { branch: "branch", remote: "remote-tracking", tag: "tag" };
+const hasMenu = (label: Label) => Object.hasOwn(MENU_KIND, label.kind);
 
-function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean }) {
+function LabelChip({ label, commit, tracking, onMenu, active = false, lead = false }: { label: Label; commit: string; tracking?: Tracking; onMenu?: LabelMenu; active?: boolean; lead?: boolean }) {
   const count = countOf(label, tracking);
   const icon = iconOf(label.kind);
   const menu =
@@ -231,11 +340,11 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
       ? (event: { preventDefault(): void; stopPropagation(): void; currentTarget: HTMLElement }) => {
           event.preventDefault();
           event.stopPropagation();
-          onMenu(label, event.currentTarget);
+          onMenu(label, commit, "menu", event.currentTarget);
         }
       : undefined;
   return (
-    <span data-kind={label.kind} data-label-active={active ? "" : undefined} className="chip flex shrink-0 items-center gap-1" onContextMenu={menu}>
+    <span data-kind={label.kind} data-label-active={active ? "" : undefined} className={`chip flex items-center gap-1 ${lead ? "min-w-0" : "shrink-0"}`} onContextMenu={menu}>
       {icon === undefined ? null : <HugeiconsIcon icon={icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />}
       <span data-chip-name className="max-w-[160px] truncate">
         {chipText(label)}
@@ -245,10 +354,12 @@ function LabelChip({ label, tracking, onMenu, active = false }: { label: Label; 
   );
 }
 
-/** The labels of one row. A hidden copy measures each label, so the shown labels take at most half of the subject cell. */
-function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRow["labels"]; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
+/** The labels of one row. A hidden copy measures each label, so the shown labels take at most half of the subject cell. The branch label of HEAD always shows, and only it shrinks. With a larger text, the region of HEAD can take more than half for it. */
+function RowLabels({ labels, commit, tracking, onMenu, active = null, head = null }: { labels: ViewRow["labels"]; commit: string; head?: string | null; tracking?: Tracking; onMenu?: LabelMenu; active?: Label | null }) {
   const measure = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(labels.length);
+  const [leads, setLeads] = useState(false);
+  const at = head === null ? -1 : labels.findIndex((l) => l.kind === "branch" && l.name === head);
   useLayoutEffect(() => {
     const copy = measure.current;
     // The label region sits in the subject cell. The HEAD badge takes its part of the half first.
@@ -260,19 +371,24 @@ function RowLabels({ labels, tracking, onMenu, active = null }: { labels: ViewRo
       const plus = parts.pop() ?? 0;
       const gap = parseFloat(getComputedStyle(region).columnGap) || 0;
       const badges = [...region.querySelectorAll(":scope > .badge")].reduce((sum, b) => sum + b.getBoundingClientRect().width + gap, 0);
-      setCount(fitChips(parts, Math.max(0, cell.clientWidth / 2 - badges), plus, gap));
+      const room = Math.max(0, cell.clientWidth / 2 - badges);
+      const next = fitChips(parts, room, plus, gap);
+      const cut = at >= next;
+      if (cut) parts.unshift(...parts.splice(at, 1));
+      setLeads(cut);
+      setCount(cut ? Math.max(1, fitChips(parts, room, plus, gap)) : next);
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(cell);
     return () => observer.disconnect();
-  }, [labels, tracking]);
+  }, [labels, tracking, at]);
   const hidden = labels.length - count;
-  const shown = labels.slice(0, count);
+  const shown = (leads && at >= 0 ? [labels[at]!, ...labels.filter((_, i) => i !== at)] : labels).slice(0, count);
   return (
     <>
       {shown.map((l) => (
-        <LabelChip key={`${l.kind}:${l.name}`} label={l} tracking={tracking} onMenu={onMenu} active={active !== null && l.kind === active.kind && l.name === active.name} />
+        <LabelChip key={`${l.kind}:${l.name}`} label={l} commit={commit} tracking={tracking} onMenu={onMenu} lead={l === labels[at]} active={active !== null && l.kind === active.kind && l.name === active.name} />
       ))}
       {hidden > 0 ? (
         <span data-label-active={active !== null && !shown.some((l) => l.kind === active.kind && l.name === active.name) ? "" : undefined} className="chip shrink-0">
@@ -353,35 +469,36 @@ export type HistoryListProps = {
   /** The entries of the latest complete `readWorkspace`, or null before one. */
   entries: readonly Counted[] | null;
   density: Density;
-  profile: Profile;
   textScale?: number;
   dateFormat?: Intl.DateTimeFormat;
   /** Docks the panel of the selected row. It never checks out and never moves a reference. */
   onSelect(id: string): void;
-  /** Feature 015 FR-009: each row activation by click or key, also of the selected row. */
+  /** Feature 015 FR-009: each row activation by click or key, also of the selected row, and each commit that `goToOid` found. */
   onActivate?(): void;
   /** The chip removal selects all branches (spec FR-049). */
   onScope(scope: Scope): void;
   filterRef?: Ref<HTMLInputElement>;
   /** Feature 003 FR-019: the count label of each local branch by name. */
   tracking?: Tracking;
-  /** Feature 004 spec FR-014: a right-click on a branch label opens its branch menu. */
+  /** Feature 004 spec FR-014: a right-click on a branch label opens its branch menu. Feature 017 spec FR-001: a tag label opens its tag menu, and Del starts its delete. */
   onLabelMenu?: LabelMenu;
   /** Feature 004 plan.md D15: Ctrl+B on the selected commit row opens Create branch here. */
   onCreateBranch?: (oid: string, anchor: HTMLElement) => void;
-  /** Feature 010 plan.md D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `merge` is true for a row with two or more parents. */
+  /** Feature 010 plan.md D13 "Menu": a right-click, Shift+F10, or the Menu key on a commit row. `parents` are the parents of the row as Git gives them. */
   /** `pointerX` is the client x of a right-click, or undefined for a key. */
-  onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, merge: boolean, pointerX?: number) => void;
+  onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, parents: readonly string[], pointerX?: number) => void;
   /** Feature 004 spec FR-072: the reason that no workspace read ran, in place of Loading…, or null. */
   unread?: string | null;
   /** Feature 024 plan.md D6: the bisect bar under the heading row, above the list. Pass a stable element, so the memo list keeps its render. */
   bar?: ReactNode;
   /** Feature 016 spec FR-032: the commit that is marked for comparison, or null. */
   marked?: string | null;
+  /** The dock shows a stash entry in place of the selected row, so no single row shows as selected. */
+  stashShown?: boolean;
 };
 
 /** The feature 002 history list: a fixed-height window over the service view (plan.md D6). One listbox, one Tab stop, focus on the list. */
-export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null, bar = null, marked = null }: HistoryListProps) {
+export function HistoryList({ view, entries, density, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null, bar = null, marked = null, stashShown = false }: HistoryListProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState);
   const ids = { heading: useId(), count: useId(), notes: useId(), list: useId() };
   const list = useRef<HTMLDivElement>(null);
@@ -395,6 +512,8 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     focusLost.current = false;
     list.current?.focus();
   });
+  // Workbench keeps this component in `memo`.
+  useFontChanges();
   const rowHeight = metrics(density, textScale).row;
   const spacing = LANE_SPACING[density];
   const filter = view.filterMode();
@@ -406,11 +525,13 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
 
   // `top` is the virtual offset. `scrollTop` and `height` mirror the list element.
   const [box, setBox] = useState({ scrollTop: 0, top: 0, height: 0 });
+  const [wide, setWide] = useState(false);
   const written = useRef<number | null>(null);
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
-  // Plan D15 "History labels": the label that Left or Right moved to, for the row `oid`. Feature 010 plan.md D1: index -1 is the commit after Left on the first label.
-  const [labelAt, setLabelAt] = useState<{ oid: string; index: number } | null>(null);
+  // Plan D15 "History labels": the label that Left or Right moved to, for the row `oid`. Feature 010 plan.md D1: a null label is the commit after Left on the first label.
+  // A reload can add or remove labels, so the kind and the name identify the label, not its index.
+  const [labelAt, setLabelAt] = useState<{ oid: string; index: number; label: Pick<Label, "kind" | "name"> | null } | null>(null);
 
   const scrollTo = (top: number) => {
     const element = list.current;
@@ -428,7 +549,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   useLayoutEffect(() => {
     const element = list.current;
     if (element === null) return;
-    const measure = () => setBox((b) => (b.height === element.clientHeight ? b : { ...b, height: element.clientHeight }));
+    const measure = () => {
+      setBox((b) => (b.height === element.clientHeight ? b : { ...b, height: element.clientHeight }));
+      setWide(element.offsetWidth >= AUTHOR_DATE_MIN);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -438,13 +562,23 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
 
   // plan.md D6 "Count growth": the window keeps `virtualTop` and sets `scrollTop` by the inverse rule. No visible row moves.
   const shownTotal = useRef(total);
+  // A new view empties the list first. This is the offset before it, with the list and its selected row, until the new view holds that place.
+  type Place = { list: string; row: { id: string; item: number } | null };
+  const resume = useRef<({ top: number } & Place) | null>(null);
+  const lastPlace = useRef<Place>({ list: "", row: null });
+  // Spec FR-008: the same list has the same scope with its resolved branch, refs, parent rule, and filter. A detached HEAD names no branch, so its commit counts.
+  const viewHead = state.view?.head;
+  const listAt = (line: string | null) => JSON.stringify([state.scope, state.scope === "current" ? line : null, state.refs, state.firstParent, filter ? [state.search!.text, state.search!.fields] : null, state.filterPaths]);
+  const listKey = listAt(viewHead === undefined ? null : viewHead.state === "detached" ? viewHead.oid : viewHead.target);
   useLayoutEffect(() => {
+    if (state.view === null && !state.refreshed) resume.current = null;
     if (shownTotal.current === total) return;
     shownTotal.current = total;
+    if (state.view === null && state.refreshed) resume.current ??= { top: box.top, ...lastPlace.current };
     const element = list.current;
     if (element === null) return;
     scrollTo(Math.max(0, Math.min(box.top, total * rowHeight - element.clientHeight)));
-  }, [total]);
+  }, [total, state.view, state.refreshed]);
 
   // A row change from the store (End, a match move, Refresh) scrolls the row into view.
   const revealed = useRef<number | null>(null);
@@ -453,8 +587,44 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     if (reveal === null || reveal.seq === revealed.current) return;
     revealed.current = reveal.seq;
     setActive(reveal.item);
-    scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
+    const client = list.current?.clientHeight ?? 0;
+    if (reveal.still || resume.current !== null) return;
+    // A hidden list cannot scroll, so the row waits for the time when it shows.
+    if (client === 0) resume.current = { top: box.top, list: listKey, row: null };
+    else scrollTo(revealTop(reveal.item, box.top, rowHeight, client, total));
   }, [state.reveal, total]);
+
+  const selectedId = state.selection?.id ?? null;
+  const selectedAt = view.selectedIndex();
+  useLayoutEffect(() => {
+    if (state.view === null) return;
+    const [kept, client] = [resume.current, list.current?.clientHeight ?? 0];
+    const item = selectedAt === null ? null : SPECIAL_ROWS + selectedAt;
+    if (kept === null) return void (lastPlace.current = { list: listKey, row: item === null ? null : { id: selectedId!, item } });
+    if (client === 0) return;
+    // A selection action or a reveal request ends the wait: its row shows.
+    if (!state.refreshed) {
+      if (state.reveal === null) return;
+      resume.current = null;
+      return scrollTo(revealTop(state.reveal.item, kept.top, rowHeight, client, total));
+    }
+    // The place waits for the kept selection and for the rows.
+    if (state.search?.state === "running" || (kept.row !== null && state.selectedIn !== state.view.viewId)) return;
+    // Another list starts at the top. The offset 0 stays, so new commits show at the top. Another offset moves with the selected row.
+    // An own commit on a detached HEAD adds to its list, and an own Amend replaces the row of its commit.
+    const own = state.own;
+    const same = kept.list === listKey || (own !== null && viewHead?.state === "detached" && viewHead.oid === own.to && kept.list === listAt(own.from));
+    const sameRow = kept.row !== null && (kept.row.id === selectedId || (own?.amend === true && kept.row.id === own.from && selectedId === own.to));
+    const from = same ? kept.top : 0;
+    const top =
+      item === null ? from
+      : !sameRow || !same ? revealTop(item, from, rowHeight, client, total)
+      : from === 0 ? 0
+      : from + (item - kept.row!.item) * rowHeight;
+    if (more && !state.halted && total * rowHeight - client < top) return;
+    resume.current = null;
+    scrollTo(Math.max(0, Math.min(top, total * rowHeight - client)));
+  });
 
   // A viewport height change keeps a fully visible active row in view (012 T090: the constrained list shrinks to one row on a commit selection).
   // A row that a wheel or pointer scroll moved out of view stays out.
@@ -469,13 +639,19 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   }, [box.height]);
 
   // The parent docks the panel of each new selection.
-  const selectedId = state.selection?.id ?? null;
   const notified = useRef<string | null>(null);
   useEffect(() => {
     if (selectedId === null || selectedId === notified.current) return;
     notified.current = selectedId;
     onSelect(selectedId);
   }, [selectedId]);
+  // A named commit that is already selected gives no new selection, so its arrival counts as an activation of its row.
+  const arrived = useRef(state.arrivals);
+  useEffect(() => {
+    if (arrived.current === state.arrivals) return;
+    arrived.current = state.arrivals;
+    onActivate?.();
+  }, [state.arrivals]);
 
   const height = box.height;
   const first = Math.max(0, Math.floor(box.top / rowHeight));
@@ -492,21 +668,22 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     // No layout yet: the first window is not known.
     if (height === 0) return;
     // The store clamps the window to the list length, so a load end reads the new rows without another render.
-    view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, need);
+    const resumeNeed = resume.current === null ? 0 : Math.floor((resume.current.top + height) / rowHeight) - SPECIAL_ROWS;
+    view.demand(Math.max(0, first - SPECIAL_ROWS), last - SPECIAL_ROWS, moreShown, Math.max(need, resumeNeed));
   }, [view, height, first, last, need, moreShown, rows, state.view, state.load, state.search?.state, state.search?.searchId, state.search?.mode]);
 
-  // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4).
-  const pending = useRef<"step" | "user">("user");
+  // A keyboard move to a row that is not loaded yet selects it when its page arrives. `pending` keeps the source of that move (feature 019 plan.md D4), its turn, so a later End or Back wins, and the list of its row number.
+  const pending = useRef<{ source: "step" | "user"; turn: number; list: string }>({ source: "user", turn: 0, list: "" });
   useEffect(() => {
-    if (active < SPECIAL_ROWS || state.selection?.index === active - SPECIAL_ROWS) return;
+    if (active < SPECIAL_ROWS || selectedAt === active - SPECIAL_ROWS || pending.current.list !== view.listNow()) return;
     const row = view.row(active - SPECIAL_ROWS);
-    if (row !== undefined && focused) view.select(row.oid, row.index, undefined, false, pending.current);
+    if (row !== undefined && focused && view.hasTurn(pending.current.turn)) view.select(row.oid, row.index, undefined, false, pending.current.source);
   }, [state.version, active]);
 
   /** Feature 019 plan.md D4: `step` for Up, Down, Page Up, Page Down, and Home; `user` for a pointer selection and Enter. */
   function go(item: number, source: "step" | "user") {
     const to = Math.max(0, Math.min(lastItem, item));
-    pending.current = source;
+    resume.current = null;
     setActive(to);
     setLabelAt(null);
     scrollTo(revealTop(to, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
@@ -516,14 +693,26 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     else {
       const row = view.row(to - SPECIAL_ROWS);
       if (row !== undefined) view.select(row.oid, row.index, undefined, false, source);
+      else view.clearPicked();
     }
+    pending.current = { source, turn: view.takeTurn(), list: view.listNow() };
+    onActivate?.();
+  }
+
+  /** Feature 017 FR-050: Ctrl and Shift change the multi-selection. Only a loaded commit row joins it. */
+  function mark(item: number, how: "toggle" | "range", step?: -1 | 1) {
+    if (item < SPECIAL_ROWS || item > lastItem) return;
+    resume.current = null;
+    setLabelAt(null);
+    void view.pick(item - SPECIAL_ROWS, how, step);
     onActivate?.();
   }
 
   /** A pointer selection: it also clears the find text (spec FR-063). */
-  function pick(item: number) {
+  function pick(item: number, how?: "toggle" | "range") {
     clearFind();
-    go(item, "user");
+    if (how === undefined) go(item, "user");
+    else mark(item, how);
     list.current?.focus();
   }
 
@@ -597,55 +786,74 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     return false;
   }
 
+  /** The shown chip of a label of the selected row. A label inside the "+n" chip has none. */
+  const chipOf = (label: Label) =>
+    [...(document.getElementById(optionId(selectedAt! + SPECIAL_ROWS))?.querySelectorAll<HTMLElement>(".chip[data-kind]") ?? [])].find((c) => c.dataset.kind === label.kind && c.querySelector("[data-chip-name]")?.textContent === label.name);
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.nativeEvent.isComposing) return;
     if (findKey(event)) return;
     const selection = state.selection;
-    const selectedOid = selection?.mode === listMode && selection.index !== null ? selection.id : undefined;
+    const selectedOid = selectedAt === null ? undefined : selection!.id;
     if (onCreateBranch !== undefined && selectedOid !== undefined && scopedAction(event.nativeEvent, "historyRow") === "createBranch") {
       event.preventDefault();
       return onCreateBranch(selectedOid, event.currentTarget);
     }
-    // Feature 004 spec FR-014, plan D15 "History labels": Shift+F10 and the Menu key open the branch menu of the active label of the selected row.
+    // Feature 004 spec FR-014, plan D15 "History labels": Shift+F10 and the Menu key open the menu of the active label of the selected row.
     // Feature 010 plan.md D1: with no active label, they open the commit menu.
     const menuKey = (event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) || (event.key === "ContextMenu" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey);
     if (menuKey && selectedOid !== undefined && !event.nativeEvent.isComposing) {
-      const option = document.getElementById(optionId(selection!.index! + SPECIAL_ROWS));
+      const option = document.getElementById(optionId(selectedAt! + SPECIAL_ROWS));
       const label = activeLabel;
       if (label === null) {
         if (onCommitMenu === undefined || selectedRow === undefined) return;
         event.preventDefault();
-        return onCommitMenu(selectedOid, option ?? event.currentTarget, true, selectedRow.parents.length >= 2);
+        return onCommitMenu(selectedOid, option ?? event.currentTarget, true, selectedRow.parents);
       }
       if (onLabelMenu === undefined) return;
       event.preventDefault();
-      const chip = [...(option?.querySelectorAll<HTMLElement>(".chip[data-kind]") ?? [])].find((c) => c.dataset.kind === label.kind && c.querySelector("[data-chip-name]")?.textContent === label.name);
-      return onLabelMenu(label, chip ?? option ?? event.currentTarget, true);
+      return onLabelMenu(label, selectedOid, "menu", chipOf(label) ?? option ?? event.currentTarget, true);
     }
-    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" && view.clearPicked()) return event.preventDefault();
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const range = event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
+    if (event.shiftKey && !range) return;
+    // Feature 017 plan.md D1: Del on the active tag label opens the delete confirmation, as on a sidebar tag row.
+    if (event.key === "Delete" && activeLabel?.kind === "tag" && onLabelMenu !== undefined && selectedOid !== undefined) {
+      event.preventDefault();
+      return onLabelMenu(activeLabel, selectedOid, "delete", chipOf(activeLabel) ?? event.currentTarget);
+    }
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && onLabelMenu !== undefined && selectedRow !== undefined && menuLabels.length > 0) {
       event.preventDefault();
       // Left on the first label makes no label active (index -1). Right from no label goes to the first label.
       const index = Math.max(-1, Math.min(menuLabels.length - 1, labelIndex + (event.key === "ArrowRight" ? 1 : -1)));
       if (index === -1 && !moved) return;
-      return setLabelAt({ oid: selectedRow.oid, index });
+      return setLabelAt({ oid: selectedRow.oid, index, label: menuLabels[index] ?? null });
     }
     const page = Math.max(1, Math.floor(height / rowHeight));
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    // While the row of the kept commit in this list is not known, `active` names an old row.
+    const unplaced = state.view !== null && selection !== null && selection.index !== null && selectedAt === null;
+    const gone = unplaced && state.notice?.kind === "missing" && state.notice.oid === selection.id;
+    // A list without the kept commit starts at the top, as a list without a selection does.
+    const from = gone ? 0 : active;
     const moves: Record<string, () => void> = {
-      ArrowDown: () => go(active + 1, "step"),
-      ArrowUp: () => go(active - 1, "step"),
+      ArrowDown: () => go(from + 1, "step"),
+      ArrowUp: () => go(from - 1, "step"),
       Home: () => go(0, "step"),
-      PageDown: () => go(active + page, "step"),
-      PageUp: () => go(active - page, "step"),
+      PageDown: () => go(from + page, "step"),
+      PageUp: () => go(from - page, "step"),
       End: () => {
         void view.end();
         onActivate?.();
       },
-      Enter: () => go(active, "user"),
+      Enter: () => go(from, "user"),
     };
-    const move = moves[event.key];
+    const move = range ? () => mark(from + step, "range", step) : moves[event.key];
     if (move === undefined) return;
     event.preventDefault();
+    // 019 T051: Home and End name their row themselves. Another key only shows the kept commit until its row is known.
+    if (event.key !== "Home" && event.key !== "End" && (state.opening || (unplaced && !gone))) return void view.placeAgain();
     move();
   }
 
@@ -659,6 +867,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       return;
     }
     written.current = null;
+    resume.current = null;
     setBox({ scrollTop, top: virtualTopOf(scrollTop, total, rowHeight, element.clientHeight, element.scrollHeight), height: element.clientHeight });
   }
 
@@ -675,19 +884,21 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   const optionId = (item: number) => `${ids.list}-${item}`;
   const setSize = more ? -1 : total;
   const search = state.search;
-  const listMode = filter ? "filter" : "full";
-  const selectedRow = state.selection?.mode === listMode && state.selection.index !== null ? view.row(state.selection.index) : undefined;
+  const selectedRow = selectedAt === null ? undefined : view.row(selectedAt);
   const menuLabels = selectedRow?.labels.filter(hasMenu) ?? [];
   const moved = labelAt !== null && labelAt.oid === selectedRow?.oid;
-  const labelIndex = moved ? Math.min(labelAt.index, menuLabels.length - 1) : -1;
+  const isAt = (l: Label | undefined) => l !== undefined && l.kind === labelAt?.label?.kind && l.name === labelAt.label.name;
+  // Two labels can have one kind and one shown name, because invalid UTF-8 decodes with a loss. The index then selects one.
+  const labelIndex = !moved ? -1 : isAt(menuLabels[labelAt.index]) ? labelAt.index : menuLabels.findIndex(isAt);
   // The active label shows only after Right, and only while the list has focus.
   const activeLabel = moved && focused ? (menuLabels[labelIndex] ?? null) : null;
   const labelText =
-    activeLabel !== null ? `${activeLabel.name}, ${activeLabel.kind === "branch" ? "branch" : "remote-tracking"} label ${labelIndex + 1} of ${menuLabels.length}.`
+    activeLabel !== null ? `${activeLabel.name}, ${MENU_KIND[activeLabel.kind]} label ${labelIndex + 1} of ${menuLabels.length}.`
     : moved && focused && labelIndex === -1 ? COMMIT_ANNOUNCE(selectedRow!.oid)
     : null;
+  const isPicked = (item: number) => state.picked.some((p) => p.index === item - SPECIAL_ROWS);
   const isSelected = (item: number) =>
-    item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode;
+    !stashShown && (isPicked(item) || (item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : selectedAt === item - SPECIAL_ROWS));
 
   const paths = state.filterPaths;
   // Feature 014 spec FR-012: until Git ends a path walk, the bar shows no count.
@@ -714,8 +925,12 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       data-active={item === active && focused ? "" : undefined}
       className={`list-row absolute right-0 left-0 flex items-center gap-2 pr-2 ${className}`}
       style={{ top: box.scrollTop + item * rowHeight - box.top, height: rowHeight }}
-      onClick={() => {
-        if (extra["aria-disabled"] !== true) pick(item);
+      onMouseDown={(event) => {
+        // Without this, Shift+click extends a text selection that another pane holds.
+        if (event.ctrlKey || event.metaKey || event.shiftKey) event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (extra["aria-disabled"] !== true) pick(item, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : undefined);
       }}
       {...extra}
     >
@@ -763,9 +978,9 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
           {row.checkout || row.labels.length > 0 ? (
             // The list keeps one Tab stop, so the label tooltip opens on hover. The option name holds the same label parts.
             <TextTooltip text={row.checkout && head ? [checkoutText(head), ...labelParts(row.labels, tracking)] : labelParts(row.labels, tracking)}>
-              <span data-slot="row-labels" className="relative flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 overflow-hidden">
+              <span data-slot="row-labels" className={`relative flex min-w-0 shrink-0 items-center gap-1 overflow-hidden ${row.checkout ? "max-w-[max(50%,min(80%,16em,var(--larger)))]" : "max-w-[50%]"}`}>
                 {row.checkout ? <span className="badge shrink-0">{head?.state === "detached" ? "HEAD, detached" : "HEAD"}</span> : null}
-                <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} />
+                <RowLabels labels={row.labels} commit={row.oid} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} head={row.checkout && head?.state === "branch" ? branchName(head.target) : null} />
               </span>
             </TextTooltip>
           ) : null}
@@ -805,9 +1020,9 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         <span aria-hidden="true" className="shrink-0 font-mono text-muted-text">
           {shortId(row.oid)}
         </span>
-        {profile === "wide" && row.author !== undefined ? (
+        {wide && row.author !== undefined ? (
           <>
-            <span aria-hidden="true" className="max-w-[calc(192px*var(--text-scale))] shrink truncate text-muted-text">
+            <span aria-hidden="true" className="max-w-[max(calc(192px*var(--text-scale)),14em)] shrink truncate text-muted-text">
               {row.author.name}
             </span>
             <span aria-hidden="true" className="num shrink-0 text-muted-text">
@@ -824,8 +1039,13 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
             ? undefined
             : (event: ReactMouseEvent<HTMLDivElement>) => {
                 event.preventDefault();
-                pick(item);
-                onCommitMenu(row.oid, event.currentTarget, false, row.parents.length >= 2, event.clientX);
+                // Feature 017 FR-051: the menu of a multi-selection keeps it. The turn stops a waiting selection from changing it.
+                if (isPicked(item)) {
+                  clearFind();
+                  view.takeTurn();
+                  list.current?.focus();
+                } else pick(item);
+                onCommitMenu(row.oid, event.currentTarget, false, row.parents, event.clientX);
               },
       },
     );
@@ -879,7 +1099,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   }
 
   const progress =
-    state.load !== null ? { text: state.load.kind === "end" ? "Loading all commits…" : state.load.kind === "oid" ? "Loading commits up to the selected commit…" : "Loading more commits…", count: `${fmt.format(state.load.rows)} loaded`, cancel: view.stopLoad }
+    state.load !== null ? loadProgress(state.load, view)
     : pathWalk ? { text: PATH_SEARCHING, count: null, cancel: view.cancelPaths }
     : search?.state === "running" ? { text: "Searching commit messages…", count: `${countText(search)!.replace(", more can follow", "")}, ${fmt.format(search.settled)} with final graph lines`, cancel: view.cancelSearch }
     : null;
@@ -899,38 +1119,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       </p>,
     );
   if (state.notice !== null) notes.push(<NavNoticeNote key="nav-notice" view={view} bindButton={bindLeaving} />);
-  if (state.openFailure !== null)
-    notes.push(
-      <p key="open" className="flex items-center gap-2">
-        <WarningIcon />
-        <span>{state.openFailure.code === "OUTPUT_LIMIT" && state.openFailure.reason !== undefined ? limitText(state.openFailure.reason) : state.openFailure.code === null ? unknownReadText("The history") : `Arbareto cannot open the history: ${state.openFailure.code}.`}</span>
-        <Button variant="outline" size="sm" onClick={() => void view.refresh()}>
-          Refresh
-        </Button>
-      </p>,
-    );
-  if (state.stale !== null)
-    notes.push(
-      <p key="stale" className="flex items-center gap-2">
-        <WarningIcon />
-        <span>
-          {staleText(state.stale)} {RESTART}
-        </span>
-        <Button ref={bindLeaving} variant="outline" size="sm" onClick={() => void view.refresh()}>
-          Refresh
-        </Button>
-      </p>,
-    );
-  if (state.loadFailure !== null)
-    notes.push(
-      <p key="load-failure" className="flex items-center gap-2">
-        <WarningIcon />
-        <span>{`Loading more commits stopped: ${state.loadFailure.code}${state.loadFailure.reason === undefined ? "" : ` ${state.loadFailure.reason}`}. Scroll to the end of the loaded rows to try again.`}</span>
-        <Button ref={bindLeaving} variant="outline" size="sm" onClick={view.retry}>
-          Retry
-        </Button>
-      </p>,
-    );
+  notes.push(...failureNotes(state, view, bindLeaving));
   if (state.limit !== null)
     notes.push(
       <p key="limit" className="flex items-center gap-2">
@@ -938,33 +1127,22 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         <span>{limitText(state.limit.reason)}</span>
       </p>,
     );
-  if (state.deadline !== null)
+  // The reason stays while its text is in the box.
+  const refused = [search, state.ended].find((s) => s?.state === "refused" || s?.state === "failed") ?? null;
+  if (refused !== null)
     notes.push(
-      <div key="deadline" className="flex flex-wrap items-center gap-2">
+      <div key="refused" className="flex flex-wrap items-center gap-2">
         <WarningIcon />
-        <span>Loading more commits stopped after 120 seconds. Scroll to the end of the loaded rows to try again. {state.deadline.text}</span>
-        {state.deadline.command === null ? null : (
+        <span>{refusedText(refused)}</span>
+        {refused.remedy?.command == null ? null : (
           <>
-            <code className="break-all">{state.deadline.command}</code>
-            <CopyButton text={state.deadline.command}>Copy command</CopyButton>
+            <code className="break-all">{refused.remedy.command}</code>
+            <CopyButton text={refused.remedy.command}>Copy command</CopyButton>
           </>
         )}
       </div>,
     );
   if (search !== null) {
-    if (search.state === "refused" || search.state === "failed")
-      notes.push(
-        <div key="refused" className="flex flex-wrap items-center gap-2">
-          <WarningIcon />
-          <span>{refusedText(search)}</span>
-          {search.remedy?.command == null ? null : (
-            <>
-              <code className="break-all">{search.remedy.command}</code>
-              <CopyButton text={search.remedy.command}>Copy command</CopyButton>
-            </>
-          )}
-        </div>,
-      );
     // Feature 014 plan.md D9: no line names the paths, and the chip tooltip lists them. Esc clears only the text.
     if (search.mode === "filter" && (search.state === "finished" || (search.state === "running" && !pathWalk)))
       notes.push(
@@ -987,20 +1165,22 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   // The live region holds short texts that change only with a state. Counts and buttons stay outside it.
   const announce = [
     state.stale === null ? null : staleText(state.stale),
-    state.loadFailure === null ? null : `Loading more commits stopped: ${state.loadFailure.code}.`,
+    state.place?.state === "failed" ? cannotContinue(state.place.code) : null,
+    state.loadFailure === null ? null : loadFailureText(state.loadFailure),
     progress?.text ?? null,
-    search !== null && (search.state === "refused" || search.state === "failed") ? refusedText(search) : null,
+    refused === null ? null : refusedText(refused),
     noMatch,
     notice,
     waiting,
     pathMoved,
     matchEnd,
     labelText,
+    state.picked.length === 0 ? null : PICKED(state.picked.length),
   ]
     .filter((t) => t !== null)
     .join(" ");
 
-  const count = pathWalk ? null : countText(search);
+  const count = pathWalk ? null : countText(search ?? state.ended);
 
   // ---- Feature 019 plan.md D12: the chip row ----
   const chip = (key: string, icon: IconSvgElement, text: string, clear: { label: string; keys?: { aria: string; text: string }; run(): void }, tip: string | readonly string[] = text) => (
@@ -1015,12 +1195,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   );
   const fields = search?.fields ?? {};
   // FR-037: ✕ clears its field and runs the search again. The store ends a search without text and fields.
-  const drop = (...keys: (keyof typeof fields)[]) => () => {
-    if (search === null) return;
-    const next = { ...search.fields };
-    for (const k of keys) delete next[k];
-    void view.search(search.text, search.mode, next);
-  };
+  const drop = (...keys: (keyof typeof fields)[]) => () => void view.dropFields(keys);
   const chips: ReactNode[] = [];
   if (state.scope === "current") chips.push(chip("scope", GitBranchIcon, CHIP_TEXT, { label: NAV.showAllBranches, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, run: () => onScope("all") }));
   if (state.scope === "selected" && state.refs.length > 0)
@@ -1064,10 +1239,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         <h2 id={ids.heading} className="sr-only">
           History
         </h2>
-        {/* Feature 019 plan.md D12: Back, Forward, and Go to commit lead the heading. Each is unavailable at its end (FR-023). */}
-        <span className="flex shrink-0 items-center gap-0.5">
-          <IconButton ref={bindLeaving} icon={ArrowLeft01Icon} label={NAV.back} keys={{ aria: KEYS.back.aria, text: KEYS.back.text }} disabled={!canBack(state.navigation)} onClick={() => void view.back()} />
-          <IconButton ref={bindLeaving} icon={ArrowRight01Icon} label={NAV.forward} keys={{ aria: KEYS.forward.aria, text: KEYS.forward.text }} disabled={!canForward(state.navigation)} onClick={() => void view.forward()} />
+        {/* Feature 019 plan.md D12: Back, Forward, and Go to commit lead the heading. Each is unavailable at its end (FR-023), and keeps focus there. */}
+        <span data-history-nav="" className="flex shrink-0 items-center gap-0.5">
+          <IconButton ref={bindLeaving} icon={ArrowLeft01Icon} label={NAV.back} keys={{ aria: KEYS.back.aria, text: KEYS.back.text }} disabled={!canBack(state.navigation)} focusableWhenDisabled onClick={() => void view.back()} />
+          <IconButton ref={bindLeaving} icon={ArrowRight01Icon} label={NAV.forward} keys={{ aria: KEYS.forward.aria, text: KEYS.forward.text }} disabled={!canForward(state.navigation)} focusableWhenDisabled onClick={() => void view.forward()} />
           <GoToCommit view={view} disabled={state.view === null || state.stale !== null} />
         </span>
         <span id={ids.count} className="min-w-0 truncate text-muted-text">
@@ -1080,23 +1255,23 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
           </span>
         )}
         <HistoryFilter
+          view={view}
           search={search}
           unavailable={empty ? FILTER_UNAVAILABLE : null}
           describedBy={ids.notes}
           inputRef={filterRef}
           onSearch={(text, mode) => void view.search(text, mode)}
-          onClear={() => void view.editText()}
           onMode={(mode) => void view.setMode(mode)}
           onMatch={(direction) => void view.match(direction)}
         />
-        <FilterOptions search={search} unavailable={empty ? FILTER_UNAVAILABLE : null} refusal={search !== null && search.state === "refused" ? refusedText(search) : null} onApply={(fields) => void view.search(search?.text ?? "", search?.mode ?? "filter", fields)} />
+        <FilterOptions search={search} unavailable={empty ? FILTER_UNAVAILABLE : null} refusal={search !== null && search.state === "refused" ? refusedText(search) : null} onApply={(fields) => void view.search(view.filterText(), search?.mode ?? "filter", fields)} />
       </div>
       {chips.length === 0 && findText === null ? null : (
         // Plan.md D12 (approved 2026-12-11): the chips take their own heading row, which wraps.
         <div data-slot="chip-row" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-divider px-2 py-1">
           {chips}
           {findText === null ? null : (
-            <span data-slot="find" aria-live="polite" className="flex min-w-0 items-center gap-2">
+            <span data-slot="find" className="flex min-w-0 items-center gap-2">
               <span className="font-semibold">{findText.text}</span>
               {findText.note === null ? null : <span className={findText.warn ? "text-warning" : "text-muted-text"}>{findText.note}</span>}
             </span>
@@ -1106,24 +1281,21 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       <p role="status" className="sr-only">
         {announce}
       </p>
+      {/* A live region announces only changes after its mount, so this one stays mounted (T056). */}
+      <p data-slot="find-live" aria-live="polite" className="sr-only">
+        {findText === null ? null : [findText.text, findText.note].filter((t) => t !== null).join(" ")}
+      </p>
       {bar}
       <div id={ids.notes} className="flex shrink-0 flex-col gap-1 px-2 empty:hidden">
         {empty && !noneSelected ? <p>{FILTER_UNAVAILABLE}</p> : null}
         {notes}
-        {progress === null ? null : (
-          <p className="flex items-center gap-2">
-            <span>{progress.text}</span>
-            {progress.count === null ? null : <span className="num text-muted-text">{progress.count}</span>}
-            <Button ref={bindLeaving} variant="outline" size="sm" onClick={progress.cancel}>
-              Cancel
-            </Button>
-          </p>
-        )}
+        {progress === null ? null : <ProgressRow progress={progress} bindButton={bindLeaving} />}
       </div>
       <div
         ref={list}
         data-history-list=""
         role="listbox"
+        aria-multiselectable="true"
         tabIndex={0}
         aria-labelledby={`${ids.heading} ${ids.count}`}
         aria-activedescendant={active >= first && active <= last ? optionId(active) : undefined}

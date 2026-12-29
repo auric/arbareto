@@ -30,7 +30,7 @@ use windows::Win32::System::Threading::{
 };
 
 use crate::bootstrap::{
-    ContextIdentity, ContextKind, Contexts, Identity, PhysicalIdentity, identity_reply,
+    ContextIdentity, ContextKind, Contexts, Identity, PhysicalIdentity, git_holder, identity_reply,
     native_identity, read_identity,
 };
 use crate::close::{Mutation, Running};
@@ -38,11 +38,13 @@ use crate::dialogs::Registered;
 use crate::file_delete;
 use crate::file_facts;
 use crate::file_replace;
+use crate::folder_open;
 use crate::git_env::child_environment;
 use crate::jobs::{Event, Supervisor, Tracker};
 use crate::network;
 use crate::putty;
 use crate::putty::Program;
+use crate::rebase_plan;
 use crate::reveal;
 use crate::save_as;
 use crate::schema::mutation_request::StartedKind;
@@ -52,9 +54,10 @@ use crate::schema::process_reply::{
 };
 use crate::schema::process_request::{self as frame, EnvironmentPolicy};
 use crate::schema::{self, reply, typed};
-use crate::settings::{SavedWslGit, SshClient, SyncSettings};
+use crate::settings::{SavedWslGit, SshClient, SyncSettings, TerminalChoice};
 use crate::shadow;
 use crate::spawn::{Input, SpawnError, SpawnRequest, command_line, spawn};
+use crate::terminal;
 use crate::wsl;
 
 /// Contract §5 "Native stdout/stderr chunk": decoded bytes in one `output` or `input` frame.
@@ -141,8 +144,8 @@ pub type WslSaved = Box<dyn Fn() -> Vec<SavedWslGit> + Send + Sync>;
 /// True only for Use this Git.
 pub type WslConfirmation = Box<dyn Fn(&str, &str, &str) -> bool + Send + Sync>;
 
-/// Saves the WSL Git that Use this Git approved, for its distro GUID.
-pub type WslStore = Box<dyn Fn(SavedWslGit) + Send + Sync>;
+/// Saves the WSL Git that Use this Git approved, for its distro GUID. False for a failed save.
+pub type WslStore = Box<dyn Fn(SavedWslGit) -> bool + Send + Sync>;
 
 /// The settings record of the bound facts. The identity has the form `<file-system ID>:<inode>:<size>:<modification time>`.
 fn saved_wsl_git(bound: &wsl::Bound) -> SavedWslGit {
@@ -212,6 +215,16 @@ pub type OwnerWindow = Box<dyn Fn() -> Option<isize> + Send + Sync>;
 /// Tests inject it.
 pub type NetworkRead = Box<dyn Fn(Option<isize>) -> network::Facts + Send + Sync>;
 
+/// Reads the feature 018 `terminal` setting (data-model §2). Without it, the default applies.
+pub type TerminalChoiceRead = Box<dyn Fn() -> TerminalChoice + Send + Sync>;
+
+/// Feature 018 contract Δ2 `openTerminal`. Without it, `terminal::open` starts the program. Tests inject it.
+pub type TerminalOpen =
+    Box<dyn Fn(TerminalChoice, &Path, &terminal::Target) -> terminal::Outcome + Send + Sync>;
+
+/// Feature 018 contract Δ2 `openFolder`. Without it, `folder_open::open` starts Explorer. Tests inject it.
+pub type FolderOpen = Box<dyn Fn(&Path) -> folder_open::Opened + Send + Sync>;
+
 pub struct Config {
     /// The application-owned launch directory of a `gitProbe` run (contract §6 "Channel frames").
     pub launch_directory: PathBuf,
@@ -229,14 +242,24 @@ enum Git {
     Windows {
         program: PathBuf,
         identity: Identity,
+        /// The file that the user selected. `resolveGit` can move `program` to another folder of the installation.
+        selected: PathBuf,
     },
     /// gaps.md W1: the shell compares a WSL Git identity only at `wslProbe`, so no `FileIdInfo` read runs for it.
     Wsl(wsl::Installation),
 }
 
+/// Research R2: the folder two levels above the selected Git file. A drive root is its own parent folder.
+fn installation_root(selected: &Path) -> PathBuf {
+    let folder = selected.parent().unwrap_or(selected);
+    folder.parent().unwrap_or(folder).to_path_buf()
+}
+
 struct Repository {
     worktree_root: PathBuf,
     git_directory: PathBuf,
+    /// Read at `register`. Each registered run needs it at the `.git` that Git would find (contract §6 "Repository binding").
+    git_identity: PhysicalIdentity,
     common_directory: PathBuf,
     /// A WSL identity read of a stored path runs with this Git (gaps.md W2).
     git_installation_id: String,
@@ -392,6 +415,8 @@ struct State {
     issued: HashSet<String>,
     /// Each Git that the user approved with Use this Git, by `gitInstallationId`.
     confirmed: HashMap<String, ConfirmedGit>,
+    /// The contexts whose approved WSL Git the store did not save.
+    wsl_unsaved: HashSet<String>,
     calls: HashMap<String, Call>,
     /// `run` calls and walks share one `callId` namespace.
     walks: HashMap<String, Walk>,
@@ -410,6 +435,15 @@ struct State {
     /// Feature 013 contract Δ4: the steps of each Save as action, by `operationId`, from `saveOpen` to `saveClose`.
     /// A `closeJob` or a service exit drops the sender, and the worker then removes what the action created.
     saves: HashMap<String, SaveAction>,
+}
+
+impl State {
+    /// The Git of a repository whose registered worktree root is `folder`.
+    fn git_of(&self, folder: &Path) -> Option<&Git> {
+        let mut repositories = self.repositories.values();
+        let repository = repositories.find(|repository| repository.worktree_root == folder)?;
+        self.gits.get(&repository.git_installation_id)
+    }
 }
 
 /// Feature 013 contract Δ4: the frame side of one Save as action.
@@ -476,7 +510,8 @@ struct Target {
     bootstrap_id: Option<String>,
     /// `None` for a probe, whose context identity is the executable identity.
     git_identity: Option<Identity>,
-    git_directory: Option<PathBuf>,
+    /// The registered Git directory and its identity.
+    git_directory: Option<(PathBuf, PhysicalIdentity)>,
     /// A WSL Git, and the Linux form of `current_dir` (contract §11 "Paths and file access").
     wsl: Option<(wsl::Installation, String)>,
     clone: Option<CloneTarget>,
@@ -527,8 +562,8 @@ struct Drain {
     waiting: [bool; 2],
     /// The process handle signaled. A stream without a budget then takes the bytes of its next peek.
     exited: bool,
-    /// A WSL run read its first stdout byte, and that byte was the start byte.
-    first: Option<bool>,
+    /// The first stdout byte of a WSL run: `STARTED` or `UNBOUND` of the wrapper, or any other byte.
+    first: Option<u8>,
 }
 
 const STREAMS: [OutputStream; 2] = [OutputStream::Stdout, OutputStream::Stderr];
@@ -578,6 +613,9 @@ pub struct ProcessRequests {
     owner_window: OnceLock<OwnerWindow>,
     network_read: OnceLock<NetworkRead>,
     shell_launch: OnceLock<ShellLaunch>,
+    terminal_choice: OnceLock<TerminalChoiceRead>,
+    terminal_open: OnceLock<TerminalOpen>,
+    folder_open: OnceLock<FolderOpen>,
     /// Feature 013: set while this shell holds the mutex of the service session. Without it, `shellOpen` has no revisions root.
     session: Mutex<Option<Session>>,
 }
@@ -621,6 +659,9 @@ impl ProcessRequests {
             owner_window: OnceLock::new(),
             network_read: OnceLock::new(),
             shell_launch: OnceLock::new(),
+            terminal_choice: OnceLock::new(),
+            terminal_open: OnceLock::new(),
+            folder_open: OnceLock::new(),
             session: Mutex::new(None),
         })
     }
@@ -726,6 +767,23 @@ impl ProcessRequests {
     )]
     pub fn set_terminal_start(&self, start: TerminalStart) {
         let _ = self.terminal_start.set(start);
+    }
+
+    pub fn set_terminal_choice(&self, read: TerminalChoiceRead) {
+        let _ = self.terminal_choice.set(read);
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only tests inject the terminal")
+    )]
+    pub fn set_terminal_open(&self, open: TerminalOpen) {
+        let _ = self.terminal_open.set(open);
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests inject Explorer"))]
+    pub fn set_folder_open(&self, open: FolderOpen) {
+        let _ = self.folder_open.set(open);
     }
 
     fn sync_settings(&self) -> SyncSettings {
@@ -887,6 +945,21 @@ impl ProcessRequests {
     /// The Git that Use this Git approved for `git_id`. Each approval is taken once.
     pub fn take_confirmed_git(&self, git_id: &str) -> Option<ConfirmedGit> {
         self.state().confirmed.remove(git_id)
+    }
+
+    /// True once for a context whose approved WSL Git the store did not save.
+    pub fn take_wsl_unsaved(&self, bootstrap_id: &str) -> bool {
+        self.state().wsl_unsaved.remove(bootstrap_id)
+    }
+
+    #[cfg(test)]
+    pub fn mark_wsl_unsaved(&self, bootstrap_id: &str) {
+        self.state().wsl_unsaved.insert(bootstrap_id.to_string());
+    }
+
+    #[cfg(test)]
+    pub fn insert_confirmed(&self, git_id: &str, git: ConfirmedGit) {
+        self.state().confirmed.insert(git_id.to_string(), git);
     }
 
     #[cfg(test)]
@@ -1130,6 +1203,9 @@ impl ProcessRequests {
                 typed::<frame::NetworkFacts>(request).ok_or(INVALID)?;
                 self.network_facts(call()?)
             }
+            // Feature 018 contract Δ2.
+            Some("openTerminal") => self.open_terminal(&typed(request).ok_or(INVALID)?, call()?),
+            Some("openFolder") => self.open_folder(&typed(request).ok_or(INVALID)?, call()?),
             _ => Err(INVALID),
         }
     }
@@ -1392,6 +1468,64 @@ impl ProcessRequests {
                 None => network::read(owner),
             };
             me.send(generation, reply::network_facts(&call, facts));
+        });
+        Ok(())
+    }
+
+    /// Feature 018 contract Δ2 `openTerminal`. The folder and the WSL fields must equal one registration.
+    /// The request names no program: the shell reads the `terminal` setting itself.
+    fn open_terminal(&self, request: &frame::OpenTerminal, call_id: &str) -> Result<(), Code> {
+        let folder = native_path(&request.folder)?;
+        let target = match (request.kind, &self.state().git_of(&folder).ok_or(UNKNOWN)?) {
+            (frame::OpenTerminalKind::Windows, Git::Windows { selected, .. }) => {
+                terminal::Target::Windows {
+                    git_root: installation_root(selected),
+                }
+            }
+            (frame::OpenTerminalKind::Wsl, Git::Wsl(installation)) => {
+                let distro = request.distro.as_ref().ok_or(INVALID)?.to_string();
+                let linux_path = request.linux_path.as_ref().ok_or(INVALID)?.to_string();
+                if distro != installation.distro
+                    || wsl::linux_path(&folder, &distro).as_ref() != Some(&linux_path)
+                {
+                    return Err(UNKNOWN);
+                }
+                terminal::Target::Wsl { distro, linux_path }
+            }
+            _ => return Err(UNKNOWN),
+        };
+        let choice = self
+            .terminal_choice
+            .get()
+            .map(|read| read())
+            .unwrap_or_default();
+        let system_folder = putty::system_folder().ok_or(OWNERSHIP)?;
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let outcome = match me.terminal_open.get() {
+                Some(open) => open(choice, &folder, &target),
+                None => {
+                    terminal::open(&terminal::Windows, &system_folder, choice, &folder, &target)
+                }
+            };
+            me.send(generation, reply::open_terminal(&call, &outcome));
+        });
+        Ok(())
+    }
+
+    /// Feature 018 contract Δ2 `openFolder`, only for a registered worktree root.
+    fn open_folder(&self, request: &frame::OpenFolder, call_id: &str) -> Result<(), Code> {
+        let folder = native_path(&request.folder)?;
+        self.state().git_of(&folder).ok_or(UNKNOWN)?;
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let opened = match me.folder_open.get() {
+                Some(open) => open(&folder),
+                None => folder_open::open(&folder),
+            };
+            me.send(generation, reply::open_folder(&call, &opened));
         });
         Ok(())
     }
@@ -2069,23 +2203,59 @@ impl ProcessRequests {
         let operation_id = parsed.operation_id;
         let mut state = self.state();
         check_active(&state, operation_id)?;
-        // The operation holds a `started` marker of action `delete-files`, or `revert-files` for `permanent` (feature 012 Δ6).
-        match (state.started.get(operation_id), parsed.mode) {
-            (Some(Mutation::DeleteFiles), _)
-            | (Some(Mutation::RevertFiles), file_delete::Mode::Permanent) => {}
-            _ => return Err(INVALID),
-        }
         let repository = state
             .repositories
             .get(parsed.repository_id)
             .ok_or(UNKNOWN)?;
-        let root = repository.worktree_root.clone();
         let git_roots = [
             repository.worktree_root.clone(),
             repository.git_directory.clone(),
             repository.common_directory.clone(),
         ];
-        // Each entry and folder lies below the worktree root (root index 0).
+        let installation = match state
+            .gits
+            .get(&repository.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Windows { .. } if file_facts::is_wsl_path(&git_roots[0]) => return Err(INVALID),
+            Git::Windows { .. } => None,
+            Git::Wsl(installation) => Some(installation.clone()),
+        };
+        // The operation holds a `started` marker of action `delete-files`, or `revert-files` for `permanent` (feature 012 Δ6).
+        // Feature 025 contract Δ6: a `submodule-leftovers` marker takes the tree mode only.
+        let (root_index, tree_names) = file_delete::admit(
+            &parsed,
+            state.started.get(operation_id),
+            [&git_roots[0], &git_roots[1]],
+            installation.as_ref().map(|i| i.guid.as_str()),
+        )?;
+        let root = git_roots[root_index].clone();
+        let (tree, wsl_tree) = match (tree_names, parsed.tree.as_ref().map(|tree| &tree.identity)) {
+            (
+                Some(names),
+                Some(frame::FileDeleteTreeIdentity::FileIdentity {
+                    file_id,
+                    volume_serial,
+                }),
+            ) => (
+                Some(file_delete::Tree {
+                    names,
+                    identity: (volume_serial.to_string(), file_id.to_string()),
+                    // A tree below the worktree is no part of the Git folder, also through an 8.3 name.
+                    git_folders: if root_index == 0 {
+                        git_roots[1..].to_vec()
+                    } else {
+                        Vec::new()
+                    },
+                }),
+                None,
+            ),
+            (Some(names), Some(frame::FileDeleteTreeIdentity::WslIdentity { inode, .. })) => {
+                (None, Some((names.len(), inode.to_string())))
+            }
+            _ => (None, None),
+        };
+        // Each entry and folder lies below the root.
         let entries: Vec<(Vec<String>, PathBuf, file_delete::Expected)> = parsed
             .entries
             .iter()
@@ -2102,15 +2272,6 @@ impl ProcessRequests {
                 Ok((names, path.clone()))
             })
             .collect::<Result<_, Code>>()?;
-        let installation = match state
-            .gits
-            .get(&repository.git_installation_id)
-            .ok_or(UNKNOWN)?
-        {
-            Git::Windows { .. } if file_facts::is_wsl_path(&root) => return Err(INVALID),
-            Git::Windows { .. } => None,
-            Git::Wsl(installation) => Some(installation.clone()),
-        };
         // Recycle has no Recycle Bin in a WSL workspace, and refuses a path of 260 or more UTF-16 units (plan.md D6, N10).
         if parsed.mode == file_delete::Mode::Recycle {
             if installation.is_some() {
@@ -2136,7 +2297,14 @@ impl ProcessRequests {
                 operation_id,
                 read_at,
                 move |stop| {
-                    let plan = file_delete::check(&root, mode, &entries, &folders, &stop.flag);
+                    let plan = file_delete::check(
+                        &root,
+                        mode,
+                        &entries,
+                        &folders,
+                        tree.as_ref(),
+                        &stop.flag,
+                    );
                     Box::new(move || {
                         let (e, f) = plan.run(owner);
                         Some(reply::file_delete(&call, &e, &f))
@@ -2156,7 +2324,7 @@ impl ProcessRequests {
         let wsl_entries: Vec<wsl::WslDeleteEntry> = entries
             .iter()
             .map(|(names, _, expected)| wsl::WslDeleteEntry {
-                root: 0,
+                root: root_index,
                 path: names.clone(),
                 expected: match expected {
                     file_delete::Expected::File {
@@ -2176,7 +2344,7 @@ impl ProcessRequests {
             .collect();
         let wsl_folders: Vec<(usize, Vec<String>)> = folders
             .iter()
-            .map(|(names, _)| (0usize, names.clone()))
+            .map(|(names, _)| (root_index, names.clone()))
             .collect();
         let unit = wsl::unit_name(operation_id, Self::next_unit(&mut state, operation_id))?;
         let command = wsl::delete_command(
@@ -2185,6 +2353,9 @@ impl ProcessRequests {
             &linux,
             &wsl_entries,
             &wsl_folders,
+            wsl_tree
+                .as_ref()
+                .map(|(depth, inode)| (*depth, inode.as_str())),
             &self.config.base_environment,
         );
         command_line(&command.program, &command.arguments).map_err(|_| INVALID)?;
@@ -2994,13 +3165,21 @@ impl ProcessRequests {
             _ => (None, None, None),
         };
         // Feature 002 contract Δ6, feature 005 contract Δ6: each fixed script takes one policy.
-        let script = match request {
-            RunGroup::RegisteredOperation { script, .. } => *script,
-            _ => None,
+        let (script, plan_id) = match request {
+            RunGroup::RegisteredOperation {
+                script, plan_id, ..
+            } => (*script, plan_id.as_ref().map(|id| id.as_str())),
+            _ => (None, None),
         };
+        // Feature 023 plan.md D13: the policy `rebase` and a plan ID come only together.
+        if (policy == EnvironmentPolicy::Rebase) != plan_id.is_some() {
+            return Err(INVALID);
+        }
         let script_fits = match script {
             None => true,
-            Some(frame::RunRegisteredScript::MatchingProbe) => policy == EnvironmentPolicy::Search,
+            Some(
+                frame::RunRegisteredScript::MatchingProbe | frame::RunRegisteredScript::GrepProbe,
+            ) => policy == EnvironmentPolicy::Search,
             Some(frame::RunRegisteredScript::SubmoduleWork) => policy == EnvironmentPolicy::Read,
         };
         if !script_fits {
@@ -3022,6 +3201,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
                     | EnvironmentPolicy::Background
+                    | EnvironmentPolicy::Rebase
             );
         let policy_fits = match kind {
             Kind::Bootstrap(_) => matches!(policy, EnvironmentPolicy::Probe),
@@ -3036,6 +3216,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Mergetool
                     | EnvironmentPolicy::Difftool
                     | EnvironmentPolicy::Background
+                    | EnvironmentPolicy::Rebase
             ),
             Kind::Clone => matches!(policy, EnvironmentPolicy::Remote),
             Kind::GlobalConfig => {
@@ -3051,7 +3232,7 @@ impl ProcessRequests {
         if !policy_fits {
             return Err(INVALID);
         }
-        // `matching_probe_command` and `submodule_work_command` check the script arguments.
+        // `matching_probe_command`, `submodule_work_command`, and `grep_probe_command` check the script arguments, with `runs_bound_command` for each Git run.
         if matches!(
             kind,
             Kind::Registered | Kind::GlobalConfig | Kind::WorktreeAdd | Kind::IgnorePreview
@@ -3117,6 +3298,11 @@ impl ProcessRequests {
                 Some(StartedKind::Sync | StartedKind::Workbench | StartedKind::ApplyFiles)
             ),
             EnvironmentPolicy::Mergetool => started == Some(Mutation::MergeTool),
+            // Feature 023 plan.md D13: the start of an interactive rebase, and the `sync` steps that continue or end it.
+            EnvironmentPolicy::Rebase => {
+                started == Some(Mutation::InteractiveRebase)
+                    || (started_kind == Some(StartedKind::Sync) && !background)
+            }
             _ => true,
         };
         if !started_fits {
@@ -3163,7 +3349,11 @@ impl ProcessRequests {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.starts_with(CANDIDATE_PREFIX));
-            if !named || file.parent() != target.git_directory.as_deref() {
+            let directory = target
+                .git_directory
+                .as_ref()
+                .map(|(path, _)| path.as_path());
+            if !named || file.parent() != directory {
                 return Err(INVALID);
             }
         }
@@ -3181,9 +3371,9 @@ impl ProcessRequests {
             _ => None,
         };
         // Contract §11 "Process launch": a WSL Git runs through the wrapper, and `-C` takes the Linux directory.
-        let (wsl_command, full, environment) = match &target.wsl {
+        let (wsl_command, full, mut environment) = match &target.wsl {
             Some((installation, directory)) => {
-                let command = self.wsl_run_command(
+                let mut command = self.wsl_run_command(
                     &mut state,
                     operation_id,
                     installation,
@@ -3194,17 +3384,28 @@ impl ProcessRequests {
                     &arguments,
                     &input,
                     script,
+                    plan_id,
                 )?;
+                // A script run names its own repositories, so it needs no binding.
+                if let (None, Some((_, PhysicalIdentity::Wsl(identity)))) =
+                    (script, &target.git_directory)
+                {
+                    command = command.bind(directory, identity);
+                }
                 (Some(command), Vec::new(), Vec::new())
             }
             None => {
                 let mut full = self.config.argument_prefix.clone();
                 full.extend(arguments);
+                let plan = plan_id
+                    .map(|id| rebase_plan::folder(&self.config.launch_directory, id).ok_or(INVALID))
+                    .transpose()?;
                 // `git_env` fails only with `INVALID_REQUEST`. It keys its policies by the contract name.
                 let mut environment = child_environment(
                     &policy.to_string(),
                     &self.config.base_environment,
                     index_file.as_deref(),
+                    plan.as_deref(),
                 )
                 .map_err(|_| INVALID)?;
                 // Feature 003 contract Δ6: only a `remote` run on a Windows context gets the PuTTY pair.
@@ -3261,6 +3462,7 @@ impl ProcessRequests {
             unacknowledged: Arc::clone(&unacknowledged),
         });
         let generation = self.current();
+        let plan_id = plan_id.map(str::to_string);
         let wsl = wsl_command.is_some();
         let clone = target
             .clone
@@ -3286,6 +3488,25 @@ impl ProcessRequests {
                 if let Err(code) = me.revalidate(&target, now) {
                     return refused(code);
                 }
+                // Contract §6 "Repository binding": the ceiling keeps a Git that skips a damaged `.git` out of the repositories above.
+                if let Some((_, PhysicalIdentity::Windows(identity))) = &target.git_directory {
+                    let Some(holder) = git_holder(&target.current_dir, *identity) else {
+                        return refused(Code::RepositoryUnavailable);
+                    };
+                    if let Some(above) = holder.parent() {
+                        environment.push(("GIT_CEILING_DIRECTORIES".into(), above.into()));
+                    }
+                }
+                let held = plan_id.as_deref().map(|id| {
+                    let (git_directory, _) = target.git_directory.as_ref().ok_or(INVALID)?;
+                    let launch = &me.config.launch_directory;
+                    let program = target.wsl.is_none();
+                    rebase_plan::hold(launch, id, git_directory, program, &stop.flag).ok_or(INVALID)
+                });
+                let plan = match held.transpose() {
+                    Ok(plan) => plan,
+                    Err(code) => return refused(code),
+                };
                 // A stop closes the Job and marks the call closed under the state lock, so no closed Job opens again.
                 let opened = {
                     let state = me.state();
@@ -3379,7 +3600,7 @@ impl ProcessRequests {
                         std::thread::spawn(move || me.read_stream(&run, stream))
                     });
                     let wait = (limits.wait, limits.expiry);
-                    std::thread::spawn(move || me.watch(&run, (process, pid), wait, readers));
+                    std::thread::spawn(move || me.watch(&run, (process, pid), wait, readers, plan));
                     None
                 })
             },
@@ -3413,7 +3634,9 @@ impl ProcessRequests {
         let git = |state: &State| -> Result<Result<(PathBuf, Identity), wsl::Installation>, Code> {
             let id = git_id.ok_or(INVALID)?;
             Ok(match state.gits.get(id).ok_or(UNKNOWN)? {
-                Git::Windows { program, identity } => Ok((program.clone(), *identity)),
+                Git::Windows {
+                    program, identity, ..
+                } => Ok((program.clone(), *identity)),
                 Git::Wsl(installation) => Err(installation.clone()),
             })
         };
@@ -3576,7 +3799,10 @@ impl ProcessRequests {
                     current_dir: repository.worktree_root.clone(),
                     bootstrap_id: None,
                     git_identity,
-                    git_directory: Some(repository.git_directory.clone()),
+                    git_directory: Some((
+                        repository.git_directory.clone(),
+                        repository.git_identity.clone(),
+                    )),
                     wsl,
                     clone: None,
                     worktree: None,
@@ -3608,9 +3834,12 @@ impl ProcessRequests {
             .ok_or(UNKNOWN)?;
         let (program, git_identity, current_dir, wsl) =
             match (&shadow.folder, state.gits.get(git_id).ok_or(UNKNOWN)?) {
-                (ShadowFolder::Windows(folder), Git::Windows { program, identity }) => {
-                    (program.clone(), Some(*identity), folder.join(sub), None)
-                }
+                (
+                    ShadowFolder::Windows(folder),
+                    Git::Windows {
+                        program, identity, ..
+                    },
+                ) => (program.clone(), Some(*identity), folder.join(sub), None),
                 // Contract §11 "Process launch": `wsl.exe` runs in the launch folder, and `-C` takes `/tmp/<shadow>/<s|c>`.
                 (ShadowFolder::Wsl(bound, name), Git::Wsl(installation))
                     if bound == installation =>
@@ -4236,7 +4465,15 @@ impl ProcessRequests {
                                         return Some(reply::refused(&call, INVALID));
                                     }
                                     let program = proposal.executable_path;
-                                    state.gits.insert(git, Git::Windows { program, identity });
+                                    let selected = proposal.selected_path;
+                                    state.gits.insert(
+                                        git,
+                                        Git::Windows {
+                                            program,
+                                            identity,
+                                            selected,
+                                        },
+                                    );
                                     approved = true;
                                     Some(reply::register(&call, RegisterResultResult::Approved))
                                 });
@@ -4271,12 +4508,6 @@ impl ProcessRequests {
                     return Err(UNKNOWN);
                 }
                 self.own(&mut state, bootstrap_id, operation_id, now)?;
-                let repository = Repository {
-                    worktree_root,
-                    git_directory,
-                    common_directory,
-                    git_installation_id: git_id.to_string(),
-                };
                 match (state.gits.get(git_id).ok_or(UNKNOWN)?, context.identity) {
                     (Git::Windows { .. }, ContextIdentity::Windows(_)) => {}
                     (Git::Wsl(installation), ContextIdentity::Wsl) => {
@@ -4288,7 +4519,8 @@ impl ProcessRequests {
                             repository_id,
                             &context.path,
                             &installation,
-                            repository,
+                            [worktree_root, git_directory, common_directory],
+                            git_id,
                             call_id,
                             read_at,
                         );
@@ -4296,7 +4528,7 @@ impl ProcessRequests {
                     _ => return Err(INVALID),
                 }
                 let repository_id = repository_id.to_string();
-                // The identity read of the context path is a walk (contract §6 "Walks").
+                // The identity reads of the context path and the Git directory are a walk (contract §6 "Walks").
                 self.spawn_walk(
                     &mut state,
                     Reply::Frame("process", reply::register_deadline),
@@ -4305,11 +4537,25 @@ impl ProcessRequests {
                     read_at,
                     move |_| {
                         let revalidated = revalidate();
+                        let found = native_identity(&git_directory);
                         Box::new(move || {
                             me.bind(revalidated, &bootstrap, now, generation, &call, |state| {
+                                let Some(git_identity) = found else {
+                                    return Some(reply::refused(
+                                        &call,
+                                        Code::RepositoryUnavailable,
+                                    ));
+                                };
                                 if !state.issued.insert(repository_id.clone()) {
                                     return Some(reply::refused(&call, INVALID));
                                 }
+                                let repository = Repository {
+                                    worktree_root,
+                                    git_directory,
+                                    git_identity,
+                                    common_directory,
+                                    git_installation_id: git,
+                                };
                                 state.repositories.insert(repository_id, repository);
                                 Some(reply::register(&call, RegisterResultResult::Approved))
                             })
@@ -4406,6 +4652,7 @@ impl ProcessRequests {
         arguments: &[String],
         input: &RunInput,
         script: Option<frame::RunRegisteredScript>,
+        plan_id: Option<&str>,
     ) -> Result<wsl::Command, Code> {
         let mode = match policy {
             EnvironmentPolicy::Probe => wsl::Mode::Probe,
@@ -4418,6 +4665,7 @@ impl ProcessRequests {
             EnvironmentPolicy::Mergetool => wsl::Mode::Mergetool,
             EnvironmentPolicy::Difftool => wsl::Mode::Difftool,
             EnvironmentPolicy::Background => wsl::Mode::Background,
+            EnvironmentPolicy::Rebase => wsl::Mode::Rebase,
         };
         let index = index_file
             .map(|file| wsl::linux_path(file, &installation.distro).ok_or(INVALID))
@@ -4436,7 +4684,21 @@ impl ProcessRequests {
             Some(frame::RunRegisteredScript::SubmoduleWork) => {
                 return wsl::submodule_work_command(installation, &unit, arguments, base, stdin);
             }
+            Some(frame::RunRegisteredScript::GrepProbe) => {
+                return wsl::grep_probe_command(installation, &unit, arguments, base, stdin);
+            }
             None => {}
+        }
+        if let Some(plan_id) = plan_id {
+            return wsl::rebase_command(
+                installation,
+                &unit,
+                plan_id,
+                directory,
+                arguments,
+                base,
+                stdin,
+            );
         }
         if let Some(index) = shadow_index {
             return wsl::shadow_command(
@@ -4632,6 +4894,7 @@ impl ProcessRequests {
         drop(state);
         let me = self.me.upgrade().ok_or(OWNERSHIP)?;
         let (git_id, call_id) = (git_id.to_string(), call_id.to_string());
+        let bootstrap_id = bootstrap_id.to_string();
         // The confirmation runs on its own thread, so the frame reader keeps running.
         std::thread::spawn(move || {
             let installation = &bound.installation;
@@ -4647,8 +4910,10 @@ impl ProcessRequests {
                     result = RegisterResultResult::Approved;
                 }
             }
-            if let (Some(store), RegisterResultResult::Approved) = (me.wsl_store.get(), result) {
-                store(saved_wsl_git(&bound));
+            if let (Some(store), RegisterResultResult::Approved) = (me.wsl_store.get(), result)
+                && !store(saved_wsl_git(&bound))
+            {
+                me.state().wsl_unsaved.insert(bootstrap_id);
             }
             me.send(generation, reply::register(&call_id, result));
         });
@@ -4665,34 +4930,32 @@ impl ProcessRequests {
         repository_id: &str,
         context_path: &Path,
         installation: &wsl::Installation,
-        repository: Repository,
+        paths: [PathBuf; 3],
+        git_id: &str,
         call_id: &str,
         read_at: Instant,
     ) -> Result<(), Code> {
         let mut state = self.state();
         let bound = state.wsl_bound.get(bootstrap_id).cloned().ok_or(INVALID)?;
-        let distro = &bound.installation.distro;
-        let inside = [
-            &repository.worktree_root,
-            &repository.git_directory,
-            &repository.common_directory,
-        ]
-        .iter()
-        .all(|path| wsl::linux_path(path, distro).is_some());
-        if bound.installation.guid != installation.guid || !inside {
+        let linux = |path: &Path| wsl::linux_path(path, &bound.installation.distro).ok_or(INVALID);
+        for path in &paths {
+            linux(path)?;
+        }
+        if bound.installation.guid != installation.guid {
             return Err(INVALID);
         }
-        let linux = wsl::linux_path(context_path, &bound.installation.distro).ok_or(INVALID)?;
+        let probed = [linux(context_path)?, linux(&paths[1])?];
         let n = Self::next_unit(&mut state, operation_id);
         self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
         let me = self.me.upgrade().ok_or(OWNERSHIP)?;
         let closer = Arc::clone(&me);
         let (generation, deadline) = (self.current(), self.walk_bound());
         let installation = installation.clone();
-        let (operation, bootstrap, repository_id, call) = (
+        let (operation, bootstrap, repository_id, git, call) = (
             operation_id.to_string(),
             bootstrap_id.to_string(),
             repository_id.to_string(),
+            git_id.to_string(),
             call_id.to_string(),
         );
         let destroyed = bootstrap.clone();
@@ -4710,23 +4973,25 @@ impl ProcessRequests {
                     &installation,
                     &operation,
                     n,
-                    &[linux],
+                    &probed,
                     &me.config.base_environment,
                     Some((stop.event.0, deadline)),
                 );
-                let same = found
-                    .first()
-                    .zip(bound.identity.as_ref())
-                    .is_some_and(|(found, bound)| found.as_ref() == Ok(bound));
+                let [worktree_root, git_directory, common_directory] = paths;
+                let repository = match (<[_; 2]>::try_from(found), &bound.identity) {
+                    (Ok([Ok(context), Ok(git_identity)]), Some(bound)) if context == *bound => {
+                        Some(Repository {
+                            worktree_root,
+                            git_directory,
+                            git_identity: PhysicalIdentity::Wsl(git_identity),
+                            common_directory,
+                            git_installation_id: git,
+                        })
+                    }
+                    _ => None,
+                };
                 Box::new(move || {
-                    me.bind_wsl(
-                        generation,
-                        same,
-                        &bootstrap,
-                        &repository_id,
-                        repository,
-                        &call,
-                    )
+                    me.bind_wsl(generation, &bootstrap, &repository_id, repository, &call)
                 })
             },
             move || {
@@ -4741,10 +5006,9 @@ impl ProcessRequests {
     fn bind_wsl(
         &self,
         generation: u64,
-        same: bool,
         bootstrap_id: &str,
         repository_id: &str,
-        repository: Repository,
+        repository: Option<Repository>,
         call_id: &str,
     ) -> Option<Value> {
         let mut state = self.state();
@@ -4753,7 +5017,10 @@ impl ProcessRequests {
         }
         let live = self.contexts.take(bootstrap_id, Instant::now()).is_ok();
         state.wsl_bound.remove(bootstrap_id);
-        if !same || !live || !state.issued.insert(repository_id.to_string()) {
+        let (Some(repository), true) = (repository, live) else {
+            return Some(reply::refused(call_id, UNKNOWN));
+        };
+        if !state.issued.insert(repository_id.to_string()) {
             return Some(reply::refused(call_id, UNKNOWN));
         }
         state
@@ -5069,10 +5336,16 @@ impl ProcessRequests {
                 } else {
                     state.issued.insert(git_id.clone());
                     let program = proposal.executable_path.clone();
+                    let selected = proposal.selected_path.clone();
                     state.confirmed.insert(git_id.clone(), proposal);
-                    state
-                        .gits
-                        .insert(git_id, Git::Windows { program, identity });
+                    state.gits.insert(
+                        git_id,
+                        Git::Windows {
+                            program,
+                            identity,
+                            selected,
+                        },
+                    );
                 }
             }
             me.send(generation, registered.reply(&call_id));
@@ -5183,9 +5456,10 @@ impl ProcessRequests {
             let mut data = &buffer[..read];
             // Contract §11 "Process launch": the service never gets the start byte.
             if run.wsl && stream == 0 && drain.first.is_none() {
-                let rest = wsl::started(data);
-                drain.first = Some(rest.is_some());
-                data = rest.unwrap_or(data);
+                drain.first = Some(data[0]);
+                if matches!(data[0], wsl::STARTED | wsl::UNBOUND) {
+                    data = &data[1..];
+                }
             }
             drop(drain);
             if !data.is_empty() {
@@ -5237,13 +5511,14 @@ impl ProcessRequests {
 
     /// Ends the run at its process handle signal, never at pipe end-of-file (contract §6 "Completion signal").
     /// `limit` is the deadline, or the ceiling of a `network` request. `reason` names it in the exit reply.
-    /// `readers` are the `read_stream` threads of stdout and stderr.
+    /// `readers` are the `read_stream` threads of stdout and stderr. `plan` stays held until the exit reply.
     fn watch(
         &self,
         run: &Run,
         (process, pid): (Arc<Owned>, u32),
         (limit, reason): (Duration, ExitDeadline),
         readers: [JoinHandle<()>; 2],
+        plan: Option<rebase_plan::Held>,
     ) {
         let mut expired = None;
         if !wait(process.0, limit) {
@@ -5288,7 +5563,8 @@ impl ProcessRequests {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .0;
         }
-        let started = drain.first == Some(true);
+        let started = drain.first == Some(wsl::STARTED);
+        let unbound = drain.first == Some(wsl::UNBOUND);
         drop(drain);
 
         if let Some(tracker) = &run.tracker {
@@ -5305,7 +5581,12 @@ impl ProcessRequests {
         *lock(&run.exited) = true;
         // Contract §11 "Process launch": a WSL process that ended by itself without the start byte did not start in its scope.
         let reply = if run.wsl && !started && exit_code.is_some() && expired.is_none() {
-            reply::refused(&run.call_id, OWNERSHIP)
+            let code = if unbound {
+                Code::RepositoryUnavailable
+            } else {
+                OWNERSHIP
+            };
+            reply::refused(&run.call_id, code)
         } else {
             reply::exit(&run.call_id, exit_code, active, expired)
         };
@@ -5315,6 +5596,8 @@ impl ProcessRequests {
         {
             self.contexts.bind_clone(bootstrap_id);
         }
+        // The service removes the plan folder after the exit reply.
+        drop(plan);
         self.send(run.generation, reply);
     }
 }
@@ -5546,7 +5829,7 @@ struct RunLimits {
 }
 
 /// Each limit within its contract cap. `stallMs` never exists in a bootstrap context (feature 003 contract Δ2).
-/// The `network`, `remote`, and `integrate` policies carry the inactivity limit and the ceiling (feature 003 contract Δ6).
+/// The `network`, `remote`, `integrate`, `background`, and `rebase` policies carry the inactivity limit and the ceiling (feature 003 contract Δ6).
 /// The `mergetool` policy carries only the ceiling, so it has no inactivity limit and no stall notice (feature 004 contract Δ6).
 /// No other policy carries them. typify drops the integer ranges and the `stallMs` const, so this check keeps them.
 /// Feature 008 contract Δ3 and Δ6: `size_rule` marks the `CHECKOUT_TEMP` array of a registered operation. Its deadline has no shell cap,
@@ -5568,6 +5851,7 @@ fn run_limits(
             | EnvironmentPolicy::Remote
             | EnvironmentPolicy::Integrate
             | EnvironmentPolicy::Background
+            | EnvironmentPolicy::Rebase
     );
     match limits {
         Limits::Network(inactivity, ceiling, stall_ms)
@@ -5669,7 +5953,7 @@ const VALUE_OPTIONS: [&str; 8] = [
 
 /// Feature 004 contract Δ6: `worktree add` and `clone` write a folder that only their bound contexts name.
 /// Git 2.55 `git.c` `handle_options` stops at the first item without `-` and at the help and version options.
-fn runs_bound_command(arguments: &[String]) -> bool {
+pub(crate) fn runs_bound_command(arguments: &[String]) -> bool {
     let mut rest = arguments;
     while let [first, tail @ ..] = rest {
         if !first.starts_with('-') || matches!(first.as_str(), "--help" | "-h" | "--version" | "-v")
@@ -6107,9 +6391,10 @@ pub(crate) mod tests {
     use crate::bootstrap::tests::Hold;
     use crate::bootstrap::{ContextKind, read_identity};
     use crate::jobs::tests::{
-        CHILD_PREFIX, CLOSE_BOUND, Fixture, Proc, TEST_END, WAIT, ends_by_test, eventually,
+        CHILD_PREFIX, CLOSE_BOUND, Fixture, LastIo, Proc, TEST_END, WAIT, ends_by_test, eventually,
         test_exe, wait_file,
     };
+    use crate::rebase_plan::tests::write_plan;
 
     /// The `register` digest of a test Git. The shell checks only its form.
     const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -6152,10 +6437,11 @@ pub(crate) mod tests {
 
     // ---- Harness ----
 
+    /// The variant digit `a` gives each ID a letter, so its uppercase form differs.
     pub(crate) fn uuid() -> String {
         static NEXT: AtomicU32 = AtomicU32::new(1);
         format!(
-            "{:08x}-0000-4000-8000-{:012x}",
+            "{:08x}-0000-4000-a000-{:012x}",
             NEXT.fetch_add(1, Ordering::SeqCst),
             std::process::id()
         )
@@ -6325,6 +6611,15 @@ pub(crate) mod tests {
             self.wait_reply(WAIT, |v| v["callId"] == call_id)
                 .unwrap_or_else(|| panic!("no reply for {call_id}"))
                 .1
+        }
+
+        /// The last I/O or the last output frame of `call` until `until`. The shell can forward a byte after the write that changed the sum.
+        fn last_activity(&self, call: &str, until: Instant, io: &LastIo) -> Instant {
+            self.replies_for(call)
+                .iter()
+                .filter(|(at, v)| v["type"] == "output" && *at <= until)
+                .map(|(at, _)| *at)
+                .fold(io.after, Instant::max)
         }
 
         fn replies_for(&self, call_id: &str) -> Vec<(Instant, Value)> {
@@ -7126,14 +7421,25 @@ pub(crate) mod tests {
                 "network",
                 limits,
             ));
+            let mut io = LastIo::new(sent);
+            assert!(eventually(WAIT, || {
+                io.read(&harness.jobs, &operation);
+                harness.exit(&call, Duration::ZERO).is_some()
+            }));
             let (at, exit) = harness.exit(&call, WAIT).expect("exit");
             assert_eq!(exit["deadline"], reason);
             assert_eq!(exit["exitCode"], Value::Null, "{reason}");
             let elapsed = at - sent;
+            // The inactivity limit counts from the last activity, so a slow process start is no part of it.
+            let last = match reason {
+                "inactivity" => harness.last_activity(&call, at, &io),
+                _ => sent,
+            };
             assert!(
                 elapsed >= Duration::from_millis(bound)
-                    && elapsed < Duration::from_millis(bound + 2500),
-                "{reason}: {elapsed:?}"
+                    && at - last < Duration::from_millis(bound + 2500),
+                "{reason}: {elapsed:?} after the send, {:?} after the last activity",
+                at - last
             );
             assert!(
                 !harness
@@ -7170,17 +7476,32 @@ pub(crate) mod tests {
             ),
             (uuid(), &read, "read", json!({ "deadlineMs": 60_000 })),
         ];
+        let sent = Instant::now();
         for (call, operation, policy, limits) in &calls {
             harness.send(run_body(
                 call,
                 operation,
                 &workspace,
-                &["late", "17000"],
+                &["late", "19000"],
                 policy,
                 limits.clone(),
             ));
         }
-        for (call, _, policy, _) in &calls {
+        let mut ios = [LastIo::new(sent), LastIo::new(sent)];
+        assert!(eventually(Duration::from_secs(30), || {
+            let mut stalled = 0;
+            for ((call, operation, ..), io) in calls.iter().zip(&mut ios) {
+                io.read(&harness.jobs, operation);
+                stalled += usize::from(
+                    harness
+                        .replies_for(call)
+                        .iter()
+                        .any(|(_, v)| v["type"] == "activity"),
+                );
+            }
+            stalled == ios.len()
+        }));
+        for (index, (call, _, policy, _)) in calls.iter().enumerate() {
             let (at, exit) = harness
                 .exit(call, Duration::from_secs(30))
                 .unwrap_or_else(|| panic!("{policy}: no exit"));
@@ -7201,15 +7522,12 @@ pub(crate) mod tests {
                 activity[0].1,
                 json!({ "type": "activity", "callId": call, "state": "stalled" })
             );
-            let first_output = replies
-                .iter()
-                .find(|(_, v)| v["type"] == "output")
-                .expect("PID line")
-                .0;
-            let stalled = activity[0].0 - first_output;
+            let (at_stall, io) = (activity[0].0, &ios[index]);
+            let most = at_stall - io.before;
+            let least = at_stall - harness.last_activity(call, at_stall, io);
             assert!(
-                stalled >= Duration::from_secs(15) && stalled < Duration::from_secs(17),
-                "{policy}: {stalled:?}"
+                most >= Duration::from_secs(15) && least < Duration::from_secs(17),
+                "{policy}: {least:?} to {most:?}"
             );
             assert!(
                 activity[1].0 <= at,
@@ -8981,20 +9299,21 @@ pub(crate) mod tests {
         })
     }
 
-    /// Registers the test binary as Git and a repository with the three roots as given. Registration opens no root.
+    /// Registers the test binary as Git and a repository with the three roots as given.
+    /// `register` reads the Git directory, so the roots replace the paths of a real folder after it.
     fn register_roots(harness: &Harness, roots: [&str; 3]) -> Workspace {
         let git = harness.register_git(&test_exe());
         let worktree = harness.fixture.path(&uuid());
-        std::fs::create_dir(&worktree).expect("discovery folder");
-        let bootstrap_id = harness
-            .contexts
-            .create(ContextKind::RepositoryDiscovery, &worktree, Instant::now())
-            .expect("discovery context");
-        let repository = uuid();
-        harness.register(json!({
-            "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository,
-            "worktreeRoot": roots[0], "gitDirectory": roots[1], "commonDirectory": roots[2],
-        }));
+        std::fs::create_dir_all(worktree.join(".git")).expect("discovery folder");
+        let repository = harness.register_repository(&git, &worktree);
+        {
+            let mut state = harness.requests.state();
+            let bound = state.repositories.get_mut(&repository).expect("bound");
+            let [root, git_directory, common_directory] = roots.map(PathBuf::from);
+            bound.worktree_root = root;
+            bound.git_directory = git_directory;
+            bound.common_directory = common_directory;
+        }
         Workspace {
             git,
             repository,
@@ -9179,6 +9498,37 @@ pub(crate) mod tests {
         }
     }
 
+    /// Contract §6 "Repository binding": each registered run needs the registered Git directory, and its Git never looks above the worktree.
+    #[test]
+    fn a_registered_run_gets_the_ceiling_and_refuses_another_git_directory() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let run = || harness.run(&uuid(), &workspace, &["env", "GIT_CEILING_DIRECTORIES"]);
+        let line = harness.output_line(&run(), "stdout", "ENV");
+        let above = workspace.worktree.parent().expect("parent");
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).expect("ENV"),
+            json!({ "GIT_CEILING_DIRECTORIES": above })
+        );
+
+        let git_directory = workspace.worktree.join(".git");
+        std::fs::remove_dir(&git_directory).expect("remove");
+        let call = run();
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "REPOSITORY_UNAVAILABLE"),
+            "gone"
+        );
+        // A new folder at the same path has another file ID.
+        std::fs::create_dir(&git_directory).expect("create");
+        let call = run();
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "REPOSITORY_UNAVAILABLE"),
+            "replaced"
+        );
+    }
+
     /// Contract §11: a WSL repository never runs Git for Windows. No distro has this name, so no process reaches WSL.
     #[test]
     fn a_windows_git_never_runs_in_a_registered_wsl_repository() {
@@ -9206,6 +9556,17 @@ pub(crate) mod tests {
 
     const WSL_GUID: &str = "{c6d24ae9-40f2-40bf-b35d-bf0b6ca4ea00}";
     const WSL_PATH: &str = r"\\wsl.localhost\Ubuntu-24.04\home\u\repo";
+    /// The identity probe output of a repository `register`: the context path, then the Git directory.
+    const REGISTER_IDS: &[u8] = b"Sid 4242 ef53:fedc9aa3bd65bc57\nid 4243 ef53:fedc9aa3bd65bc57\n";
+
+    /// The Git directory of `REGISTER_IDS`.
+    fn wsl_git_directory() -> wsl::WslIdentity {
+        wsl::WslIdentity {
+            guid: WSL_GUID.to_string(),
+            file_system_id: "fedc9aa3bd65bc57".to_string(),
+            inode: "4243".to_string(),
+        }
+    }
 
     /// The reference distro probe output with Git 2.55.0 and the context path lines.
     fn wsl_probe_output(change: &[(&str, &str)]) -> String {
@@ -9378,10 +9739,6 @@ pub(crate) mod tests {
                     process: None,
                 };
             };
-            self.commands
-                .lock()
-                .expect("commands")
-                .push(command.clone());
             let arguments = crate::jobs::tests::child_arguments(&["sleep", "60000"]);
             let environment: Vec<(OsString, OsString)> = std::env::vars_os().collect();
             let directory = std::env::temp_dir();
@@ -9393,10 +9750,19 @@ pub(crate) mod tests {
                 wsl: false,
                 input: Input::Closed,
             };
-            let spawned = jobs
-                .with_job(&self.operation, |job| spawn(&request, job))
-                .expect("operation Job")
-                .expect("sleeping child");
+            // As in `OperationHost`, a Job that closes during the start gives no output.
+            let Ok(Ok(spawned)) = jobs.with_job(&self.operation, |job| spawn(&request, job)) else {
+                return wsl::Ended {
+                    output: None,
+                    deadline: false,
+                    process: None,
+                };
+            };
+            // A test closes the Job after it sees this record, so the record needs a running child.
+            self.commands
+                .lock()
+                .expect("commands")
+                .push(command.clone());
             wsl::collect(spawned, cap, deadline, Some(stop))
         }
     }
@@ -9405,6 +9771,8 @@ pub(crate) mod tests {
         harness: Harness,
         host: ScriptHost,
         saved: Arc<Mutex<Vec<SavedWslGit>>>,
+        /// The answer of the store: false for a failed save.
+        stores: Arc<AtomicBool>,
         confirmations: Arc<Mutex<Vec<String>>>,
     }
 
@@ -9422,9 +9790,12 @@ pub(crate) mod tests {
         }));
         let saved = Arc::new(Mutex::new(Vec::new()));
         let store = Arc::clone(&saved);
-        harness
-            .requests
-            .set_wsl_store(Box::new(move |git| store.lock().expect("saved").push(git)));
+        let stores = Arc::new(AtomicBool::new(true));
+        let stored = Arc::clone(&stores);
+        harness.requests.set_wsl_store(Box::new(move |git| {
+            store.lock().expect("saved").push(git);
+            stored.load(Ordering::SeqCst)
+        }));
         let confirmations = Arc::new(Mutex::new(Vec::new()));
         let shown = Arc::clone(&confirmations);
         harness
@@ -9440,6 +9811,7 @@ pub(crate) mod tests {
             harness,
             host,
             saved,
+            stores,
             confirmations,
         }
     }
@@ -9590,7 +9962,7 @@ pub(crate) mod tests {
     /// A registered WSL repository. Each later walk process is a sleeping test child in its operation Job.
     fn slow_wsl_repository(wsl: &WslHarness) -> (String, String) {
         let (operation, bootstrap_id, git) = bound_wsl(wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let (call, repository) = (uuid(), uuid());
         let git_directory = format!(r"{WSL_PATH}\.git");
         wsl.harness.send(json!({ "type": "register", "callId": call, "operationId": operation, "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository, "worktreeRoot": WSL_PATH, "gitDirectory": git_directory, "commonDirectory": git_directory }));
@@ -9721,7 +10093,7 @@ pub(crate) mod tests {
     /// A registered WSL repository whose walks take the scripted outputs.
     fn wsl_repository(wsl: &WslHarness) -> (String, String) {
         let (operation, bootstrap_id, git) = bound_wsl(wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let (call, repository) = (uuid(), uuid());
         let git_directory = format!(r"{WSL_PATH}\.git");
         wsl.harness.send(json!({ "type": "register", "callId": call, "operationId": operation, "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository, "worktreeRoot": WSL_PATH, "gitDirectory": git_directory, "commonDirectory": git_directory }));
@@ -10160,7 +10532,7 @@ pub(crate) mod tests {
     fn a_wsl_register_reread_past_its_deadline_replies_deadline_and_destroys_the_context() {
         let wsl = wsl_harness_with(true, short_harness());
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         *wsl.host.slow.lock().expect("slow") = Some(Arc::clone(&wsl.harness.jobs));
         let call = uuid();
         wsl.harness
@@ -10192,7 +10564,7 @@ pub(crate) mod tests {
     fn a_wsl_register_reread_that_ends_after_a_service_exit_binds_nothing() {
         let wsl = wsl_harness(true);
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         wsl.host.hold(true);
         let call = uuid();
         wsl.harness
@@ -10370,6 +10742,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_wsl_git_that_the_store_did_not_save_is_approved_and_marks_its_context() {
+        let wsl = wsl_harness(true);
+        wsl.stores.store(false, Ordering::SeqCst);
+        let (operation, bootstrap_id) = (uuid(), wsl.context());
+        wsl.host.push(0, wsl_probe_output(&[]).as_bytes());
+        wsl.probe(&operation, &bootstrap_id);
+        assert_eq!(
+            wsl.register_git(&operation, &bootstrap_id, &uuid())["result"],
+            "approved"
+        );
+        assert!(wsl.harness.requests.take_wsl_unsaved(&bootstrap_id));
+        assert!(!wsl.harness.requests.take_wsl_unsaved(&bootstrap_id));
+    }
+
+    #[test]
     fn use_this_git_issues_the_wsl_git_from_the_bound_facts_and_saves_it() {
         for approve in [true, false] {
             let wsl = wsl_harness(approve);
@@ -10463,7 +10850,7 @@ pub(crate) mod tests {
                 reply,
                 json!({ "type": "register", "callId": call, "result": "approved" })
             );
-            wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+            wsl.host.push(0, REGISTER_IDS);
             assert_eq!(
                 wsl.register_repository(&operation, &bootstrap_id, &git, WSL_PATH)["result"],
                 "approved"
@@ -10489,7 +10876,7 @@ pub(crate) mod tests {
     {
         let wsl = wsl_harness(true);
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         assert_eq!(
             wsl.register_repository(&operation, &bootstrap_id, &git, WSL_PATH)["result"],
             "approved"
@@ -10498,7 +10885,10 @@ pub(crate) mod tests {
         assert!(check.arguments.contains(&"/home/u/repo".to_string()));
 
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 9999 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(
+            0,
+            b"Sid 9999 ef53:fedc9aa3bd65bc57\nid 4243 ef53:fedc9aa3bd65bc57\n",
+        );
         let reply = wsl.register_repository(&operation, &bootstrap_id, &git, WSL_PATH);
         assert_eq!(reply["code"], "UNKNOWN_TARGET");
         assert!(
@@ -10587,7 +10977,13 @@ pub(crate) mod tests {
                 &base,
                 wsl::Stdin::Closed,
             );
-            command.expect("command").arguments
+            command.expect("command")
+        };
+        // A registered run also names its Git directory (contract §6 "Repository binding").
+        let bound_command = |mode, operation: &str, arguments: &[&str]| {
+            git_command(mode, operation, 1, arguments)
+                .bind("/home/u/repo", &wsl_git_directory())
+                .arguments
         };
         // The WSL Git of the context: the host gets the wrapper command in `probe` mode, and `-C` takes the Linux directory.
         let call = uuid();
@@ -10600,11 +10996,11 @@ pub(crate) mod tests {
         let arguments = ["--no-lazy-fetch", "rev-parse", "--is-bare-repository"];
         assert_eq!(
             wsl.host.commands().last().expect("Git").arguments,
-            git_command(wsl::Mode::Probe, &operation, 1, &arguments)
+            git_command(wsl::Mode::Probe, &operation, 1, &arguments).arguments
         );
 
         // A mutation of a registered WSL repository starts its anchor before its first Git process.
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let repository = uuid();
         let (register, git_directory) = (uuid(), format!(r"{WSL_PATH}\.git"));
         wsl.harness.send(json!({ "type": "register", "callId": register, "operationId": operation, "bootstrapId": bootstrap_id, "gitInstallationId": git, "repositoryId": repository, "worktreeRoot": WSL_PATH, "gitDirectory": git_directory, "commonDirectory": git_directory }));
@@ -10641,7 +11037,7 @@ pub(crate) mod tests {
             launched,
             vec![
                 anchor.arguments,
-                git_command(wsl::Mode::Mutation, &mutation, 1, &arguments)
+                bound_command(wsl::Mode::Mutation, &mutation, &arguments)
             ]
         );
 
@@ -10683,7 +11079,7 @@ pub(crate) mod tests {
             launched,
             vec![
                 anchor.arguments,
-                git_command(wsl::Mode::Network, &network, 1, &arguments)
+                bound_command(wsl::Mode::Network, &network, &arguments)
             ]
         );
 
@@ -10728,7 +11124,7 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(
                 launched,
-                vec![anchor.arguments, git_command(mode, &sync, 1, &arguments)],
+                vec![anchor.arguments, bound_command(mode, &sync, &arguments)],
                 "{policy}"
             );
         }
@@ -10822,6 +11218,45 @@ pub(crate) mod tests {
             0,
             "a refused script run starts no process"
         );
+    }
+
+    /// Feature 026 contract Δ3 "Grep probe": a `grepProbe` run reaches the host as the probe command in mode `search` only.
+    #[test]
+    fn a_wsl_grep_probe_run_reaches_the_host_and_a_broken_one_starts_nothing() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let operation = uuid();
+        let folder = "/tmp/arbareto-probe-0f0f0f0f-0000-4000-8000-0000000000aa";
+        let git_dir = format!("--git-dir={folder}");
+        let arguments = [folder, "--no-lazy-fetch", &git_dir, "grep"];
+        let body = |call: &str| {
+            json!({
+                "type": "run", "callId": call, "operationId": operation, "contextKind": "registeredOperation",
+                "gitInstallationId": git, "repositoryId": repository, "script": "grepProbe",
+                "arguments": arguments, "input": encode(b"blob\n"), "environmentPolicy": "search",
+                "limits": { "deadlineMs": 30_000 },
+            })
+        };
+        let before = wsl.host.commands().len();
+        let call = uuid();
+        wsl.harness.send(body(&call));
+        assert_eq!(
+            wsl.harness.reply(&call),
+            refused(&call, "PROCESS_OWNERSHIP_FAILED"),
+            "the script host starts nothing"
+        );
+        let launched = wsl.host.commands()[before..].to_vec();
+        assert_eq!(launched.len(), 1);
+        assert!(launched[0].arguments.contains(&wsl::texts().grep_probe));
+        let cases: Vec<(&str, Edit)> = vec![
+            ("policy read", set("environmentPolicy", json!("read"))),
+            (
+                "no folder",
+                set("arguments", json!(arguments[1..].to_vec())),
+            ),
+        ];
+        expect_refusals(&wsl.harness, body, cases, "INVALID_REQUEST");
+        assert_eq!(wsl.host.commands().len(), before + 1);
     }
 
     /// Feature 005 contract Δ3 `readSubmoduleWork` "WSL route", Δ6: a `submoduleWork` run reaches the host as the work command in mode `read`.
@@ -10977,6 +11412,10 @@ pub(crate) mod tests {
                 "script {script}"
             );
         }
+        // Contract §6 "Repository binding": the wrapper found another Git directory, or none.
+        let call = uuid();
+        start(&call, &uuid(), &["emit", "U", "125"], false);
+        assert_eq!(end(&call), refused(&call, "REPOSITORY_UNAVAILABLE"));
         for (stdout, code) in [("", "1"), ("x", "0"), ("", "0")] {
             let call = uuid();
             start(&call, &uuid(), &["emit", stdout, code], false);
@@ -11036,7 +11475,7 @@ pub(crate) mod tests {
     fn a_wsl_file_facts_request_runs_the_perl_probe_and_maps_its_records() {
         let wsl = wsl_harness(true);
         let (operation, bootstrap_id, git) = bound_wsl(&wsl);
-        wsl.host.push(0, b"Sid 4242 ef53:fedc9aa3bd65bc57\n");
+        wsl.host.push(0, REGISTER_IDS);
         let repository_call = uuid();
         let repository = uuid();
         let git_directory = format!(r"{WSL_PATH}\.git");
@@ -12394,6 +12833,7 @@ pub(crate) mod tests {
         let repository = Repository {
             worktree_root: PathBuf::from(WSL_PATH),
             git_directory: git_directory.clone(),
+            git_identity: PhysicalIdentity::Wsl(wsl_git_directory()),
             common_directory: git_directory,
             git_installation_id: uuid(),
         };
@@ -12402,10 +12842,9 @@ pub(crate) mod tests {
         assert_eq!(
             harness.requests.bind_wsl(
                 generation,
-                true,
                 &discovery,
                 &repository_id,
-                repository,
+                Some(repository),
                 &call
             ),
             None
@@ -12509,7 +12948,7 @@ pub(crate) mod tests {
             .find(|p| p.is_file())
     }
 
-    fn find_git() -> Option<PathBuf> {
+    pub(crate) fn find_git() -> Option<PathBuf> {
         let found = std::env::var_os("ARBARETO_TEST_GIT")
             .map(PathBuf::from)
             .filter(|p| p.is_file())
@@ -12929,8 +13368,7 @@ pub(crate) mod tests {
         found
     }
 
-    /// An idle Git sends one `stalled` event 15 to 17 seconds after its last output. Cancel then closes the Job with every process.
-    /// The reference is the last output frame, or the send time when no output came.
+    /// An idle Git sends one `stalled` event 15 to 17 seconds after its last activity. Cancel then closes the Job with every process.
     fn assert_stall_then_close(
         fixture: &GitFixture,
         variant: &str,
@@ -12939,32 +13377,36 @@ pub(crate) mod tests {
         sent: Instant,
     ) {
         let harness = &fixture.harness;
-        let (stalled_at, stalled) = harness
-            .wait_reply(Duration::from_secs(25), |v| {
+        let mut io = LastIo::new(sent);
+        let (stalled_at, stalled) = loop {
+            io.read(&harness.jobs, operation);
+            let ended = harness.wait_reply(Duration::from_millis(50), |v| {
                 v["callId"] == call && (v["type"] == "activity" || v["type"] == "exit")
-            })
-            .unwrap_or_else(|| panic!("{variant}: no activity event within 25 s"));
+            });
+            if let Some(ended) = ended {
+                break ended;
+            }
+            assert!(
+                sent.elapsed() < Duration::from_secs(30),
+                "{variant}: no activity event within 30 s"
+            );
+        };
         assert_eq!(
             stalled,
             json!({ "type": "activity", "callId": call, "state": "stalled" }),
             "{variant}"
         );
-        let last = harness
-            .replies_for(call)
-            .iter()
-            .filter(|(at, v)| v["type"] == "output" && *at <= stalled_at)
-            .map(|(at, _)| *at)
-            .max()
-            .unwrap_or(sent);
-        let quiet = stalled_at - last;
+        let most = stalled_at - io.before;
+        let least = stalled_at - harness.last_activity(call, stalled_at, &io);
         println!(
-            "OBSERVATION T225: {variant} sent stalled {} ms after its last activity frame, {} ms after the send",
-            quiet.as_millis(),
+            "OBSERVATION T225: {variant} sent stalled {} to {} ms after its last activity, {} ms after the send",
+            least.as_millis(),
+            most.as_millis(),
             (stalled_at - sent).as_millis()
         );
         assert!(
-            quiet >= Duration::from_secs(15) && quiet < Duration::from_secs(17),
-            "{variant}: {quiet:?}"
+            most >= Duration::from_secs(15) && least < Duration::from_secs(17),
+            "{variant}: {least:?} to {most:?} after the last activity"
         );
         let processes: Vec<Proc> = harness
             .jobs
@@ -13021,12 +13463,13 @@ pub(crate) mod tests {
         assert!(
             String::from_utf8_lossy(&fixture.harness.output(&call, "stderr"))
                 .contains("HOOK ssh-keygen"),
-            "the stall reference is the hook line"
+            "the hook ran"
         );
         assert!(fixture.no_commit_exists());
     }
 
     /// Plan.md F30 "stall" (research.md R14 S24): `core.sshCommand` runs `ssh-keygen -y` on a passphrase key.
+    /// `sleep` makes the last process start late, as a loaded PC does.
     /// The trailing `#` comments out the arguments that Git appends.
     #[test]
     fn a_network_fetch_whose_ssh_command_waits_on_ssh_keygen_sends_stalled_after_15_seconds() {
@@ -13035,7 +13478,11 @@ pub(crate) mod tests {
         };
         let fixture = GitFixture::new(git, |_| "#!/bin/sh\n".to_string());
         let key = passphrase_key(&keygen, &fixture.harness.fixture);
-        let command = format!("'{}' -y -f '{}' #", sh_path(&keygen), sh_path(&key));
+        let command = format!(
+            "sleep 3; '{}' -y -f '{}' #",
+            sh_path(&keygen),
+            sh_path(&key)
+        );
         for args in [
             ["config", "remote.origin.url", "ssh://localhost/x.git"],
             ["config", "core.sshCommand", &command],
@@ -14334,6 +14781,458 @@ pub(crate) mod tests {
         assert_eq!(exit["deadline"], "ceiling", "{exit}");
         assert_eq!(exit["exitCode"], Value::Null);
         assert!(at.duration_since(sent) >= Duration::from_millis(1000));
+    }
+
+    fn rebase_body(
+        call: &str,
+        operation: &str,
+        workspace: &Workspace,
+        mode: &[&str],
+        plan: &str,
+    ) -> Value {
+        let limits = network_limits(30_000, 60_000);
+        let mut body = run_body(call, operation, workspace, mode, "rebase", limits);
+        body["planId"] = json!(plan);
+        body
+    }
+
+    fn rebase_plan_of(harness: &Harness, workspace: &Workspace, id: &str) -> PathBuf {
+        let git_directory = workspace.worktree.join(".git");
+        write_plan(
+            &harness.fixture.path("launch"),
+            id,
+            git_directory.to_str().expect("path"),
+        )
+    }
+
+    /// Feature 023 plan.md D13: the child gets the plan folder of the shell and the fixed editor values.
+    /// The plan stays held while Git runs, and it is free at the `exit` reply, because the service then removes it.
+    #[test]
+    fn a_rebase_run_gets_the_plan_folder_and_holds_it_until_the_exit() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let (operation, id) = (uuid(), uuid());
+        harness.started_as(&operation, Mutation::InteractiveRebase, &workspace);
+        let plan = rebase_plan_of(&harness, &workspace, &id);
+        let names = [
+            "env",
+            "ARBARETO_REBASE_PLAN",
+            "GIT_EDITOR",
+            "GIT_SEQUENCE_EDITOR",
+            "GIT_TERMINAL_PROMPT",
+        ];
+        let call = uuid();
+        harness.send(rebase_body(&call, &operation, &workspace, &names, &id));
+        let line = harness.output_line(&call, "stdout", "ENV");
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).expect("ENV JSON"),
+            json!({
+                "ARBARETO_REBASE_PLAN": plan.to_str().expect("path").replace('\\', "/"),
+                "GIT_EDITOR": r#"sh "$ARBARETO_REBASE_PLAN/editor.sh" message"#,
+                "GIT_SEQUENCE_EDITOR": r#"sh "$ARBARETO_REBASE_PLAN/editor.sh" todo"#,
+                "GIT_TERMINAL_PROMPT": "0",
+            })
+        );
+        assert_eq!(harness.exit(&call, WAIT).expect("exit").1["exitCode"], 0);
+        assert!(plan.join("editor.sh").is_file());
+
+        let call = uuid();
+        harness.send(rebase_body(
+            &call,
+            &operation,
+            &workspace,
+            &["sleep", "60000"],
+            &id,
+        ));
+        harness.output_line(&call, "stdout", "PID");
+        let away = harness.fixture.path("away");
+        assert!(
+            std::fs::rename(&plan, &away).is_err(),
+            "held while Git runs"
+        );
+        harness.send(json!({ "type": "cancel", "callId": call }));
+        harness.exit(&call, WAIT).expect("exit");
+        std::fs::remove_dir_all(&plan).expect("free at the exit reply");
+    }
+
+    /// Feature 023 plan.md D13: `rebase` serves only the action `interactive-rebase` and the kind `sync`.
+    #[test]
+    fn rebase_runs_fit_an_interactive_rebase_and_a_sync_and_nothing_else() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let id = uuid();
+        rebase_plan_of(&harness, &workspace, &id);
+        for (mutation, fits) in [
+            (Mutation::InteractiveRebase, true),
+            (Mutation::Continue, true),
+            (Mutation::Skip, true),
+            (Mutation::Abort, true),
+            (Mutation::BackgroundFetch, false),
+            (Mutation::Rebase, false),
+            (Mutation::MergeTool, false),
+            (Mutation::StageFiles, false),
+            (Mutation::Commit, false),
+        ] {
+            let (call, operation) = (uuid(), uuid());
+            harness.started_as(&operation, mutation, &workspace);
+            harness.send(rebase_body(
+                &call,
+                &operation,
+                &workspace,
+                &["emit", "x", "0"],
+                &id,
+            ));
+            let reply = harness
+                .wait_reply(WAIT, |v| v["callId"] == call && v["type"] != "output")
+                .expect("reply")
+                .1;
+            assert_eq!(
+                reply["type"],
+                if fits { "exit" } else { "refused" },
+                "{mutation:?}"
+            );
+        }
+        let call = uuid();
+        harness.send(rebase_body(
+            &call,
+            &uuid(),
+            &workspace,
+            &["emit", "x", "0"],
+            &id,
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "no started frame"
+        );
+    }
+
+    /// Feature 023 plan.md D13: the frame names a plan only by its ID, and a refused plan starts nothing.
+    #[test]
+    fn a_rebase_run_that_breaks_a_plan_rule_is_refused() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let other = harness.child_workspace("other");
+        let (operation, id, foreign, linked) = (uuid(), uuid(), uuid(), uuid());
+        harness.started_as(&operation, Mutation::InteractiveRebase, &workspace);
+        let plan = rebase_plan_of(&harness, &workspace, &id);
+        rebase_plan_of(&harness, &other, &foreign);
+        assert!(junction(&plan.with_file_name(&linked), &plan), "junction");
+        let candidate = workspace
+            .worktree
+            .join(".git")
+            .join("arbareto-candidate-0001");
+        let policy = |name: &'static str| set("environmentPolicy", json!(name));
+        let read = |name| both(policy(name), set("limits", json!({ "deadlineMs": 30_000 })));
+        let mut cases = vec![
+            ("no planId", remove("planId")),
+            ("integrate with a planId", policy("integrate")),
+            ("remote with a planId", policy("remote")),
+            ("read with a planId", read("read")),
+            ("mutation with a planId", read("mutation")),
+            (
+                "a plan of another repository",
+                set("planId", json!(foreign)),
+            ),
+            ("a missing plan", set("planId", json!(uuid()))),
+            ("a junction as the plan", set("planId", json!(linked))),
+            ("a planId that is no string", set("planId", json!(5))),
+            ("a script", set("script", json!("matchingProbe"))),
+            ("a program field", set("program", json!("C:/evil.exe"))),
+            (
+                "an environment field",
+                set("environment", json!({ "GIT_EDITOR": "evil" })),
+            ),
+            ("the mergetool limits", set("limits", ceiling(1000))),
+            (
+                "a deadline alone",
+                set("limits", json!({ "deadlineMs": 30_000 })),
+            ),
+            (
+                "an index file",
+                both(
+                    set("transactionId", json!(uuid())),
+                    set("indexFile", json!(candidate)),
+                ),
+            ),
+        ];
+        cases.extend(
+            crate::rebase_plan::tests::bad_ids(&id)
+                .into_iter()
+                .map(|bad| ("a bad planId", set("planId", json!(bad)))),
+        );
+        let base = |call: &str| rebase_body(call, &operation, &workspace, &["emit", "x", "0"], &id);
+        expect_refusals(&harness, base, cases, "INVALID_REQUEST");
+        assert!(
+            !plan.join("editor.sh").exists(),
+            "no refused run wrote a program"
+        );
+        let call = uuid();
+        harness.send(base(&call));
+        assert_eq!(harness.exit(&call, WAIT).expect("control").1["exitCode"], 0);
+    }
+
+    /// Feature 023 plan.md D11: the Windows record must name the WSL repository, and the wrapper gets only the plan ID. No program goes to the Windows side.
+    #[test]
+    fn a_wsl_rebase_run_needs_the_record_of_its_repository_and_sends_the_plan_id() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let (operation, id, call) = (uuid(), uuid(), uuid());
+        let launch = wsl.harness.fixture.path("launch");
+        write_plan(&launch, &id, &format!(r"{WSL_PATH}\.git"));
+        wsl.harness.requests.tag(
+            &operation,
+            Mutation::InteractiveRebase,
+            crate::bootstrap::PhysicalIdentity::Wsl(wsl::WslIdentity {
+                guid: WSL_GUID.to_string(),
+                file_system_id: "fedc9aa3bd65bc57".to_string(),
+                inode: "4243".to_string(),
+            }),
+        );
+        let before = wsl.host.commands().len();
+        let send = |call: &str, plan: &str| {
+            wsl.harness.send(json!({
+                "type": "run", "callId": call, "operationId": operation, "contextKind": "registeredOperation",
+                "gitInstallationId": git, "repositoryId": repository, "arguments": ["--no-lazy-fetch", "rebase", "--continue"],
+                "environmentPolicy": "rebase", "planId": plan, "limits": network_limits(30_000, 60_000),
+            }));
+        };
+        let foreign = uuid();
+        write_plan(
+            &launch,
+            &foreign,
+            r"\\wsl.localhost\Ubuntu\home\u\other\.git",
+        );
+        for plan in [foreign, uuid()] {
+            let call = uuid();
+            send(&call, &plan);
+            assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        }
+        assert_eq!(wsl.host.commands().len(), before);
+        send(&call, &id);
+        // `ScriptHost` records the command and starts nothing.
+        assert_eq!(
+            wsl.harness.reply(&call),
+            refused(&call, "PROCESS_OWNERSHIP_FAILED")
+        );
+        let sent = wsl.host.commands().last().expect("rebase").clone();
+        let at = sent
+            .arguments
+            .iter()
+            .position(|argument| *argument == id)
+            .expect("the plan ID");
+        assert!(sent.arguments[..at].contains(&"rebase".to_string()));
+        assert_eq!(sent.arguments[at + 2..at + 4], ["--no-lazy-fetch", "-C"]);
+        assert_eq!(sent.arguments[at + 5..], ["rebase", "--continue"]);
+        assert!(
+            !launch
+                .join("rebase-plans")
+                .join(&id)
+                .join("editor.sh")
+                .exists(),
+            "no program on the Windows side"
+        );
+    }
+
+    /// Feature 020 contract Δ6: `template` names no file. The shell sends the worktree root and the approved Git to its own text.
+    #[test]
+    fn the_template_mode_runs_its_own_text_with_the_expected_path_and_maps_each_file_state() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let big = "x".repeat(65_536);
+        let error = json!({ "kind": "error", "component": 0, "code": "other-error" });
+        let state = |refused: &str| json!({ "kind": "template", "path": "/home/u/\u{457} t", "refused": refused });
+        let record = |rest: &str| format!("Stemplate\x0012\0/home/u/\u{457} t{rest}").into_bytes();
+        for (records, expected) in [
+            (
+                record("data\x003\0a\0\n"),
+                json!({ "kind": "template", "path": "/home/u/\u{457} t", "bytes": "YQAK" }),
+            ),
+            (
+                record("data\x000\0"),
+                json!({ "kind": "template", "path": "/home/u/\u{457} t", "bytes": "" }),
+            ),
+            (
+                record(&format!("data\x0065536\0{big}")),
+                json!({ "kind": "template", "path": "/home/u/\u{457} t", "bytes": encode(big.as_bytes()) }),
+            ),
+            (record("missing\0"), state("missing")),
+            (record("not-file\0"), state("not-file")),
+            (record("too-large\0"), state("too-large")),
+            (record("access-denied\0"), state("access-denied")),
+            (record("io-error\0"), state("io-error")),
+            (record("other-error\0"), state("other-error")),
+            (b"Sabsent\0".to_vec(), json!({ "kind": "absent" })),
+            (
+                b"Serror\x000\0io-error\0".to_vec(),
+                json!({ "kind": "error", "component": 0, "code": "io-error" }),
+            ),
+            // Broken records: no path, a path that is no UTF-8, bytes above the bound, short bytes, an unknown state, trailing bytes, and another mode.
+            (b"Stemplate\x000\0missing\0".to_vec(), error.clone()),
+            (b"Stemplate\x001\0\xffmissing\0".to_vec(), error.clone()),
+            (record(&format!("data\x0065537\0{big}x")), error.clone()),
+            (record("data\x003\0ab"), error.clone()),
+            (record("gone\0"), error.clone()),
+            (record("missing\0missing\0"), error.clone()),
+            (b"StoolFile\x001\0".to_vec(), error.clone()),
+        ] {
+            wsl.host.push(0, &records);
+            let call = uuid();
+            wsl.harness.send(wsl_files_body(
+                &call,
+                &git,
+                &repository,
+                json!({ "mode": "template", "expected": "../\u{457} t" }),
+            ));
+            assert_eq!(wsl.harness.reply(&call)["results"], json!([expected]));
+            let probe = wsl.host.commands().last().expect("Perl text").clone();
+            assert!(probe.arguments.ends_with(&[
+                "/usr/bin/perl".to_string(),
+                "-e".to_string(),
+                wsl::texts().template.clone(),
+                "--".to_string(),
+                "/home/u/repo".to_string(),
+                "/usr/bin/git".to_string(),
+                "../\u{457} t".to_string(),
+            ]));
+            assert!(matches!(probe.stdin, wsl::Stdin::Closed));
+        }
+        let before = wsl.host.commands().len();
+        for extra in [
+            json!({ "mode": "template" }),
+            json!({ "mode": "template", "expected": "" }),
+            json!({ "mode": "template", "expected": "/a\0b" }),
+            json!({ "mode": "template", "expected": "x".repeat(4_097) }),
+            json!({ "mode": "template", "expected": "/home/u/t", "path": "/home/u/t" }),
+            json!({ "mode": "template", "expected": "/home/u/t", "bound": "COMPARED_RAW_VERSION_BYTES" }),
+        ] {
+            let call = uuid();
+            wsl.harness
+                .send(wsl_files_body(&call, &git, &repository, extra));
+            assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        }
+        assert_eq!(wsl.host.commands().len(), before);
+    }
+
+    /// Feature 023 contract Δ6: the plan modes send the plan ID and the files. The shell adds `editor.sh` first.
+    #[test]
+    fn the_rebase_plan_modes_run_their_own_text_and_a_file_outside_the_list_is_refused() {
+        let wsl = wsl_harness(true);
+        let (git, repository) = wsl_repository(&wsl);
+        let id = uuid();
+        let message = format!("messages/{}", "b".repeat(40));
+        let write = |files: Value| json!({ "mode": "rebasePlan", "planId": id, "files": files });
+        let file = |name: &str, data: &[u8]| json!({ "name": name, "bytes": encode(data) });
+        let program: Value =
+            serde_json::from_str(include_str!("../../src/contracts/rebase-editor.json"))
+                .expect("JSON");
+        let program: String = program["program"]
+            .as_array()
+            .expect("program")
+            .iter()
+            .map(|line| format!("{}\n", line.as_str().expect("line")))
+            .collect();
+        let mut stdin = format!(
+            "{id}\x003\x00editor.sh\x00{}\x00{program}id\x003\x00a\x00\n{message}\x000\x00",
+            program.len()
+        );
+        for (fields, input, records, expected) in [
+            (
+                write(json!([file("id", b"a\0\n"), file(&message, b"")])),
+                std::mem::take(&mut stdin),
+                "Swritten\014\0/home/u/\u{457} x/y",
+                json!({ "kind": "written", "folder": "/home/u/\u{457} x/y" }),
+            ),
+            (
+                json!({ "mode": "rebasePlanRemove", "planId": id }),
+                format!("{id}\x00"),
+                "Sremoved\0",
+                json!({ "kind": "removed" }),
+            ),
+            (
+                json!({ "mode": "rebasePlanRemove", "planId": id }),
+                format!("{id}\x00"),
+                "Sabsent\0",
+                json!({ "kind": "absent" }),
+            ),
+            (
+                json!({ "mode": "rebasePlanRemove", "planId": id }),
+                format!("{id}\x00"),
+                "Swritten\0",
+                json!({ "kind": "error", "component": 0, "code": "other-error" }),
+            ),
+            (
+                write(json!([file("id", b"")])),
+                format!(
+                    "{id}\x002\x00editor.sh\x00{}\x00{program}id\x000\x00",
+                    program.len()
+                ),
+                "Serror\x000\0access-denied\0",
+                json!({ "kind": "error", "component": 0, "code": "access-denied" }),
+            ),
+        ] {
+            wsl.host.push(0, records.as_bytes());
+            let call = uuid();
+            let mode = fields["mode"].as_str().expect("mode").to_string();
+            wsl.harness
+                .send(wsl_files_body(&call, &git, &repository, fields));
+            assert_eq!(wsl.harness.reply(&call)["results"], json!([expected]));
+            let probe = wsl.host.commands().last().expect("Perl text").clone();
+            assert!(probe.arguments.ends_with(&[
+                wsl::texts().rebase_plan.clone(),
+                "--".to_string(),
+                mode
+            ]));
+            assert_eq!(stdin_of(&probe), input.into_bytes());
+        }
+        let before = wsl.host.commands().len();
+        let one = json!([file("id", b"x")]);
+        let mut cases = vec![
+            write(json!([])),
+            write(json!([{ "name": "id", "bytes": "***" }])),
+            write(json!([{ "name": "id", "bytes": "eA==", "path": "/x" }])),
+            write(json!([
+                file("todo", &vec![b'x'; 5 << 20]),
+                file("id", &vec![b'x'; 5 << 20])
+            ])),
+        ];
+        for name in [
+            "editor.sh",
+            "meta.json",
+            "result",
+            "",
+            "..",
+            "../id",
+            "/id",
+            "commands",
+            "commands/..",
+            "messages/x",
+            "id\0",
+            "id\n",
+            "ID",
+        ] {
+            cases.push(write(json!([file(name, b"x")])));
+        }
+        for bad in crate::rebase_plan::tests::bad_ids(&id) {
+            cases.push(json!({ "mode": "rebasePlan", "planId": bad, "files": one }));
+            cases.push(json!({ "mode": "rebasePlanRemove", "planId": bad }));
+        }
+        for fields in cases {
+            let call = uuid();
+            let name = fields.to_string().chars().take(120).collect::<String>();
+            wsl.harness
+                .send(wsl_files_body(&call, &git, &repository, fields));
+            assert_eq!(
+                wsl.harness.reply(&call),
+                refused(&call, "INVALID_REQUEST"),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            wsl.host.commands().len(),
+            before,
+            "no refused request started a process"
+        );
     }
 
     /// Feature 013 plan.md D3: `difftool` takes the `mergetool` limits, the ceiling alone, and no deadline or network limits.
@@ -15870,6 +16769,46 @@ pub(crate) mod tests {
         assert!(!file.exists(), "the checked file went");
     }
 
+    /// Feature 025 contract Δ6: the tree mode checks the folder identity below the named root. An empty folder never enters the Recycle Bin.
+    #[test]
+    fn a_leftovers_delete_removes_only_the_folder_with_the_reviewed_identity() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::SubmoduleLeftovers, &workspace);
+        let modules = workspace.worktree.join(".git").join("modules");
+        for (root, folder) in [
+            ("worktree", workspace.worktree.join("lib")),
+            ("gitDirectory", modules.join("lib")),
+        ] {
+            std::fs::create_dir_all(&folder).expect("folder");
+            let path = folder.to_str().expect("path");
+            let (volume, file) = read_identity(&folder).expect("identity").hex();
+            let send = |file: &str| {
+                let call = uuid();
+                let mut body = file_delete_body(
+                    &call,
+                    &operation,
+                    &workspace.repository,
+                    "recycle",
+                    json!([]),
+                    json!([path]),
+                );
+                body["tree"] = json!({ "root": root, "path": path, "identity": { "volumeSerial": volume, "fileId": file } });
+                harness.send(body);
+                (harness.reply(&call), call)
+            };
+            let answer = |call: &str, result: &str| json!({ "type": "fileDelete", "callId": call, "entries": [], "folders": [{ "result": result }] });
+            let (reply, call) = send(&"0".repeat(32));
+            assert_eq!(reply, answer(&call, "kept"), "{root}: another identity");
+            assert!(folder.exists());
+            let (reply, call) = send(&file);
+            assert_eq!(reply, answer(&call, "removed"), "{root}");
+            assert!(!folder.exists());
+        }
+        assert!(modules.exists());
+    }
+
     /// Feature 012 contract Δ6: `permanent` also passes under `revert-files`; `recycle` keeps `delete-files` only.
     #[test]
     fn a_file_delete_permanent_passes_under_the_revert_files_marker() {
@@ -16299,6 +17238,7 @@ pub(crate) mod tests {
             detail: true,
             stream: true,
             content: false,
+            large: false,
         };
         let facts = file_facts::walk_read(
             [root, root, root],
@@ -17289,6 +18229,53 @@ pub(crate) mod tests {
                 .extend(expected.as_object().expect("fields").clone());
             assert_eq!(wsl.harness.reply(&call), want, "exit {exit}, {stdout:?}");
         }
+    }
+
+    /// Feature 025 contract Δ6: the WSL route sends the depth and the inode of the tree folder.
+    #[test]
+    fn a_wsl_leftovers_delete_sends_the_inode_of_the_reviewed_folder() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let send = |guid: &str| {
+            let operation = uuid();
+            wsl.harness.requests.tag(
+                &operation,
+                Mutation::SubmoduleLeftovers,
+                wsl_common_identity(),
+            );
+            let call = uuid();
+            let folder = format!(r"{WSL_PATH}\libs\new");
+            let entries = json!([{ "path": format!(r"{folder}\a.txt"), "expected": { "kind": "file", "size": 4, "lastWrite": "1" } }]);
+            let mut body = file_delete_body(
+                &call,
+                &operation,
+                &repository,
+                "permanent",
+                entries,
+                json!([]),
+            );
+            body["tree"] = json!({ "root": "worktree", "path": folder, "identity": { "distroGuid": guid, "fileSystemId": "fedc9aa3bd65bc57", "inode": "4242" } });
+            wsl.harness.send(body);
+            (wsl.harness.reply(&call), call)
+        };
+        let before = wsl.host.commands().len();
+        let (reply, call) = send("{8f51b15e-5f05-4b6d-8d78-5765530f558a}");
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "another distro");
+        assert_eq!(wsl.host.commands().len(), before);
+        wsl.host.push(0, b"Sstale\0");
+        let (reply, call) = send(WSL_GUID);
+        assert_eq!(
+            reply,
+            json!({ "type": "fileDelete", "callId": call, "entries": [{ "result": "stale" }], "folders": [] })
+        );
+        let command = wsl.host.commands().last().expect("Perl text").clone();
+        let wsl::Stdin::Bytes(stdin) = &command.stdin else {
+            panic!("stdin bytes")
+        };
+        assert_eq!(
+            stdin.as_slice(),
+            b"1\x002\x004242\x000\x003\x00libs\x00new\x00a.txt\x00file\x004\x001\x00-\x000\x00"
+        );
     }
 
     fn files_below(path: &Path) -> usize {
@@ -18918,6 +19905,211 @@ pub(crate) mod tests {
         assert!(harness.exit(&tool, WAIT).is_some(), "the tool exits");
         assert!(harness.exit(&read, WAIT).is_some(), "the read exits");
         assert_eq!(running.tools(), 0, "the exit ends the count");
+    }
+
+    type ToolStarts = Arc<Mutex<Vec<(TerminalChoice, PathBuf, terminal::Target)>>>;
+
+    /// Records each terminal start, and answers `outcome`.
+    fn record_tool_terminals(harness: &Harness, outcome: terminal::Outcome) -> ToolStarts {
+        let starts: ToolStarts = Arc::default();
+        let record = Arc::clone(&starts);
+        harness
+            .requests
+            .set_terminal_open(Box::new(move |choice, folder, target| {
+                let start = (choice, folder.to_path_buf(), target.clone());
+                record.lock().expect("starts").push(start);
+                outcome.clone()
+            }));
+        starts
+    }
+
+    /// Feature 018 contract Δ2 and T027: `openTerminal` starts the stored choice in a registered worktree root.
+    /// Another folder, a WSL form, a program name, or a `gitRoot` starts nothing.
+    #[test]
+    fn an_open_terminal_request_starts_the_stored_choice_in_a_registered_folder() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo; ї");
+        let root = test_exe().ancestors().nth(2).expect("a root").to_path_buf();
+        let starts = record_tool_terminals(
+            &harness,
+            terminal::Outcome::ProgramMissing {
+                program: "wt.exe",
+                searched: None,
+            },
+        );
+        harness
+            .requests
+            .set_terminal_choice(Box::new(|| TerminalChoice::GitBash));
+        let call = uuid();
+        harness.send(json!({ "type": "openTerminal", "callId": call, "folder": workspace.worktree, "kind": "windows" }));
+        assert_eq!(
+            harness.reply(&call),
+            json!({ "type": "openTerminal", "callId": call, "result": "programMissing", "program": "wt.exe", "searched": null })
+        );
+        for (fields, code) in [
+            (
+                json!({ "folder": workspace.worktree.join("src"), "kind": "windows" }),
+                "UNKNOWN_TARGET",
+            ),
+            (
+                json!({ "folder": workspace.worktree, "kind": "windows", "gitRoot": root }),
+                "INVALID_REQUEST",
+            ),
+            (
+                json!({ "folder": workspace.worktree, "kind": "wsl", "distro": "Ubuntu", "linuxPath": "/a" }),
+                "UNKNOWN_TARGET",
+            ),
+            (
+                json!({ "folder": workspace.worktree, "kind": "windows", "program": "cmd.exe" }),
+                "INVALID_REQUEST",
+            ),
+            (
+                json!({ "folder": "repo", "kind": "windows" }),
+                "INVALID_REQUEST",
+            ),
+        ] {
+            let (call, mut body) = (uuid(), fields);
+            body["type"] = json!("openTerminal");
+            body["callId"] = json!(call);
+            harness.send(body);
+            assert_eq!(harness.reply(&call), refused(&call, code));
+        }
+        assert_eq!(
+            *starts.lock().expect("starts"),
+            [(
+                TerminalChoice::GitBash,
+                workspace.worktree,
+                terminal::Target::Windows { git_root: root }
+            )]
+        );
+    }
+
+    #[test]
+    fn a_git_file_in_a_drive_root_has_the_drive_as_its_root() {
+        for (file, root) in [
+            (r"C:\Git\cmd\git.exe", r"C:\Git"),
+            (r"C:\bin\git.exe", r"C:\"),
+            (r"C:\git.exe", r"C:\"),
+        ] {
+            assert_eq!(installation_root(Path::new(file)), Path::new(root));
+        }
+    }
+
+    /// Research R2: the root is two levels above the selected Git file, also when the registered program is another file.
+    #[test]
+    fn an_open_terminal_request_takes_the_git_root_of_the_selected_file() {
+        for confirm in [true, false] {
+            let harness = Harness::child();
+            let selected = git_copy(&harness, "Git\\cmd");
+            let resolved = git_copy(&harness, "Git\\ucrt64\\libexec\\git-core");
+            harness
+                .requests
+                .set_git_confirmation(Box::new(|_, _, _| Registered::Approved));
+            let now = Instant::now();
+            let context = match confirm {
+                true => harness
+                    .contexts
+                    .create(ContextKind::GitProbe, &selected, now),
+                false => harness.contexts.create_startup(&selected, now),
+            }
+            .expect("context");
+            let (operation, call, git) = (uuid(), uuid(), uuid());
+            harness.send(json!({ "type": "resolveGit", "callId": call, "operationId": operation, "bootstrapId": context, "executablePath": resolved }));
+            let moved = harness.reply(&call)["bootstrapId"].clone();
+            let call = uuid();
+            harness.send(json!({ "type": "register", "callId": call, "operationId": operation, "bootstrapId": moved, "gitInstallationId": git, "version": "2.56.0.windows.1", "digest": DIGEST, "confirm": confirm }));
+            assert_eq!(harness.reply(&call)["result"], "approved");
+            let worktree = harness.fixture.path("repo");
+            std::fs::create_dir_all(worktree.join(".git")).expect("worktree");
+            harness.register_repository(&git, &worktree);
+            let starts = record_tool_terminals(&harness, terminal::Outcome::Started);
+            let call = uuid();
+            harness.send(json!({ "type": "openTerminal", "callId": call, "folder": worktree, "kind": "windows" }));
+            assert_eq!(harness.reply(&call)["result"], "started");
+            assert_eq!(
+                starts.lock().expect("starts")[0].2,
+                terminal::Target::Windows {
+                    git_root: harness.fixture.path("Git")
+                }
+            );
+        }
+    }
+
+    /// Feature 018 contract Δ2: the distro and the Linux path must be the ones of the registration.
+    #[test]
+    fn an_open_terminal_request_of_a_wsl_repository_names_its_distro_and_linux_path() {
+        let wsl = wsl_harness(true);
+        wsl_repository(&wsl);
+        let starts = record_tool_terminals(&wsl.harness, terminal::Outcome::Started);
+        let distro = "Ubuntu-24.04";
+        let linux = wsl::linux_path(Path::new(WSL_PATH), distro).expect("a Linux path");
+        let send = |distro: &str, linux: &str| {
+            let call = uuid();
+            wsl.harness.send(json!({ "type": "openTerminal", "callId": call, "folder": WSL_PATH, "kind": "wsl", "distro": distro, "linuxPath": linux }));
+            (wsl.harness.reply(&call), call)
+        };
+        for (distro, path) in [("Other", linux.as_str()), (distro, "/etc")] {
+            let (reply, call) = send(distro, path);
+            assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"));
+        }
+        let (reply, call) = send(distro, &linux);
+        assert_eq!(
+            reply,
+            json!({ "type": "openTerminal", "callId": call, "result": "started" })
+        );
+        let mixed = WSL_PATH.replace('\\', "/");
+        let known = wsl
+            .harness
+            .requests
+            .state()
+            .git_of(Path::new(&mixed))
+            .is_some();
+        assert!(known, "the separator is no part of the folder identity");
+        assert_eq!(
+            *starts.lock().expect("starts"),
+            [(
+                TerminalChoice::WindowsTerminal,
+                PathBuf::from(WSL_PATH),
+                terminal::Target::Wsl {
+                    distro: distro.to_string(),
+                    linux_path: linux
+                }
+            )]
+        );
+    }
+
+    /// Feature 018 contract Δ2 and T028: `openFolder` opens only a registered worktree root.
+    #[test]
+    fn an_open_folder_request_opens_only_a_registered_folder() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo; ї");
+        let opened: Shown = Arc::default();
+        let record = Arc::clone(&opened);
+        harness
+            .requests
+            .set_folder_open(Box::new(move |folder: &Path| {
+                record.lock().expect("folders").push(folder.to_path_buf());
+                folder_open::Opened::Failed(5)
+            }));
+        let call = uuid();
+        harness.send(json!({ "type": "openFolder", "callId": call, "folder": workspace.worktree }));
+        assert_eq!(
+            harness.reply(&call),
+            json!({ "type": "openFolder", "callId": call, "result": "startFailed", "code": 5 })
+        );
+        // Git registers `C:/…` and the service sends `C:\…`. The separator is no part of the folder identity.
+        let call = uuid();
+        let mixed = workspace.worktree.to_string_lossy().replace('\\', "/");
+        harness.send(json!({ "type": "openFolder", "callId": call, "folder": mixed }));
+        assert_eq!(harness.reply(&call)["result"], "startFailed");
+        let call = uuid();
+        harness.send(json!({ "type": "openFolder", "callId": call, "folder": harness.fixture.path("other") }));
+        assert_eq!(harness.reply(&call), refused(&call, "UNKNOWN_TARGET"));
+        assert_eq!(
+            *opened.lock().expect("folders"),
+            [workspace.worktree.clone(), workspace.worktree]
+        );
     }
 
     /// Feature 027 contract Δ3: `networkFacts` replies with the facts of the read for the bound main window.

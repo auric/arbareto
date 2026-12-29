@@ -162,9 +162,13 @@ describeGit("sync push (T034)", () => {
       const r = await register(service, a.repo);
       const panel = await reviewSync(service, r, { action: "push" });
       expect({ ...outcome(panel), token: panel.result?.syncReviewToken, needs: panel.result?.plan.needsDestination }).toEqual({ ...SUCCEEDED, token: undefined, needs: { remotes: ["origin", "second"], prefill: null, setUpstream: true, upstreamRebase: false } });
-      for (const destination of [{ remote: "origin", branch: "bad..name", setUpstream: true }, { remote: "nowhere", branch: "noup", setUpstream: true }]) {
-        expect((await reviewSync(service, r, { action: "push", destination })).code).toBe("INVALID_REQUEST");
-      }
+      const chosen = async (destination: { remote: string; branch: string; setUpstream: boolean }) => {
+        const { state, code, result } = await reviewSync(service, r, { action: "push", destination });
+        return { state, code, reason: (result as { reason?: string } | undefined)?.reason };
+      };
+      expect(await chosen({ remote: "origin", branch: "bad..name", setUpstream: true })).toEqual({ state: "failed", code: "INVALID_REQUEST", reason: undefined });
+      // A remote that was renamed while the panel was open.
+      expect(await chosen({ remote: "nowhere", branch: "noup", setUpstream: true })).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", reason: "remote-missing" });
       const from = service.runner.calls.length;
       const response = await run(service, r, { action: "push", destination: { remote: "origin", branch: "noup", setUpstream: true } });
       expect(outcome(response)).toEqual(SUCCEEDED);
@@ -239,7 +243,7 @@ describeGit("sync push (T034)", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "D4 step 4: a triangular simple branch pushes to refs/heads/<branch> on the push remote as Git does, keeps its upstream bytes, and Force push with lease gives no-lease", SHELL, async () => {
+  caseTest(TASK, "D4 step 4: a triangular simple branch pushes to refs/heads/<branch> on the push remote as Git does, keeps its upstream bytes, and Force push with lease gives push-remote-differs", SHELL, async () => {
     const a = own("topic", [["branch.topic.pushRemote", "second"]]);
     const b = own("topic", [["branch.topic.pushRemote", "second"]]);
     gitRun(b.h, b.repo, ["push", "-q"]);
@@ -252,8 +256,39 @@ describeGit("sync push (T034)", () => {
       expect(refMap(a.h, a.remotes.second!)).toEqual(refMap(b.h, b.remotes.second!));
       expect(configDigests(a.h, a.repo)).toEqual(before);
       const force = await reviewSync(service, r, { action: "force-push" });
-      expect(refusalOf(force)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "no-lease" } });
+      expect(refusalOf(force)).toEqual({ state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "push-remote-differs" } });
     });
+  }, TIMEOUT_MS);
+
+  // Control mutation: `trackingOf` passes the name to `replace` as a string. The successful push then ends with differing effects.
+  caseTest(TASK, "a triangular push of a branch name with $& reports success and the new tracking ref", SHELL, async () => {
+    const name = "a$&b";
+    const a = own("topic", [[`branch.${name}.remote`, "origin"], [`branch.${name}.merge`, "refs/heads/topic"], [`branch.${name}.pushRemote`, "second"]]);
+    gitRun(a.h, a.repo, ["checkout", "-q", "-b", name, "--no-track"]);
+    await withSync("t034-dollar", async (service) => {
+      const r = await register(service, a.repo);
+      const review = await reviewed(service, r, { action: "push" });
+      const response = await sync(service, r, review.syncReviewToken);
+      const head = revParse(a.h, a.repo, "HEAD");
+      expect(refMap(a.h, a.remotes.second!)[`refs/heads/${name}`]).toBe(head);
+      expect({ ...outcome(response), newObjectId: response.result?.push?.newObjectId }).toEqual({ ...SUCCEEDED, newObjectId: head });
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: drop the `expectBranch` compare of `observeSync`, and this case turns red.
+  caseTest(TASK, "contract Δ3 expectBranch: a push with the destination of another branch gives STALE_REVIEW and changes neither the remote nor the upstream", SHELL, async () => {
+    const a = own("topic");
+    gitRun(a.h, a.repo, ["checkout", "-q", "-b", "twin"]);
+    const remote = refMap(a.h, a.remotes.origin!);
+    const digests = configDigests(a.h, a.repo);
+    await withSync("t034-expect-branch", async (service) => {
+      const r = await register(service, a.repo);
+      const response = await reviewSync(service, r, { action: "push", destination: { remote: "origin", branch: "topic", setUpstream: true }, expectBranch: "refs/heads/topic" });
+      expect({ ...outcome(response), token: response.result?.syncReviewToken }).toEqual({ state: "failed", code: "STALE_REVIEW", token: undefined });
+      expect(remoteCalls(service)).toEqual([]);
+    });
+    expect(refMap(a.h, a.remotes.origin!)).toEqual(remote);
+    expect(configDigests(a.h, a.repo)).toEqual(digests);
   }, TIMEOUT_MS);
 
   caseTest(TASK, "matching gives the panel; a chosen destination pushes only the current branch with one full refspec and --no-follow-tags", SHELL, async () => {

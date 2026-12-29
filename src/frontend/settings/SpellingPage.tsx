@@ -6,6 +6,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 // Type-only imports keep zod out of the renderer bundle.
+import { useRemeasure, useTextRow } from "../layout/fonts";
 import type { Catalog } from "../../contracts/dictionaries";
 import { DICTIONARY_CHUNK_BYTES, PERSONAL_WORDS, SPELLING_LANGUAGES } from "../../contracts/limits";
 import { sizeText } from "../../contracts/spell-words";
@@ -227,7 +228,7 @@ function Panel({ heading, count: n, extra, className, children }: { heading: str
   const id = useId();
   return (
     <section aria-labelledby={id} className={`flex min-h-0 min-w-0 flex-col rounded-[4px] border border-divider bg-canvas ${className ?? ""}`}>
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3">
+      <div className="flex h-[calc(32px+var(--grow))] shrink-0 items-center gap-2 border-b border-divider pr-2 pl-3">
         <h4 id={id} className="font-semibold">
           {heading}
         </h4>
@@ -304,7 +305,9 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
   const sorted = useMemo(() => (words === null ? [] : [...words].sort((a, b) => compareNames(encoder.encode(a), encoder.encode(b)))), [words]);
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = sorted.length > VIRTUAL_MIN;
-  const virtualizer = useVirtualizer({ count: sorted.length, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => WORD_ROW, overscan: 8 });
+  const wordHeight = useTextRow(WORD_ROW);
+  const virtualizer = useVirtualizer({ count: sorted.length, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => wordHeight, overscan: 8 });
+  useRemeasure(virtualizer, wordHeight);
   const wordGrid = useGrid(sorted.length, (row) => virtualizer.scrollToIndex(row), scroller);
   const countLine = useRef<HTMLParagraphElement>(null);
   // Move up and Move down: focus follows the language once the new order shows.
@@ -686,7 +689,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
                         data-grid-row={index}
                         data-language={id}
                         aria-label={name}
-                        className="group relative flex h-7 items-center gap-2 pr-1 pl-3 focus-within:bg-selected-row"
+                        className="group relative flex h-[calc(28px+var(--grow))] items-center gap-2 pr-1 pl-3 focus-within:bg-selected-row"
                         onKeyDown={(event) => {
                           if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
                           event.preventDefault();
@@ -694,7 +697,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
                         }}
                       >
                         <span aria-hidden="true" className="absolute top-1.5 left-px hidden h-4 w-0.5 rounded-[1px] bg-accent-role group-focus-within:block forced-colors:bg-[CanvasText]" />
-                        <span className="w-4 text-muted-text tabular-nums">{index + 1}</span>
+                        <span className="w-[max(16px,1.2em)] text-muted-text tabular-nums">{index + 1}</span>
                         <span className="min-w-0 flex-1 truncate">{name}</span>
                         <TipButton data-cell icon={ArrowUp01Icon} label={SPELLING_PAGE.moveUp(name)} tip={SPELLING_PAGE.moveUpTip} aria-keyshortcuts="Alt+ArrowUp" reason={index === 0 ? SPELLING_PAGE.first(name) : null} onClick={() => move(index, -1)} />
                         <TipButton data-cell icon={ArrowDown01Icon} label={SPELLING_PAGE.moveDown(name)} tip={SPELLING_PAGE.moveDownTip} aria-keyshortcuts="Alt+ArrowDown" reason={index === selection.languages.length - 1 ? SPELLING_PAGE.last(name) : null} onClick={() => move(index, 1)} />
@@ -712,7 +715,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
   );
 
   const wordRow = (word: string, index: number, style?: CSSProperties) => (
-    <li key={word} data-grid-row={index} aria-label={word} className="flex h-7 items-center gap-2 pr-1 pl-3" style={style}>
+    <li key={word} data-grid-row={index} aria-label={word} className="flex items-center gap-2 pr-1 pl-3" style={{ ...style, height: wordHeight }}>
       <span className="min-w-0 flex-1 truncate font-mono">{word}</span>
       <TipButton data-cell icon={Delete02Icon} label={SPELLING_PAGE.removeWord(word)} tip={SPELLING_PAGE.remove} className="text-removed" onClick={() => void removeWord(word, index)} />
     </li>
@@ -776,7 +779,7 @@ export function SpellingPage({ bridge, store, change }: SpellingPageProps) {
         </span>
       </div>
       <p className="shrink-0 text-muted-text">{TEXTS.appSetting}</p>
-      <div className="grid min-h-0 flex-1 gap-4" style={{ gridTemplateColumns: compact ? "340px minmax(0, 1fr)" : "minmax(0, 1fr) 312px" }}>
+      <div className="grid min-h-0 flex-1 gap-4" style={{ gridTemplateColumns: compact ? "max(340px, min(50%, 26em)) minmax(0, 1fr)" : "minmax(0, 1fr) max(312px, min(50%, 24em))" }}>
         {compact ? (
           <>
             <div className="flex min-h-0 flex-col gap-3">

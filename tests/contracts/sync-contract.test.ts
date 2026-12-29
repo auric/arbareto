@@ -47,7 +47,7 @@ const id = () => crypto.randomUUID();
 const ok = (schema: z.ZodType, value: unknown) => schema.safeParse(value).success;
 
 const NEW_RENDERER = ["readTracking", "reviewSync", "sync", "clone", "connectInTerminal"];
-const NEW_SHELL = ["readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen"];
+const NEW_SHELL = ["readSyncSettings", "setSshClient", "setDefaultPullAction", "chooseSyncPath", "clearSyncPath", "launchPuttygen", "chooseCloneParent"];
 const SYNC_PHASES = ["sync-fetch", "sync-merge", "sync-rebase", "sync-push", "sync-continue", "clone", "pageant"];
 
 const request = (operation: string, payload: unknown, target: Record<string, unknown> = {}) => ({ version: 1, sessionId: id(), requestId: id(), operation, ...target, payload });
@@ -112,6 +112,7 @@ describe("contract Δ9 codes", () => {
       "push-remote-differs",
       "invalid-config",
       "no-lease",
+      "no-push-destination",
       "ff-only",
       "interactive-rebase",
       "upstream-gone",
@@ -231,6 +232,12 @@ describe("contract Δ3 payloads", () => {
       { action: "pull" },
       { action: "pull", mode: "rebase" },
       { action: "pull", mode: "merge" },
+      { action: "pull", expectBranch: "refs/heads/main" },
+      { action: "integrate", expectBranch: "refs/heads/main" },
+      { action: "push", expectBranch: "refs/heads/main" },
+      // HEAD can name a ref outside `refs/heads/`.
+      { action: "force-push", expectBranch: "refs/other/x" },
+      { action: "integrate" },
       { action: "integrate", mode: "rebase" },
       { action: "integrate", mode: "merge" },
       { action: "push" },
@@ -253,8 +260,13 @@ describe("contract Δ3 payloads", () => {
       { action: "fetch", remote: 1 },
       { action: "fetch-all", remote: "origin" },
       { action: "pull", mode: "squash" },
+      { action: "pull", expectBranch: "main" },
+      { action: "integrate", expectBranch: null },
+      { action: "push", expectBranch: "" },
+      { action: "force-push", expectBranch: OID },
+      { action: "fetch", expectBranch: "refs/heads/main" },
       { action: "pull", mode: null },
-      { action: "integrate" },
+      { action: "integrate", mode: null },
       { action: "push", destination: { remote: "origin", branch: "main" } },
       { action: "push", destination: { remote: "origin", branch: "", setUpstream: false } },
       { action: "push", destination: { remote: "origin", branch: "main", setUpstream: false, force: true } },
@@ -355,6 +367,12 @@ describe("contract Δ3 payloads", () => {
         expect(check(request(name, { target: "plink", path: PLINK }))).toBe("INVALID_REQUEST");
       }
     });
+
+    test("chooseCloneParent takes an empty payload and no repository (spec FR-046)", () => {
+      expect(check(request("chooseCloneParent", {}))).toBe("ok");
+      for (const payload of [{ path: "C:\\src" }, { repositoryId: id() }]) expect(check(request("chooseCloneParent", payload))).toBe("INVALID_REQUEST");
+      expect(check(request("chooseCloneParent", {}, repo()))).toBe("INVALID_REQUEST");
+    });
   });
 });
 
@@ -429,6 +447,15 @@ describe("contract Δ3 results", () => {
     expect(ok(R, { action: "abort", plan: plan({ remotes: [], operationState: "merging" }), syncReviewToken: id() })).toBe(true);
     expect(ok(R, { action: "prune", plan: plan(), syncReviewToken: id() })).toBe(false);
     expect(ok(R, { action: "fetch", plan: plan() })).toBe(false);
+  });
+
+  test("only an integrate plan names the files that Git replaces", () => {
+    const R = C.ReviewSyncResult;
+    for (const fields of [{ ignoredReplaced: 1 }, { laterUnchecked: true }, { ignoredReplaced: 2, laterUnchecked: true }]) {
+      expect(ok(R, { action: "integrate", plan: plan(fields), syncReviewToken: id() })).toBe(true);
+      expect(ok(R, { action: "pull", plan: plan(fields), syncReviewToken: id() })).toBe(false);
+    }
+    for (const fields of [{ ignoredReplaced: 0 }, { laterUnchecked: false }]) expect(ok(R, { action: "integrate", plan: plan(fields), syncReviewToken: id() })).toBe(false);
   });
 
   // Data-model §2 names the field `operationState`. Data-model §6: the `sync` result names the mode source, not the plan.
@@ -543,6 +570,7 @@ describe("contract Δ3 results", () => {
       { state: "none" },
       { state: "up-to-date" },
       { state: "mode-required" },
+      { state: "review-required" },
       { state: "done" },
       { state: "stopped", operation: "rebasing", unmerged: 2 },
       { state: "refused", outputTail: "error: Your local changes would be overwritten\n" },

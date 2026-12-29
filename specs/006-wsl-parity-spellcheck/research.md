@@ -176,7 +176,7 @@ Each F fact runs on Windows with Bun 1.4.3, with local servers on 127.0.0.1 only
 - N1: in the package, the spell workers start under the CSP with `'wasm-unsafe-eval'` and `connect-src 'self'`, fetch `hunspell.wasm` from the app origin, and load English from the `?raw` chunk.
 - N2: in the package, `execCommand("insertText")` in the React-controlled textarea replaces the word, fires one `input` event, and one Ctrl+Z through live input restores the word.
 - N3: in the package, Shift+F10 and the Menu key with the caret in a marked word open the spelling menu. Elsewhere, the built-in menu with Cut, Copy, Paste, and Select all opens. A right-click on a mark opens the spelling menu (live input, the T082 harness).
-- N4: in the package, at 100%, 150%, and 225% text scale, the UI Automation `TextPattern` bounding rectangle of each marked word equals the client rect of its mirror span within 1 device pixel, also for a Persian line.
+- N4: in the package, at 100%, 150%, and 225% text scale, the UI Automation `TextPattern` bounding rectangle of each marked word equals the client rect of its mirror span within 1 device pixel. For the Persian word, each of the four edges differs by less than 2 device pixels. A right-to-left edge is the sum of two character offsets, and Chromium rounds each offset to a whole pixel (measured maximum 1.13).
 - N5: in the package, a Japanese IME composition shows no mark, and after it ends, the marks equal the marks of the same text typed without the IME. Without an installed Japanese IME, a capability skip records it as unverified.
 - N6: in a Windows Sandbox with `<Networking>Disable</Networking>`, US1 passes in the package, and Download shows the `transport` text and keeps no file. Without Windows Sandbox, a capability skip records it as unverified.
 - N7: in the package, per cached catalog language, the packaged gate of plan D3: the load time, the WebView2 private bytes increase with both workers, and the fixture count, 3 runs each.
@@ -507,7 +507,7 @@ Independent batch 2 review, reviewer agent, read-only, on 4d4ba72a (the merges o
 - Medium (5): `workbench-wsl.test.ts` ran about 44 minutes. Fix: four files and a shared harness (T056).
 - Low (6): the `gitForm` double kept `.` and `..` and accepted U+F000 to U+F0FF segments. Fix: it folds and refuses as `wsl::linux_path` (T055).
 - Low (7), (8): docs. The Q23 host line on WSL is verified by T034. Data-model §18 moves the running run to the store.
-- Low (9): the import failure states follow the DictionaryFailures board, not data-model §4. This waits for the user.
+- Low (9): the import failure states follow the DictionaryFailures board, not data-model §4. User decision 2026-10-27: the board form stays (data-model).
 - User decision on item 9, 2026-10-27: the DictionaryFailures board is the authority. A failed import keeps the row state, such as "Not downloaded", and shows its text in the message row. English always shows "Bundled", with the load text under it. Data-model §4 and plan.md D16 now state this (T065). The user also accepted the five proposed D17 texts as final.
 - Low (10): the main renderer chunk was 1,032.67 kB. Fix: `SettingsView` loads through `lazy()` (T055).
 - Low (11): forced colors. Fix: the knob and the focus bar use CanvasText, and an unavailable checkbox keeps full opacity, so the GrayText rule of `index.css` shows (T055).
@@ -929,6 +929,35 @@ Independent batch 3 review, reviewer agent, read-only. Verdict: passes after fix
 - `s5-spelling-packaged`: 6 pass, 0 fail. Both spelling steps logged `Edg/158.0.4370.33`. f016 logged `Edg/157.0.4341.60`.
 - SC-004 first open to English marks: median 193.2 ms in f017, 154.9 ms in f016. That case passed.
 - 001 research.md R10 "WebView2 158 input delay" holds the A/B runs. On 158, v0.1.4 and v0.1.5 were both slow. 001 T425 holds the follow-up.
+
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- 150%, the two N4 cases only: 0 pass, 2 fail. Each printed its `RECORD T041 N4 … 150%: text-scale registry=150 css=1.5` line.
+- 225%, whole `spelling-packaged.test.ts`: 4 pass, 4 skip, 2 fail, exit 1. Passed: "F14, N1, Q24", "N2, N3, Q8, FR-005 by keyboard", N8, and Q26. Skipped: "N2, N3 live" (live input), N5 (no Japanese input method), and N6 (no Windows Sandbox). The Q26 US2 keyboard run also skipped (`owned-distro-global`). Failed: the two N4 cases.
+- The N4 cases are "N4, Q13" and the Persian "N4, Q13, SC-009". Both failed at both sizes at the `scrollToLine` assert (`spelling-packaged.test.ts:265`). Each printed its `RECORD … text-scale registry=N css=M` line, so the text-scale assert passed.
+- 225% probe, read-only, in a probe worktree: the commit message field had `clientHeight` 8 px. Its tray grid rows were `40.5px 0px 202.5px`. The composer was 103 px tall (top 642.5, bottom 745.5). The marked word started at the bottom edge of the field (704.6). The profile was constrained at 1280×800.
+- Cause (app defect): the commit message field collapses in the constrained Commit view at large text sizes. The 150% geometry was not measured.
+- T068 control without fix 1 at 225%, in a control worktree: "F14, N1, Q24" failed with `TIMEOUT: no element named "References"`.
+- T068 control without fix 2, with a forced `openRepository` throw, at 225%, in another control worktree: F14 failed, and "N2, N3, Q8" failed with `ANOTHER_INSTANCE`.
+- Each control's source `ORIGIN` lines name its control worktree.
+- Logs in local scratch `s150` and `s225`.
+
+### Controls of T054 and T057, 2026-12-22, Windows 11, Bun 1.5.0
+
+- Each control ran one named case green, then one change, then the case again. Each file came back by SHA-256. Each `ORIGIN` line named the checkout under test.
+- T054 item 1: a scratch preload delays `WebAssembly.instantiate` by 200 ms. With the wait, the F15 case passes. Without the wait, it fails: `loading` in place of `loaded`.
+- T054 item 2: a plain string compare in `compareNames` of `src/contracts/dictionaries.ts` fails "compareNames maps A to Z to a to z" of `tests/contracts/dictionary-catalog.test.ts`.
+- T057 item 1: a first focus without the `data-placeholder` filter fails "Shift+F10 never focuses Finding suggestions…". No refocus after a list change fails "a key menu whose popup holds the focus".
+- T057 item 2: no menu selectors in the CanvasText edge rule fail "the menu content and the sub-content have the 1 px CanvasText edge".
+- T057 item 3: `CanvasText` for the descendants of the focused item fails "the focused menu item fills with Highlight".
+- T057 item 4: opacity 1, and a `ButtonBorder` box, each fail "an unavailable checkbox takes half opacity".
+- T057 item 5: the limit reason first fails "with 3 languages selected, an unselected Ready row states the limit reason".
+- T057 item 6: the folder without `font-mono` fails "the folder in a message row uses the code font".
 
 ## Records pass (2026-12-04)
 

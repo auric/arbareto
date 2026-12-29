@@ -6,13 +6,15 @@
 // The cases find controls by role and accessible name only, so they fix no component props of T055 to T058.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { A, B, C, TOKEN, keyMenu, menu, menuName, menuWorld, option, popover, rightClick } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, itemLabel, menuItem, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, itemLabel, menuItem, mountWorkbench, press, settle, succeeded, text, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/CommitActions.tsx", import.meta.dir);
@@ -23,6 +25,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { LOCAL_DATE } = await import("../../src/frontend/history/CommitDetails");
 
 let restoreLayout: () => void = () => {};
@@ -190,6 +193,13 @@ async function answerReview(double: Double, action: string, plan: Record<string,
   const call = double.pending("reviewWorkbench");
   if (call !== undefined && (call.args[1] as { action?: string }).action === action) await answer(call, succeeded({ action, plan, workbenchToken: TOKEN }));
 }
+
+test("with a larger text, the message takes its room first and the date can leave the line", () => {
+  const source = readFileSync(join(import.meta.dir, "../../src/frontend/stash/StashesGroup.tsx"), "utf8");
+  // happy-dom has no layout. `--larger` is at most 0 at 100%, so both limits are 0 there.
+  expect(source).toContain("min-w-[min(40%,var(--larger))] flex-1 flex-wrap content-start gap-x-1 overflow-hidden");
+  expect(source).toContain("min-w-0 flex-1 basis-[min(8em,var(--larger))] truncate");
+});
 
 describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
   test("the group follows the Worktrees group, shows its count, and lists every entry newest first", async () => {
@@ -406,7 +416,8 @@ describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
       await rightClick(stashRow("stash@{9995}"));
       expect(menuName()).toBe("stash@{9995}");
       expect(activeOption()).toBe("stash@{9995}");
-    });
+      // The case walks a list of 10,000 stashes. It takes up to 5.9 s on a busy computer, above the 5 s Bun default.
+    }, 30_000);
   });
 });
 
@@ -655,6 +666,32 @@ describe("details lifetime (spec FR-009; T087 M1, M2)", () => {
     expect(details()).toBeNull();
   });
 
+  // Control: drop `setStashShown(null)` in `detailsOf`, and this case turns red.
+  test("a 026 match of the selected commit closes the details", async () => {
+    const double = await mount();
+    await click(historyRows().find((r) => r.dataset.rowId === A)!);
+    const list = historyListBox();
+    await act(async () => list.focus());
+    await press(list, "F", { key: "F", ctrlKey: true, shiftKey: true });
+    await answer(double.pending("searchFiles")!, succeeded({ installationId: crypto.randomUUID(), fixed: "pass", regex: "pass" }));
+    const field = document.querySelector<HTMLInputElement>('[data-slot="search-view"] input[aria-label="Text to find"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "x");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(field, "Enter");
+    const call = double.pending("searchFiles")!;
+    const { scope } = call.args[1] as { scope: { kind: string } };
+    expect(scope.kind).toBe("commit");
+    const groups = [{ pathBytes: b64("a.ts"), pathText: "a.ts", matches: [{ line: 1, column: 1, lineBytes: b64("x"), shortened: false }] }];
+    await answer(call, succeeded({ searchId: crypto.randomUUID(), scope, groups, matchCount: 1, fileCount: 1, state: { kind: "complete" }, stderrText: null }));
+    await click(stashRow("stash@{0}"));
+    expect(details()).not.toBeNull();
+    await press(field, "F3");
+    await settle();
+    expect(details()).toBeNull();
+  });
+
   test("a click on the selected History row closes the details", async () => {
     await mount();
     await click(historyRows()[1]!);
@@ -690,6 +727,101 @@ describe("details lifetime (spec FR-009; T087 M1, M2)", () => {
     await click(stashRow("stash@{0}"));
     await refreshWith(world, [{ ...STASH_1, position: 0, selector: "stash@{0}" }]);
     expect(details()).toBeNull();
+  });
+});
+
+// Track 27 UX8 and UX20e.
+const branchRow = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => (r.getAttribute("aria-label") ?? "").startsWith(name))!;
+const selectedHistory = () => historyRows().filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.dataset.rowId);
+describe("a commit click and the highlight while stash details show (track 27 UX8, UX20e)", () => {
+  test("a branch click selects its commit and closes the details, also for the row that is already selected; the focus stays on the branch", async () => {
+    await mount();
+    for (let round = 0; round < 2; round++) {
+      await click(stashRow("stash@{0}"));
+      expect(details()).not.toBeNull();
+      const row = branchRow("main");
+      row.focus();
+      await click(row);
+      await settle();
+      expect(details()).toBeNull();
+      expect(selectedHistory()).toEqual([A]);
+      expect(document.activeElement === row).toBe(true);
+    }
+  });
+
+  test("a stash click wins over an older branch click that still reads", async () => {
+    const world = stashWorld();
+    await mount(world);
+    const rows = world.answers.readHistoryRows!;
+    let release = () => {};
+    world.answers.readHistoryRows = (args) => ("oid" in (args[1] as { at: object }).at ? new Promise((resolve) => (release = () => resolve(rows(args)))) : rows(args));
+    await click(branchRow("main"));
+    world.answers.readHistoryRows = rows;
+    await click(stashRow("stash@{0}"));
+    await act(async () => release());
+    for (let i = 0; i < 3; i++) await settle();
+    expect(details()).not.toBeNull();
+  });
+
+  test("the rows of a multi-selection are not selected while the details show", async () => {
+    await mount();
+    await click(historyRows()[3]!);
+    await act(async () => void historyRows()[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })));
+    await settle();
+    expect(selectedHistory()).toHaveLength(2);
+    await click(stashRow("stash@{0}"));
+    expect(selectedHistory()).toEqual([]);
+  });
+
+  test("a branch whose commit the list does not hold gives the notice and keeps the details", async () => {
+    const world = stashWorld();
+    world.branches.push({ name: "zzz", objectId: "9".repeat(40), upstream: null, upstreamObjectId: null, track: { state: "none" }, current: false });
+    await mount(world);
+    await click(stashRow("stash@{0}"));
+    await click(branchRow("zzz"));
+    await settle();
+    expect(text(document.querySelector('[data-slot="nav-notice"]')!)).toContain("Commit 999999999999 is not in the shown history.");
+    expect(details()).not.toBeNull();
+  });
+
+  test("Back to the row that is already selected closes the details too", async () => {
+    await mount();
+    await click(historyRows()[2]!);
+    await click(historyRows()[3]!);
+    await click(stashRow("stash@{0}"));
+    expect(details()).not.toBeNull();
+    await click(button("Back"));
+    await settle();
+    expect(details()).toBeNull();
+    await click(stashRow("stash@{0}"));
+    await click(branchRow("main"));
+    await settle();
+    expect(details()).toBeNull();
+  });
+
+  test("Parent 1 moves the focus to the History list, because its link leaves", async () => {
+    await mount();
+    await click(stashRow("stash@{0}"));
+    const link = details()!.querySelector<HTMLElement>(`button[aria-label="${A}"]`)!;
+    link.focus();
+    await click(link);
+    await settle();
+    expect(document.activeElement === historyListBox()).toBe(true);
+  });
+
+  test("no History row is selected while the details show; the kept row is selected again when they close", async () => {
+    const world = stashWorld();
+    await mount(world);
+    await click(historyRows()[1]!);
+    const kept = selectedHistory();
+    expect(kept).toHaveLength(1);
+    await click(stashRow("stash@{0}"));
+    expect(selectedHistory()).toEqual([]);
+    expect(historyListBox().querySelectorAll('[aria-selected="true"]')).toHaveLength(0);
+    // The entry leaves the list, so its details close without a click in History.
+    await refreshWith(world, [{ ...STASH_1, position: 0, selector: "stash@{0}" }]);
+    expect(details()).toBeNull();
+    expect(selectedHistory()).toEqual(kept);
   });
 });
 

@@ -3,8 +3,10 @@
 
 import { unknownFormText } from "../app/RepositoryStates";
 import type { BridgeResponse } from "../bridge";
-import { TEXTS } from "../integrate/texts";
-import { isObject } from "../lib/utils";
+import { pathText } from "../changes/file-actions";
+import { inTheWayText, staleText, TEXTS } from "../integrate/texts";
+import { visiblePath } from "../lib/path";
+import { isObject, isPlainName } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { shortId } from "../status/OperationStatus";
 
@@ -23,6 +25,7 @@ export const T = {
   noMatch: "No branch matches the filter.",
   listFailed: (code: string) => `Arbareto cannot read the branches: ${code}.`,
   branchesLoading: "The branches are still loading.",
+  notListed: (name: string) => `${name} is not in the branch list. Arbareto reads the list again.`,
   // The list adds the key column " (Ctrl+B)" (plan D15 "Branch list", D16 "Geometry").
   newBranch: "New branch…",
   noUpstream: "No upstream",
@@ -42,6 +45,7 @@ export const T = {
   settingsNote: "Change the default in Settings.",
   switch: "Switch",
   discardSwitch: "Discard and switch",
+  ignoredReplaced: (count: number, name: string) => (count === 1 ? `Git replaces 1 ignored file with the file of ${name}.` : `Git replaces ${count.toLocaleString("en-US")} ignored files with the files of ${name}.`),
   unreachable: (oid: string) => `Commit ${shortId(oid)} is on no branch. After the switch, only the reflog keeps it.`,
   createLocal: "Create local branch",
   branchName: "Branch name",
@@ -74,6 +78,7 @@ export const T = {
   pushOther: "Push sends the current branch only.",
   deleteCurrent: "You cannot delete the current branch. Switch to another branch first.",
   otherWorktree: (worktree: string) => `The worktree ${worktree} holds this branch. Open that worktree, or remove it first.`,
+  operationHolds: (worktree: string, operation: string) => `A ${operation} in the worktree ${worktree} uses this branch. End the ${operation} first.`,
   createTitle: (oid: string) => `Create branch at ${shortId(oid)}`,
   switchNew: "Switch to the new branch",
   create: "Create",
@@ -116,7 +121,7 @@ type RemoteNames = { tracking: string; branch: string | null };
 // A result without a needed name breaks the contract, so it falls back to the code and the reason.
 const REMOTE_REASONS: Record<string, (n: RemoteNames, remote: string | null) => string | null> = {
   "default-branch": (n, remote) => (remote === null ? null : `${n.tracking} is the default branch of ${remote}. Arbareto does not delete the default branch of a remote.`),
-  "default-unknown": (_, remote) => (remote === null ? null : `Arbareto cannot tell the default branch of ${remote}. Fetch ${remote}, or run git remote set-head ${remote} --auto, then try again.`),
+  "default-unknown": (_, remote) => (remote === null ? null : `Arbareto cannot tell the default branch of ${remote}. Fetch ${remote}, ${isPlainName(remote) ? `or run git remote set-head ${remote} --auto, ` : ""}then try again.`),
   "no-remote-branch": (n) => `No fetch refspec of exactly one remote maps ${n.tracking} to a remote branch, so Arbareto cannot name it.`,
   "not-upstream": (n) => (n.branch === null ? null : `${n.tracking} is no longer the upstream of ${n.branch}. Close this dialog, then try again.`),
   "remote-helper": (n) => `The remote of ${n.tracking} pushes through a remote helper. Git cannot show that a remote helper keeps the lease, so Arbareto does not delete this branch.`,
@@ -130,7 +135,13 @@ export function remoteRefusalText(response: BridgeResponse, names: RemoteNames):
   return text ?? refusalText(response, names.branch ?? names.tracking);
 }
 
-export const REASONS: Record<string, (r: Record<string, unknown>, branch: string) => string> = {
+/** The step that writes the checked paths, and the name of the action that is unavailable. */
+export type PathWriter = readonly [step: string, action: string];
+const SWITCH: PathWriter = ["switch", "Discard"];
+/** `kind` is the kind of the refused ref. */
+export const sharedFile = (kind: "branch" | "tag", name: string) =>
+  `Another ${kind} has the name ${name} in other letter case. Both share one file, so Git would remove both. Run git pack-refs --all in a terminal, then try again.`;
+export const REASONS: Record<string, (r: Record<string, unknown>, branch: string, writer?: PathWriter) => string> = {
   "no-tracking-refspec": () => "No refspec of a remote maps this branch, so Git cannot set up tracking. Check out the commit only.",
   "several-tracking-remotes": (r) => `The refspecs of ${(r.remotes as string[]).join(", ")} map this branch, so Git cannot set up tracking. Check out the commit only.`,
   "same-branch": (_, branch) => T.sameBranch(branch),
@@ -139,25 +150,33 @@ export const REASONS: Record<string, (r: Record<string, unknown>, branch: string
   "invalid-name": () => "Git does not accept this branch name.",
   "name-exists": (r) => `The branch ${shortRef(String(r.ref))} exists. Use another name.`,
   "config-in-include": (_, branch) => `An included configuration file sets branch.${branch}. Git cannot remove that setting here, so delete the branch in a terminal.`,
+  "letter-case": (_, branch) => sharedFile("branch", branch),
   "current-branch": () => T.deleteCurrent,
-  "other-worktree": (r) => T.otherWorktree(String(r.worktree)),
+  "other-worktree": (r) => (typeof r.operation === "string" ? T.operationHolds(String(r.worktree), r.operation) : T.otherWorktree(String(r.worktree))),
   "head-unresolved": (r) => `Git cannot read the HEAD of the worktree ${String(r.worktree)}, so Arbareto cannot tell which branch it holds. Fix or remove that worktree first.`,
   detached: () => T.detachedReason,
-  unreadable: () => "Arbareto cannot read a path that the switch writes, so Discard is unavailable.",
-  path: () => "A path that the switch writes starts with a colon, so Discard is unavailable.",
+  unreadable: (_, __, [step, action] = SWITCH) => `Arbareto cannot read a path that the ${step} writes, so ${action} is unavailable.`,
+  "index-flag": (r) => {
+    const [first] = r.files as { path: string }[];
+    const others = (r.files as unknown[]).length - 1 + (r.more as number);
+    return `The stash would not keep your changes in ${visiblePath(pathText(first!.path))}${others === 0 ? "" : ` and ${others.toLocaleString("en-US")} more ${others === 1 ? "file" : "files"}`}, because Git marks ${others === 0 ? "this file" : "these files"} assume-unchanged. Clear that mark first.`;
+  },
+  // `limit` of `inTheWayCheck`: DISCARD_CHECK_PATHS counts files and their folders.
+  limit: (_, __, [step, action] = SWITCH) => `The ${step} has too many paths for the check of untracked files, so ${action} is unavailable.`,
+  path: (_, __, [step, action] = SWITCH) => `A path that the ${step} writes starts with a colon, so ${action} is unavailable.`,
 };
 
-/** The D15 text of a refused `reviewWorkbench` or `runWorkbench` response. `branch` is the short name of the branch in the request. */
-export function refusalText(response: BridgeResponse, branch: string): string {
+/** The D15 text of a refused `reviewWorkbench` or `runWorkbench` response. `branch` is the short name of the branch in the request. An action other than the checkout with Discard gives its own `writer`. */
+export function refusalText(response: BridgeResponse, branch: string, writer?: PathWriter): string {
   const r = isObject(response.result) ? response.result : {};
   const code = response.code ?? response.state;
-  if (code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths)) {
-    const more = typeof r.more === "number" && r.more > 0 ? `, and ${r.more.toLocaleString("en-US")} more` : "";
-    return `Discard would overwrite these untracked files: ${r.paths.join(", ")}${more}.`;
-  }
+  const stale = staleText(response);
+  if (stale !== null) return stale;
+  const inTheWay = inTheWayText(response, "switch");
+  if (inTheWay !== null) return inTheWay;
   if (code === "CONFLICTED" && typeof r.unmerged === "number") return TEXTS.conflicted(r.unmerged);
   const reason = typeof r.reason === "string" ? r.reason : null;
-  if (code === "WORKBENCH_UNAVAILABLE" && reason !== null && reason in REASONS) return REASONS[reason]!(r, branch);
+  if (code === "WORKBENCH_UNAVAILABLE" && reason !== null && reason in REASONS) return REASONS[reason]!(r, branch, writer);
   if (response.state === "succeeded") return unknownFormText("The action");
   return `The action did not start: ${code}${reason === null ? "" : ` ${reason}`}.`;
 }
@@ -169,7 +188,7 @@ export const OUTCOME = {
   created: (branch: string) => `Created ${branch}.`,
   renamed: (branch: string) => `Renamed the branch to ${branch}.`,
   deleted: (branch: string) => `Deleted ${branch}.`,
-  failed: (action: string, code: string) => `${action} did not complete: ${code}.`,
+  failed: (action: string, response: BridgeResponse) => staleText(response) ?? `${action} did not complete: ${response.code ?? response.state}.`,
 };
 
 /** Data-model §3 `stash.state` texts. */
@@ -228,5 +247,6 @@ export const UPSTREAM = {
   removed: (branch: string) => `${branch} has no upstream now.`,
   stale: "The upstream changed after the review. Nothing changed.",
   empty: "No remote-tracking branch. Fetch first.",
+  select: "Select a remote-tracking branch.",
   include: (branch: string) => `A Git config file outside this repository sets the upstream of ${branch}. Arbareto changes only the repository config file. Change the upstream in that file.`,
 } as const;

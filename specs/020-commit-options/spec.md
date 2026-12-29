@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: User Stories 1, 2, 3, and 5 shipped in 0.1.8. User Story 6 shipped in 0.1.8 without the FR-031 refusal. User Story 4 and that refusal (T036) are on the trunk for 0.1.9 (status updated 2026-12-24)
 
 **Input**: User description (2026-12-10, Git Extensions parity, feature 020): commit options in the commit workspace. Pick a message from the user's own earlier commit messages of the current repository, with a bound. Add a Signed-off-by trailer through Git's own sign-off. Set the author for one commit with a validated "Name <email>" value. Start the message from the `commit.template` file that Git configuration names, read with a size bound. Add Commit and push only if features 003 and 004 lack it, and define the state of the Commit and push button. Check and extend 001 (commit), 003 (push), 004 (commit workspace, amend), and 006 (spell check in the message editor). Keep the decision of 2026-11-07: the message editor uses the code font. Scope correction of 2026-12-10 by the orchestrator: drop Skip commit hooks (`--no-verify`), because constitution principle I forbids a hook bypass; add a fixup or squash commit for a selected History commit (`git commit --fixup=<oid>`, `--squash=<oid>`); the autosquash rebase already ships (004 FR-025). Inputs: the Git Extensions gap scan of 2026-12-10 (local scratch), and `docs/project-brief.md` row "Commit" (message composition, author identity).
 
@@ -214,7 +214,8 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 #### Options entry point
 
 - **FR-001**: The commit workspace MUST offer a Commit options menu button next to Amend last commit. The menu MUST hold Add Signed-off-by, Set author, and Start from template. The options MUST apply to Commit, Commit and push, Amend last commit, fixup, and squash in the same way.
-- **FR-002**: The author override MUST hold for each worktree in the window session. It MUST reset after each commit that Git started, whatever its result. A refusal before Git starts MUST keep it.
+- **FR-002**: The author override MUST hold for each worktree in the window session. Amended 2026-12-26 (user decision, tasks.md T052): it MUST reset after a commit that ends `succeeded`, `canceled`, `completed-with-effects`, `failed-with-effects`, or `unknown`. After `rejected` or `failed`, it MUST stay.
+  - Known defects in 0.1.8 (2026-12-20): a valid author that the user typed but did not apply is dropped with no notice (T048). The author override and the template guard are lost when the Commit view closes, so the untouched template can be committed (T049). Both are fixed on the trunk for 0.1.9 (T048 and T049, amended 2026-12-24).
 - **FR-003**: Add Signed-off-by MUST be off by default. Arbareto MUST keep its state for each worktree in the application profile. Arbareto MUST NOT write Git configuration for any option.
 - **FR-004**: The commit workspace MUST show each active option next to the message editor: the trailer line for sign-off, the author for the override, and the target for a fixup or squash. User decision 2026-12-11 (late batch): the option line sits directly below the message editor, in the left column. The Commit options button shows no "options active" mark.
 
@@ -234,7 +235,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 
 #### Fixup and squash
 
-- **FR-013**: The History commit menu MUST offer Create fixup commit and Create squash commit. Each MUST open the commit workspace with the target shown: its short ID and its subject. The target MUST stay until Commit starts, the user removes it, or the user checks Amend last commit. User decision 2026-12-11 (late batch): the remove button of the squash chip has the name "Remove squash target". While the check of FR-015 runs, both items show the existing "Loading…".
+- **FR-013**: The History commit menu MUST offer Create fixup commit and Create squash commit. Each MUST open the commit workspace with the target shown: its short ID and its subject. The target MUST stay until Commit starts, the user removes it, or the user checks Amend last commit. User decision 2026-12-11 (late batch): the remove button of the squash chip has the name "Remove squash target". While the check of FR-015 runs, both items show the existing "Loading…". Amended (2026-12-22, T031): a branch switch also removes the target and shows a notice. An amend text that the user changed blocks both items with a reason. A failed check of FR-015 blocks both items with a sentence and shows no error code. A fixup keeps the draft, so an unchanged template still blocks the next normal commit. The target stays after a commit that ends `failed` or `canceled`.
 - **FR-014**: A fixup MUST run `git commit --no-edit --fixup=<oid>` with no message input, and the message editor MUST be unavailable with its reason. A squash MUST run `git commit --squash=<oid> --file=-` with the editor text, which can be empty. Git builds the subject. Sign-off and the author override MUST apply.
 - **FR-015**: Both items MUST be available only when HEAD contains the target, by `git merge-base --is-ancestor <oid> HEAD` exit 0. Exit 1 MUST make them unavailable with the reason. Any other exit MUST refuse with its code. Both MUST be unavailable for an unborn branch and while a merge or a rebase is in progress.
 - **FR-016**: The commit review MUST bind the target and check FR-015 again. A failed check at the run MUST refuse as stale and create no commit. The staged changes MUST NOT be empty.
@@ -252,16 +253,17 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 - **FR-022**: Arbareto MUST read the value of `commit.template` that Git uses, with its scope, its origin, and Git's path expansion. An unset key MUST make Start from template unavailable with its reason.
 - **FR-023**: Arbareto MUST resolve a relative path against the top of the worktree, as Git does. In a WSL repository, the path is a distro path, and the distro reads the file.
 - **FR-024**: Arbareto MUST read only a regular file of at most 64 KiB that decodes as strict UTF-8 without NUL. Each other case MUST give a typed reason: missing, not a regular file, too large, not UTF-8 text, and read failure.
-- **FR-025**: A template from global, system, or command settings MUST go into the editor automatically when the message box is empty, no amend, fixup, or squash is active, and no merge or rebase is in progress. Arbareto MUST check this at workspace open and after each commit that empties the box. Start from template MUST insert any template at any time except during a fixup, behind the FR-019 confirmation. User decision 2026-12-11 (late batch): during a fixup, Start from template shows the existing reason "A fixup commit uses no message."
-- **FR-026**: While the editor started from the template, a note MUST name the template path and its settings scope.
-- **FR-027**: While the message equals the loaded template text exactly, Commit and Commit and push MUST be unavailable with the reason. This holds for a squash text too.
-- **FR-028**: A template set in the repository's local or worktree settings MUST NOT be read until the user selects Start from template. Before that, the note MUST show its path and scope. Trust approval does not replace this action, because the trust fingerprint does not cover `commit.template`.
+- **FR-025**: A template from global, system, or command settings MUST go into the editor automatically when the message box is empty, no amend, fixup, or squash is active, and no merge or rebase is in progress. Arbareto MUST check this at workspace open and after each commit that empties the box. Start from template MUST insert any template at any time except during a fixup, behind the FR-019 confirmation. User decision 2026-12-11 (late batch): during a fixup, Start from template shows the existing reason "A fixup commit uses no message." Amended 2026-12-24 (security review): the automatic insert also needs a fixed path. A relative value names a file that the repository can provide, so FR-028 applies to it in every scope. Amended 2026-12-25 (final review): the automatic insert waits for the read of the stored draft. When that read fails, Arbareto inserts no template and shows the save-failure text of feature 001. The user can still type and commit.
+- **FR-026**: While the editor started from the template, a note MUST name the template path and its settings scope. Amended 2026-12-25 (final review): during Amend, the note is hidden. It shows again after Amend is cleared, when the draft started from the template.
+- **FR-027**: While the message equals the loaded template text exactly, Commit and Commit and push MUST be unavailable with the reason. This holds for a squash text too. Amended 2026-12-25 (final review): this also holds after a restart. The draft store keeps no untouched template. A stored draft that equals the template text of the open read also blocks both buttons. Known limit 2026-12-25: 0.1.8 stored an untouched template as the draft. For a template of FR-028, the open read gives no text to compare. The user can commit such an old draft once after the update to 0.1.9.
+- **FR-028**: A template set in the repository's local or worktree settings MUST NOT be read until the user selects Start from template. Before that, the note MUST show its path and scope. Trust approval does not replace this action, because the trust fingerprint does not cover `commit.template`. Amended 2026-12-24: the same rule holds for a relative path in any scope. The repository can ship that file as a link to a private file.
 - **FR-029**: Arbareto MUST NOT remove or change template lines. Git's cleanup rules apply unchanged.
 
 #### Commit and push
 
 - **FR-030**: The options MUST apply only to the commit step of Commit and push. The push MUST stay as feature 003 defines.
 - **FR-031**: Commit and push with Amend last commit MUST refuse before the commit when the amend review reports that the upstream holds HEAD's commit, or that Arbareto cannot tell. The refusal MUST create no commit and MUST name the two steps: Commit, then Force push with lease.
+  - Scope note 2026-12-20 (orchestrator default 2026-12-20): 0.1.8 does not build this refusal. The renderer sends no `push`, so the refusal never runs. Git rejects the plain push, so the remote stays safe. T036 fixed it on the trunk for 0.1.9 (amended 2026-12-24).
 
 #### Common rules
 
@@ -285,12 +287,14 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 
 Scope note 2026-12-15 (user decision): SC-005 moves to 0.1.9 with User Story 4. 0.1.8 does not claim it. In 0.1.8, SC-008 and SC-009 exclude the fixup and squash parts.
 
+Scope note 2026-12-20: SC-008 is not verified in 0.1.8. `tests/wsl/commit-options-wsl.test.ts` exists, but its cases are not complete (T039). The T011 WSL probes did not run (T011). SC-002 is not verified in 0.1.8: B1 to B3 were never measured (T041). Target 0.1.9 (user decision 2026-12-20). Update 2026-12-24: the file has 17 cases, and all pass in `Ubuntu-26.04` (bc1c46e8). The T011 probes ran on 2026-12-25, and every observation matches.
+
 - **SC-001**: In each picker fixture, the list equals the expected list from the stated rules over a `git log` read of the same 500 commits, in order and in text, with zero extra and zero missing entries.
 - **SC-002**: On the moderate fixture, the Earlier messages list shows within 300 ms after the button press at the 95th percentile on the packaged build.
 - **SC-003**: For each sign-off fixture, the new commit message is byte-equal to the result of Git's own `commit --signoff` with the same input on a copy.
 - **SC-004**: For each valid author value, the new commit's author name and email equal the value byte for byte, and the committer is the user's identity. Each refused form in research.md R3 makes Commit unavailable, and no Git process starts.
 - **SC-005**: For each fixup and squash fixture, the new commit's message and tree equal those of Git's own `commit --fixup` or `commit --squash` on a copy. A later 004 rebase with Autosquash gives the same result as Git's own `rebase --autosquash`. A target that HEAD does not contain creates zero commits.
-- **SC-006**: For each template fixture, the editor text equals the file text, or the note states the expected typed reason and the editor stays empty. A local or worktree template is read zero times before Start from template.
+- **SC-006**: For each template fixture, the editor text equals the file text, or the note states the expected typed reason and the editor stays empty. A local or worktree template, and a relative path of any scope, is read zero times before Start from template.
 - **SC-007**: A Commit and push of an amend that rewrites the upstream creates zero commits and starts zero push processes.
 - **SC-008**: Every story test passes in an `Ubuntu-26.04` WSL repository with the same results.
 - **SC-009**: Every new control works by keyboard alone in the packaged build. Focus returns to the message editor after each picker, menu, and confirmation action.

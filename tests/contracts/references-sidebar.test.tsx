@@ -112,6 +112,28 @@ async function type(host: HTMLElement, value: string) {
 }
 const click = (element: HTMLElement) => act(async () => element.click());
 
+// Track 27 UX8. Git peels a tag of a tag to its commit (`%(*objectname)`), so its entry has a commit ID.
+describe("UX8: a tag click", () => {
+  const TAGS: RefsResult = {
+    ...REFS,
+    refs: [ref("tag", "docs-tree", null, { objectType: "tag", peeledId: C, peeledType: "tree" }), ref("tag", "v1-again", B, { objectId: C, objectType: "tag", peeledId: B, peeledType: "commit" })],
+  };
+  test("a tag of a tag gives its commit; a tag that names no commit gives its name; the focus stays on the row", async () => {
+    const none: string[] = [];
+    const { host, selected } = await sidebar({ refs: TAGS, onNoCommit: (name) => void none.push(name) });
+    await click(item(host, "Tags"));
+    await click(item(host, "v1-again"));
+    expect([selected, none]).toEqual([[B], []]);
+    const row = item(host, "docs-tree");
+    row.focus();
+    await click(row);
+    expect([selected, none]).toEqual([[B], ["docs-tree"]]);
+    expect(document.activeElement).toBe(row);
+    await key(row, "Enter");
+    expect(none).toEqual(["docs-tree", "docs-tree"]);
+  });
+});
+
 describe("heading and filter field (004 plan.md:528, Main board, T075)", () => {
   test("the heading row shows References and the reference count; the heading names the tree without the count", async () => {
     const { host } = await sidebar();
@@ -525,6 +547,28 @@ describe("virtual tree", () => {
     await key(document.activeElement as HTMLElement, "Home");
     await settle();
     expect(focused()).toBe("Branches, 9995");
+  });
+
+  test("a folder that takes the tree past 200 rows, and back, keeps the focus on its row; a focus outside the tree stays", async () => {
+    const refs: RefsResult = { ...REFS, refs: [...Array.from({ length: 250 }, (_, i) => ref("branch", `big/${String(i).padStart(3, "0")}`, A)), ...REFS.refs.filter((r) => r.kind !== "branch")], current: null };
+    const { host } = await sidebar({ refs });
+    const folder = () => item(host, "big, folder, 250");
+    const virtual = () => tree(host).querySelector(':scope > [role="presentation"]') !== null;
+    await act(async () => folder().focus());
+    for (const [name, form] of [["ArrowRight", true], ["ArrowLeft", false]] as const) {
+      await key(folder(), name);
+      await settle();
+      expect(virtual()).toBe(form);
+      expect(document.activeElement === folder()).toBe(true);
+    }
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => input.focus());
+    for (const form of [true, false]) {
+      await click(folder());
+      await settle();
+      expect(virtual()).toBe(form);
+      expect(document.activeElement === input).toBe(true);
+    }
   });
 
   test("an empty group shows its text below its own heading, and the heading names it (T118)", async () => {

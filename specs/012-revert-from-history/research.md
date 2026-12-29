@@ -1474,7 +1474,7 @@ Effect:
 
 ### T098 run (2026-12-03)
 
-Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session does not prove that T098 prevents the B7 misses. T098 changes a B7 measurement condition, and T095 waits for the user's decision. [measured]
+Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session does not prove that T098 prevents the B7 misses. T098 changes a B7 measurement condition, and the user decided T095 on 2026-12-03. [measured]
 
 Superseded (2026-12-03): the user reverted T098 and changed the B7 rule. See R7 "User decisions (2026-12-03)".
 
@@ -1965,7 +1965,7 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - t045-225e item 5: `GEOMETRY T045: 225% menu item "Reset file to the version in this commit…" {"dpr":1.25,"popup":{"top":4.800000190734863,"bottom":555.0999879837036},"itemRect":{"top":327.375,"bottom":554.75},"side":"top","scrollHeight":847,"clientHeight":550,"scrollTop":292.79998779296875}`. The item lies inside the popup.
 - The `GEOMETRY` excerpts above omit the `left`, `right`, `row`, and `innerHeight` fields. The full lines are in the log.
 - Host: Windows 11 Pro 10.0.26300 (UBR 9974), 64-bit (`AMD64`). Git for Windows 2.56.0.windows.2 (x86_64), Bun 1.4.4. The logs do not print the Windows build. A CIM query after the run gave it. The last boot was on 2026-11-11, before all m5 runs.
-- T045 SC-012 on copy m5: t045-150d (150%), t045-225e (225%), and t045-contrastc (Windows contrast theme, `HCF_HIGHCONTRASTON` on, no emulation) are green. Logs: local scratch `t045-user`.
+- T045 SC-012 on copy m5: t045-150d (150%), t045-225e (225%), and t045-contrastc (Windows contrast theme, `HCF_HIGHCONTRASTON` on, no emulation) are green. Logs: local scratch `t045-user`. The 150% and 225% runs did not record `--text-scale`. The attended 0.1.9 session reruns them with the RECORD line.
 
 ### 0.1.7 gate records and user decisions (2026-12-13)
 
@@ -2004,6 +2004,55 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
   - Other measures of the case held: B4 S median 229824.8 ms (budget 282000 ms), B6 Cancel median 21.5 ms, every-run max 41.8 ms.
   - Decision (user, 2026-12-19): waive B7 to 0.1.9. The investigator rated the miss as likely noise (about 75 %) (plan.md "Budgets", tasks.md T104).
 - B8 "Shift+R and Shift+S reset one 1 GiB file" passed.
+
+### Post-release review (2026-12-20)
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Rule: orchestrator default 2026-12-20, rule 6. Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. The late commit e0bb7500 names 012 T088: the diff toolbar moves into the diff header, so the constrained History Changes tab keeps its diff lines (016 plan.md D4).
+- Verdict: SHIP. Counts of the whole report: must-fix 0, should-fix 1, nit 0, suspicions 2. No finding and no suspicion is in a 012 path.
+- Verify-fixed of the early 2026-12-10 review: none for 012. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
+- Not read by any post-release review: 15fcefe4 (`src/frontend/history/HistoryList.tsx`, the T088 and T090 fix). T105 stays open (superseded by the follow-up review below).
+
+### Follow-up review (2026-12-20)
+
+- Rule: orchestrator default 2026-12-20, rule 6. Scope: 15fcefe4 (`src/frontend/history/HistoryList.tsx`, the T088 and T090 fix). Static review, no runs.
+- Verdict: correct. 012 counts: must-fix 0, should-fix 0, nit 0, suspicions 0.
+- With e0bb7500, every 012 change of v0.1.7..v0.1.8 in `src` and `src-tauri` is now read. f589b00c and 31bb570b change only `tests/windows/inspection-packaged.test.ts`. T105 is done.
+- Report in local scratch review-0118/followup-A.md.
+
+### Follow-up review E (2026-12-20)
+
+- Rule: orchestrator default 2026-12-20, rule 6. Scope: two commits of other features in 012 files. e0359834 (016) adds the non-default-view refusal of the line revert at `src/git-service/history-revert.ts:527`. 5cb95e70 (017) adds the `unavailable` prop of `AlertConfirm` in `src/frontend/changes/RevertConfirm.tsx`. Static review, no runs.
+- The 016 post-release review read `history-revert.ts` (local scratch review-0118/016-019-020.md). Follow-up review E read the whole diff of both files.
+- Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 owns it). No 012 finding. Only line actions use the shown patch, and a non-default view refuses with the typed reason `view-options`. Without `unavailable`, the 012 dialogs stay unchanged.
+- Verify-fixed of the early 2026-12-10 review: none for 012.
+- With this review, every 012 change of v0.1.7..v0.1.8 in `src` and `src-tauri` is read: e0bb7500, 15fcefe4, e0359834, and 5cb95e70. T105 stays done.
+- Report in local scratch review-0118/followup-E.md.
+
+### Windows contrast theme in a Sandbox run (2026-12-21)
+
+- Run 20261221-154610 with the Windows Sandbox kit in local scratch `sb-tests`. User decision 2026-12-21: a Sandbox pass can tick the contrast and live-input cases.
+- Sandbox: Windows 10 Enterprise 24H2, build 26100.10251. WebView2 159.0.4402.72, Git 2.56.0.windows.2, Bun 1.5.0.
+- Repository: trunk commit 19d84d53, clean. The guest copy matched HEAD with 0 path or blob differences.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this Sandbox app copy.
+- Settings: the Windows contrast theme was on. The read-back gave `dwFlags=1 HCF_HIGHCONTRASTON=1`. Text size was 100%.
+- "SC-012 in a Windows contrast theme" of `tests/windows/history-revert-packaged.test.ts`: 1 pass. The case logged `(forced-colors: active) true`.
+- This repeats the T045 contrast result of copy m5 (t045-contrastc) on a 0.1.9 trunk build. No open 012 task names this case.
+
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `history-revert-packaged.test.ts` "SC-012 at text size 150%" at Text size 150%: 1 pass, 0 fail. `RECORD T045 SC-012 150%: text-scale registry=150 css=1.5`.
+- "SC-012 at text size 225%" at Text size 225%: 1 pass, 0 fail. `RECORD T045 SC-012 225%: text-scale registry=225 css=2.25`.
+- This repeats the T045 results of copy m5 (2026-12-05) with the `RECORD` line.
+- Logs in local scratch `s150` and `s225`.
+- 2026-12-26, History revert budgets, quiet PC, app copy `381ff44a26b4…` of 7f713d73. The cases of 1 file, 100 files, 100 merged files, the row menu, and the refusal are green (6 pass). 2 selected lines miss B1 (110.6 ms against 100 ms) and B2 (590.0 ms against 500 ms).
+- 2026-12-26, 1,000 files, same app copy, test repaired in fd94aae5: 1 pass. Action 1: B1 9.7 ms, B2 1,619.4 ms, B4 18,181.1 ms. Action 3: B1 8.2 ms, B2 1,495.8 ms, B4 17,709.1 ms. The budgets are 100, 3,000, and 30,000 ms. A control of the expected file names is red (`a000.txt`).
+- 2026-12-26, Test fault in the first run with 1,000 files: the test waited for the focus on the first DOM row. A virtual list does not hold the first file there after a run. The test now focuses the Tab stop of the file list (fd94aae5).
 
 ## R8 Windows path names (005 research R19)
 

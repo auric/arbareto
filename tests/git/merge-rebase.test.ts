@@ -207,7 +207,7 @@ describeGit("merge and rebase (T023)", () => {
         const args = service.runner.calls.slice(from).map((c) => c.arguments);
         expect({ name, counts: args.filter((a) => a.includes("--left-right")), ancestor: args.filter((a) => a.includes("--is-ancestor")) }).toEqual({
           name,
-          counts: [[...READ, "rev-list", "--left-right", "--count", `HEAD...${f.oids.topic}`]],
+          counts: [[...READ, "rev-list", "--left-right", "--count", `HEAD...${f.oids.topic}`, "--"]],
           ancestor: [[...READ, "merge-base", "--is-ancestor", "HEAD", f.oids.topic!]],
         });
       });
@@ -223,6 +223,30 @@ describeGit("merge and rebase (T023)", () => {
       service.runner.inject.exit = undefined;
       expect({ ...outcome(response), token: response.result?.workbenchToken }).toEqual({ state: "failed", code: "GIT_FAILED", token: undefined });
     });
+  }, TIMEOUT_MS);
+
+  // 003 T099: git-for-each-ref(1) `symref`. A symref changes only when its target changes, also in the effect check.
+  // Control mutation: compare the object IDs in `intended`, and this case turns red.
+  caseTest(TASK, "data-model §5: a local symref alias of the current branch leaves a merge and a rebase intended, and refs names only the branch", SHELL, async () => {
+    const h = hostFor("t023-alias");
+    const repo = `${h.root}/alias`;
+    gitRun(h, h.root, ["init", "-q", "-b", "main", "--", repo]);
+    for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, repo, ["config", key, value]);
+    importStream(h, repo, [
+      fc({ mark: 1, message: "base\n", files: { "a.txt": "base\n" } }),
+      fc({ mark: 2, ref: "refs/heads/up", message: "up\n", from: 1, files: { "u.txt": "up\n" } }),
+      fc({ mark: 3, message: "side\n", from: 1, files: { "s.txt": "side\n" } }),
+    ]);
+    gitRun(h, repo, ["reset", "-q", "--hard", "main"]);
+    gitRun(h, repo, ["symbolic-ref", "refs/heads/master", "refs/heads/main"]);
+    const rebaseRepo = copyOf(h, repo);
+    for (const [label, at, payload] of [["merge", repo, MERGE("refs/heads/up")], ["rebase", rebaseRepo, REBASE("refs/heads/up")]] as const) {
+      await withSync(`t023-alias-${label}`, async (service) => {
+        const response = await reviewAndRun(service, await register(service, at), payload);
+        expect({ label, ...outcome(response), refs: response.result?.refs }).toEqual({ label, ...SUCCEEDED, refs: [{ ref: "refs/heads/main" }] });
+      });
+      expect({ label, alias: gitOut(h, at, ["symbolic-ref", "refs/heads/master"]).trim() }).toEqual({ label, alias: "refs/heads/main" });
+    }
   }, TIMEOUT_MS);
 
   caseTest(TASK, "FR-022 and SC-005: each option and each allowed combination gives the state of Git's own merge with the same option, under the integrate policy", SHELL, async () => {
@@ -248,11 +272,13 @@ describeGit("merge and rebase (T023)", () => {
         const response = await runWb(service, r, review.workbenchToken);
         expect({ label, ...outcome(response) }).toEqual({ label, ...SUCCEEDED });
         const squash = options?.result === "squash";
+        // git-merge(1): only a fast-forward honors this option.
+        const guard = name === "merge-ff" && options?.noFastForward !== true ? ["--no-overwrite-ignore"] : [];
         // Git's own merge writes the preview without its final LF into MERGE_MSG, so the `-m` item holds no final LF.
         const message = squash ? [] : ["--no-log", "-m", review.plan.preview!.replace(/\n$/, "")];
         expect({ label, calls: integrateCalls(service, from).map((c) => c.arguments) }).toEqual({
           label,
-          calls: [[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, "--end-of-options", "refs/heads/topic"]],
+          calls: [[L, "merge", "--no-autostash", "--no-edit", ...flags, ...message, ...guard, "--end-of-options", "refs/heads/topic"]],
         });
       });
       own(h, git.repo, ["merge", "--no-edit", ...flags, "topic"]);
@@ -489,9 +515,8 @@ describeGit("merge and rebase (T023)", () => {
     expect(stateOf(h, app.repo)).toEqual(stateOf(h, git.repo));
   }, TIMEOUT_MS);
 
-  // Contract gap: branch.c `branch_checked_out` also names a branch that another worktree rebases (`rebase-merge/head-name`).
-  // No Git read gives that state, so the list still names the branch, and Git's own rebase leaves it.
-  caseTest(TASK, "contract gap: a branch that another worktree rebases stays in the moved-branch list, and Git's own rebase leaves that branch", SHELL, async () => {
+  // Branch.c `branch_checked_out` also names a branch that another worktree rebases (`rebase-merge/head-name`).
+  caseTest(TASK, "the moved-branch list leaves out a branch that another worktree rebases and equals the refs that Git's own rebase moves", SHELL, async () => {
     const h = hostFor("t023-update-refs-rebasing");
     const [app, git] = pair("rebase-update-refs", "update-refs-rebasing", (f) => {
       const r = repoOf(f);
@@ -509,7 +534,7 @@ describeGit("merge and rebase (T023)", () => {
     await withSync("t023-update-refs-rebasing", async (service) => {
       const r = await register(service, app.repo);
       const review = await tokenOf<RebasePlan>(service, r, REBASE("refs/heads/up"));
-      expect(review.plan.movedBranches).toEqual({ refs: [...moved, "refs/heads/rebasing"].sort(), more: 0 });
+      expect(review.plan.movedBranches).toEqual({ refs: moved, more: 0 });
       expect(outcome(await runWb(service, r, review.workbenchToken))).toEqual(SUCCEEDED);
     });
     expect(stateOf(h, app.repo)).toEqual(stateOf(h, git.repo));
@@ -649,6 +674,30 @@ describeGit("merge and rebase (T023)", () => {
       for (const payload of [MERGE("refs/heads/up"), REBASE("refs/heads/up")]) {
         const response = await reviewWb(service, r, payload);
         expect({ action: payload.action, state: response.state, code: response.code, unmerged: response.result?.unmerged }).toEqual({ action: payload.action, state: "failed", code: "CONFLICTED", unmerged: 1 });
+      }
+      expect(integrations(service)).toEqual([]);
+    });
+  }, TIMEOUT_MS);
+
+  // Control mutation: drop the `expectBranch` compare of `observeMergeRebase`, and this case turns red.
+  caseTest(TASK, "contract Δ3 expectBranch: another branch or a detached HEAD at the same commit gives STALE_REVIEW and no token", SHELL, async () => {
+    const h = hostFor("t023-expect-branch");
+    const [f] = pair("merge-diverged", "expect-branch");
+    const head = revParse(h, f.repo, "HEAD");
+    const ref = "refs/heads/topic";
+    await withSync("t023-expect-branch", async (service) => {
+      const r = await register(service, f.repo);
+      for (const [at, args, expected] of [
+        ["the expected branch", [], SUCCEEDED],
+        ["another branch", ["checkout", "-q", "-b", "twin"], { state: "failed", code: "STALE_REVIEW" }],
+        ["a detached HEAD", ["checkout", "-q", "--detach"], { state: "failed", code: "STALE_REVIEW" }],
+      ] as const) {
+        if (args.length > 0) gitRun(h, f.repo, [...args]);
+        expect(revParse(h, f.repo, "HEAD")).toBe(head);
+        for (const payload of [MERGE(ref), REBASE(ref)]) {
+          const response = await reviewWb(service, r, { ...payload, expectBranch: "refs/heads/main" });
+          expect({ at, action: payload.action, ...outcome(response), token: typeof response.result?.workbenchToken }).toEqual({ at, action: payload.action, ...expected, token: expected === SUCCEEDED ? "string" : "undefined" });
+        }
       }
       expect(integrations(service)).toEqual([]);
     });
@@ -831,6 +880,7 @@ describeGit("merge and rebase (T023)", () => {
     });
     own(h, git.repo, ["merge", "--no-edit", "topic"]);
     const runs = (h.read(log)?.toString("utf8") ?? "").split("\n").filter((l) => l !== "").length;
+    // The review reads only the paths and runs no driver (plan.md D5).
     expect({ runs, state: stateOf(h, app.repo) }).toEqual({ runs: 1, state: stateOf(h, git.repo) });
   }, TIMEOUT_MS);
 

@@ -82,14 +82,22 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
   useEffect(() => () => inspection.closeCompare(), [inspection]);
 
   const read = state.compare !== null && state.compare.request === request && state.compare.viewId === viewId ? state.compare : null;
-  const result = read?.state === "loaded" ? read.result : null;
+  const result = read?.state === "loaded" ? read.result : read?.state === "loading" ? (read.previous ?? null) : null;
   const sorted = useMemo(() => (result === null ? [] : treeOrder(result.entries)), [result]);
   const file = state.file !== null && result !== null && state.file.changesId === result.changesId ? state.file : null;
-  // Feature 005 spec FR-007: the first file in tree order shows its diff.
-  useEffect(() => {
-    if (result !== null && file === null) void inspection.selectFile(sorted[0]?.fileId ?? null);
-  }, [result]);
   const selected = file === null ? null : (sorted.find((e) => e.fileId === file.fileId) ?? null);
+  // 016 T041: a status re-read selects the entry with the same path bytes again. The path belongs to one view ID and one request.
+  const shownPath = useRef<{ viewId: string; request: CompareRequest; pathBytes: string } | null>(null);
+  useEffect(() => {
+    if (selected !== null && read !== null) shownPath.current = { viewId: read.viewId, request: read.request, pathBytes: selected.pathBytes };
+  }, [selected]);
+  // Feature 005 spec FR-007: else the first file in tree order shows its diff.
+  useEffect(() => {
+    if (read === null || result === null || file !== null) return;
+    const last = shownPath.current;
+    const same = last !== null && last.viewId === read.viewId && last.request === read.request ? sorted.find((e) => e.pathBytes === last.pathBytes) : undefined;
+    void inspection.selectFile((same ?? sorted[0])?.fileId ?? null);
+  }, [result]);
   // Research.md R7 C2 rule 5 and `compare-changes.ts` lines 77 to 89: the retained comparison names the right commit, or the left commit for the working tree.
   const source = selected?.kind === "submodule" && read !== null && result !== null ? { kind: "commit" as const, viewId: read.viewId, oid: "oid" in result.right ? result.right.oid : result.left.oid, parent: 0, record: selected.fileId } : null;
   const change = useSubmoduleChange(submodules, source, null);
@@ -108,7 +116,6 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
         <Button
           variant="outline"
           size="sm"
-          style={{ height: 24 }}
           onClick={() => {
             // Cancel unmounts with the read, so the focus goes to Close comparison first.
             closeRef.current?.focus();
@@ -143,8 +150,14 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
       </>
     );
 
-  const list = listed ? <ComparisonList key={result.changesId} entries={sorted} total={result.entries.length} selectedId={file?.fileId ?? null} profile={profile} panes={panes} onPanes={onPanes} onSelect={(fileId) => void inspection.selectFile(fileId)} /> : null;
-  const diff = listed ? <CommitDiff entry={selected} file={file} change={change} submodules={submodules} /> : null;
+  const selectEntry = (fileId: number) => {
+    // A pick during a status re-read clears the file. The new listing selects its path (016 T041). The schema gives `entries[i].fileId === i`.
+    if (read?.state === "loading" && read.previous !== undefined) shownPath.current = { viewId: read.viewId, request: read.request, pathBytes: read.previous.entries[fileId]!.pathBytes };
+    void inspection.selectFile(fileId);
+  };
+  const list = listed ? <ComparisonList entries={sorted} total={result.entries.length} selectedId={file?.fileId ?? null} profile={profile} panes={panes} onPanes={onPanes} onSelect={selectEntry} /> : null;
+  const kept = file?.state === "loading" ? file.previous : undefined;
+  const diff = listed ? <CommitDiff entry={selected} file={kept ?? file} reading={kept !== undefined} change={change} submodules={submodules} /> : null;
   const body =
     profile === "constrained" ? (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -175,12 +188,12 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
           </h2>
         </TextTooltip>
         {request.left.kind === "commit" && request.right.kind === "commit" ? (
-          <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onSwap}>
+          <Button variant="outline" size="sm" onClick={onSwap}>
             <HugeiconsIcon icon={ArrowDataTransferHorizontalIcon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
             {CMP_SWAP}
           </Button>
         ) : null}
-        <Button ref={closeRef} variant="outline" size="sm" style={{ height: 24 }} onClick={onClose}>
+        <Button ref={closeRef} variant="outline" size="sm" onClick={onClose}>
           <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
           {CMP_CLOSE}
         </Button>
@@ -207,7 +220,7 @@ type Entry = ReturnType<typeof treeOrder>[number];
 /** The 005 Changed files region of a comparison: tree order, statuses, and the row menu with Copy path only (board M7). It has no 012 marks and no file action. */
 function ComparisonList({ entries, total, selectedId, profile, panes, onPanes, onSelect }: { entries: readonly Entry[]; total: number; selectedId: number | null; profile: Profile; panes: HistoryPanes; onPanes(next: Partial<HistoryPanes>): void; onSelect(fileId: number): void }) {
   const { width, layout } = panes;
-  // The component remounts for each listing, so the collapsed folders belong to one listing.
+  // A read that shows CMP_READING unmounts the component. A status re-read keeps it and its collapsed folders (016 T041).
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(EMPTY);
   const rows = useMemo(() => commitRows(entries, layout, collapsed), [entries, layout, collapsed]);
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; byKey: boolean } | null>(null);

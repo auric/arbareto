@@ -193,6 +193,10 @@ describe("sync Continue and Skip of an own rebase (plan.md D8, T059)", () => {
       expect(ok(schema(), sync(action, { outcome: "unchanged", tip: B }))).toBe(true);
       expect(ok(schema(), sync(action, { outcome: "stopped", rebase: facts, outputTail: "x" }))).toBe(true);
       expect(ok(schema(), sync(action, { outcome: "stopped", rebase: facts }))).toBe(true);
+      expect(ok(schema(), sync(action, { outcome: "done", oldTip: B, newTip: C, messagesMaybeMissing: [B] }))).toBe(true);
+      expect(ok(schema(), sync(action, { outcome: "unchanged", tip: B, messagesMaybeMissing: [B] }))).toBe(true);
+      expect(ok(schema(), sync(action, { outcome: "stopped", rebase: { ...facts, messagesMaybeMissing: [B] } }))).toBe(true);
+      expect(ok(schema(), sync(action, { outcome: "stopped", rebase: facts, messagesMaybeMissing: [B] }))).toBe(false);
     }
   });
 
@@ -221,6 +225,13 @@ describe("readWorkspace rebase facts", () => {
     expect(envelope.RebaseFacts.safeParse({ ...facts, stopped: null, step: null, own: false, planPresent: false }).success).toBe(true);
     expect(envelope.RebaseFacts.safeParse({ ...facts, step: { n: 3, m: 2 } }).success).toBe(false);
     expect(envelope.RebaseFacts.safeParse({ ...facts, own: false, planPresent: true }).success).toBe(false);
+    expect(envelope.RebaseFacts.safeParse({ ...facts, branch: "refs/heads/main" }).success).toBe(true);
+    for (const kept of [true, false]) expect(envelope.RebaseFacts.safeParse({ ...facts, kept }).success).toBe(true);
+    expect(envelope.RebaseFacts.safeParse({ ...facts, kept: null }).success).toBe(false);
+    expect(envelope.RebaseFacts.safeParse({ ...facts, messagesMaybeMissing: [B] }).success).toBe(true);
+    for (const messagesMaybeMissing of [[], ["b"], null]) expect(envelope.RebaseFacts.safeParse({ ...facts, messagesMaybeMissing }).success).toBe(false);
+    expect(envelope.RebaseFacts.safeParse({ ...facts, planPresent: false, messagesMaybeMissing: [B] }).success).toBe(false);
+    for (const branch of ["main", "detached HEAD", "refs/remotes/origin/main", null]) expect(envelope.RebaseFacts.safeParse({ ...facts, branch }).success).toBe(false);
   });
 
   test("the generated snapshot schema holds the optional `rebase` object", () => {

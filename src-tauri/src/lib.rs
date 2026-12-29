@@ -20,6 +20,8 @@ mod file_delete;
 mod file_facts;
 #[cfg(windows)]
 mod file_replace;
+#[cfg(windows)]
+mod folder_open;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod framing;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -44,6 +46,8 @@ mod process_requests;
 mod profile;
 #[cfg(windows)]
 mod putty;
+#[cfg(windows)]
+mod rebase_plan;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod release_link;
 #[cfg(windows)]
@@ -60,6 +64,8 @@ mod settings;
 mod shadow;
 #[cfg(windows)]
 mod spawn;
+#[cfg(windows)]
+mod terminal;
 #[cfg(windows)]
 mod text_scale;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -149,6 +155,7 @@ pub fn run() {
             ipc::choose_sync_path,
             ipc::clear_sync_path,
             ipc::launch_puttygen,
+            ipc::choose_clone_parent,
             ipc::read_branches,
             ipc::read_worktrees,
             ipc::read_git_settings,
@@ -187,6 +194,11 @@ pub fn run() {
             ipc::read_command_log,
             ipc::clear_command_log,
             ipc::save_text_file,
+            ipc::open_terminal,
+            ipc::open_repository_folder,
+            ipc::read_tool_settings,
+            ipc::set_terminal,
+            ipc::set_fonts,
             ipc::read_commit_identity,
             ipc::read_earlier_messages,
             ipc::read_commit_template,
@@ -201,6 +213,8 @@ pub fn run() {
             ipc::search_files,
             ipc::read_working_file,
             ipc::read_compare_changes,
+            ipc::review_pull_request,
+            ipc::open_pull_request,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {
@@ -294,6 +308,7 @@ fn start(app: &mut App, root: Option<&Path>) -> Result<(), Box<dyn std::error::E
                 markers: Arc::new(Markers::open(&data.join("recovery"))),
                 trust: Arc::new(Trust::open(&data.join("trust"))),
                 current: Mutex::new(None),
+                current_repository: Mutex::new(None),
                 key_moves: Mutex::default(),
             },
         ),
@@ -339,6 +354,9 @@ fn start(app: &mut App, root: Option<&Path>) -> Result<(), Box<dyn std::error::E
             }
             Err(error) => eprintln!("window scale factor: {error}"),
         }
+        if let Err(error) = webview::forget_typed_text(&webview.controller()) {
+            eprintln!("WebView2 typed text: {error}");
+        }
         if let Err(error) = webview::attach(&webview.controller(), on_process_failed) {
             eprintln!("WebView2 handlers: {error}");
         }
@@ -370,6 +388,7 @@ fn main_window(
         .title(service::window_title(None))
         .visible(false)
         .zoom_hotkeys_enabled(false)
+        .general_autofill_enabled(false)
         .min_inner_size(minimum_width.into(), minimum_height.into());
     // ponytail: the primary monitor only; a per-monitor lookup follows when a task stores window bounds.
     if let Some(bounds) = work_area(app).and_then(|area| settings::clamp(stored, area).ok()) {

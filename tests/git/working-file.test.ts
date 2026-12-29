@@ -75,9 +75,11 @@ describe("line states and bounds", () => {
 
   caseTest(TASK, "a path outside the work tree, a non-UTF-8 path, and a stale generation refuse at acceptance", SHELL, () =>
     withService("t021-refuse", async (service) => {
-      const { repo } = makeRepo("t021-refuse", { "a.txt": "a\n" }, false);
+      const { repo } = makeRepo("t021-refuse", { "a.txt": "a\n", ".gitignore": "a\n", ".github/w.yml": "a\n", "git~10.txt": "a\n" }, false);
       const v = await registered(service, repo);
-      for (const path of ["../a.txt", "/a.txt", "a/../a.txt", "a//b", ".", Uint8Array.from([0x61, 0xff])]) expect({ path: String(path), code: (await read(service, v, path, 1, "a")).code }).toEqual({ path: String(path), code: "INVALID_REQUEST" });
+      for (const path of ["../a.txt", "/a.txt", "a/../a.txt", "a//b", ".", ".git/config", "sub/.GIT/config", "git~1/config", "sub/GIT~1/config", ".git./config", ".git /config", ".git::$INDEX_ALLOCATION/x", "a\0b", Uint8Array.from([0x61, 0xff])]) expect({ path: String(path), code: (await read(service, v, path, 1, "a")).code }).toEqual({ path: String(path), code: "INVALID_REQUEST" });
+      // These names only start like `.git`.
+      for (const path of [".gitignore", ".github/w.yml", "git~10.txt"]) expect({ path, result: (await read(service, v, path, 1, "a")).result }).toMatchObject({ path, result: { state: "text", lineState: "same" } });
       const stale = await service.request("readWorkingFile", { pathBytes: b64("a.txt"), line: 1, expectedLineBytes: b64("a"), shortened: false }, { ...envelope(v), repositoryGeneration: v.repositoryGeneration + 1 });
       expect(stale.code).toBe("REPOSITORY_CHANGED");
     }),
@@ -104,6 +106,21 @@ describe("bytes against the file facts (contract Δ2)", () => {
       { result: "failed", code: "WORKTREE_CHANGING", value: { reason: "size" } },
       { result: "succeeded", code: undefined, value: { pathBytes: "", state: "text", content: bytes.toString("base64"), lines: 1, lineState: "same" } },
     ]);
+    // A WSL read takes the bytes of the same walk, up to the 4 MiB bound. A file that grew above the bound after its size gives no bytes.
+    const big = Buffer.alloc(BLAME_FILE_BYTES, "a\n");
+    const requests: unknown[] = [];
+    const wsl = (fact: object, line = "a") =>
+      readWorkingFile(
+        { operationId: "op-t021-wsl", signal: new AbortController().signal, workspace: { worktreeRoot: "x", gitInstallationId: "g", repositoryId: "r", wsl: {} } as unknown as Workspace, runner: { fileFacts: async (r: object) => (requests.push(r), [fact]) } as unknown as GitRunner },
+        ["a.txt"],
+        { pathBytes: bytes.subarray(0, 0), line: 1, expectedLineBytes: Buffer.from(line), shortened: false },
+      );
+    const short = Buffer.alloc(2 * 1_048_576, `${"b".repeat(1023)}\n`);
+    expect(await wsl({ ...file, size: short.length, digest: sha(short), bytes: short.toString("base64") }, "b".repeat(1023))).toMatchObject({ result: "succeeded", value: { state: "text", lines: 2048, lineState: "same" } });
+    expect(await wsl({ ...file, size: big.length, digest: sha(big), bytes: big.toString("base64") })).toMatchObject({ result: "succeeded", value: { state: "tooManyLines" } });
+    expect(await wsl({ ...file, size: 5, bound: "file-bytes" })).toEqual({ result: "failed", code: "WORKTREE_CHANGING", value: { reason: "size" } });
+    expect(await wsl({ ...file, size: BLAME_FILE_BYTES + 1, bound: "file-bytes" })).toMatchObject({ value: { state: "tooLarge" } });
+    expect(requests[0]).toMatchObject({ digest: true, content: true, large: true, files: [{ root: "worktreeRoot", path: ["a.txt"] }] });
     for (const o of outcomes.slice(0, 2)) expect(ReadWorkingFileResult.safeParse((o as { value: unknown }).value).success).toBe(true);
   }, TIMEOUT_MS);
 });

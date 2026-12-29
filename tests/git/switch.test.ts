@@ -135,12 +135,12 @@ caseTest(TASK, "FR-009, FR-010, and SC-001: a clean review has no default choice
     // FR-010: the payload names the choice. A review without it is refused, so no choice is a default.
     expect(outcome(await review(service, r, { action: "switch", target: { ref: TARGET } }))).toEqual({ state: "rejected", code: "INVALID_REQUEST" });
     const rv = await reviewed(service, r, switchTo("keep"));
-    expect(rv).toEqual({ action: "switch", plan: { target: { local: TARGET }, trackedChanges: 0, unreachable: null, heldBy: null, choice: "keep", inTheWay: null }, workbenchToken: rv.workbenchToken });
+    expect(rv).toEqual({ action: "switch", plan: { target: { local: TARGET }, trackedChanges: 0, trackedDigest: expect.any(String), unreachable: null, heldBy: null, choice: "keep", inTheWay: null }, workbenchToken: rv.workbenchToken });
     const from = service.runner.calls.length;
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
     expect(outcome(response)).toEqual(SUCCEEDED);
     expect(response.result).toMatchObject({ action: "switch", head: { state: "branch", target: TARGET, oid: f.oids.target }, stash: null, conflicted: 0 });
-    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "target", "--"]]);
     // Contract §2: a consumed token answers a repeat with its operation, and no process starts.
     const calls = service.runner.calls.length;
     const repeat = await service.response<{ operationId: string; state: string }>(sendRun(service, r, rv.workbenchToken));
@@ -214,7 +214,7 @@ caseTest(TASK, "SC-001 and SC-002: a dirty tree with Keep changes, Stash and rea
     await withSync(`t021-dirty-${choice}`, async (service) => {
       const r = await open(service, f.repo);
       const rv = await reviewed(service, r, switchTo(choice));
-      expect(rv.plan).toEqual({ target: { local: TARGET }, trackedChanges: 4, unreachable: null, heldBy: null, choice, inTheWay: null });
+      expect(rv.plan).toEqual({ target: { local: TARGET }, trackedChanges: 4, trackedDigest: expect.any(String), unreachable: null, heldBy: null, choice, inTheWay: null });
       const from = service.runner.calls.length;
       const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
       expect(outcome(response)).toEqual(SUCCEEDED);
@@ -234,6 +234,26 @@ caseTest(TASK, "SC-001 and SC-002: a dirty tree with Keep changes, Stash and rea
     expect(stateOf(f)).toEqual(stateOf(o));
     expect(readFileSync(join(f.repo, "notes.txt"))).toEqual(notes);
   }
+}, TIMEOUT_MS);
+
+caseTest(TASK, "FR-011: other changed files with the same count give another trackedDigest, and the Discard review of the first files does not run", SHELL, async () => {
+  const f = build("switch-clean");
+  const [first, second] = git(f, ["ls-files"]).trim().split("\n") as [string, string];
+  const kept = readFileSync(join(f.repo, first));
+  await withSync("t021-same-count", async (service) => {
+    const r = await open(service, f.repo);
+    writeFileSync(join(f.repo, first), "first\n");
+    const shown = await reviewed(service, r, switchTo("discard"));
+    const again = await reviewed(service, r, switchTo("discard"));
+    writeFileSync(join(f.repo, first), kept);
+    writeFileSync(join(f.repo, second), "second\n");
+    const later = await reviewed(service, r, switchTo("discard"));
+    expect([shown, again, later].map((rv) => rv.plan.trackedChanges)).toEqual([1, 1, 1]);
+    expect(again.plan.trackedDigest).toBe(shown.plan.trackedDigest);
+    expect(later.plan.trackedDigest).not.toBe(shown.plan.trackedDigest);
+    expect(outcome(await service.response(sendRun(service, r, again.workbenchToken)))).toEqual({ state: "failed", code: "STALE_REVIEW" });
+    expect(readFileSync(join(f.repo, second), "utf8")).toBe("second\n");
+  });
 }, TIMEOUT_MS);
 
 caseTest(TASK, "research.md R21 F3: Keep changes with a conflicting change fails as Git refuses, and HEAD, the index, and every working byte stay unchanged", SHELL, async () => {
@@ -624,7 +644,7 @@ caseTest(TASK, "contract §2: a second runWorkbench with the token of a run that
     const response = await service.response<SwitchResult>(first);
     expect(outcome(response)).toEqual(SUCCEEDED);
     expect({ ...outcome(repeat), operationId: repeat.operationId }).toEqual({ ...SUCCEEDED, operationId: response.operationId });
-    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "target", "--"]]);
   });
 }, TIMEOUT_MS);
 
@@ -696,19 +716,21 @@ caseTest(TASK, "plan.md D3 stash protocol: nothing to stash runs as Keep changes
 // 015 plan.md D4 (0.1.8): the `stashOf` reflog read is `stashHeadsArgs`.
 const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%H%x00%gD%x00%gd");
 const isStashCheck = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+// 015 T124: the `stashOf` value read. `show-ref --exists` follows only when it gives no record.
+const isStashTip = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%(refname)%00%(objectname)%00%(parent)");
 
-caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
+caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the stashOf value read after the push step; Stash and reapply still succeeds", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-parallel", async (service) => {
     const r = await open(service, f.repo);
     const rv = await reviewed(service, r, switchTo("stash"));
     const from = service.runner.calls.length;
     const atExit: boolean[] = [];
-    // This exit barrier holds no call. It records at the first ref check exit after the push step.
+    // This exit barrier holds no call. It records at the value read exit after the push step.
     const release = service.runner.holdExit((call) => {
       const own = service.runner.calls.slice(from).filter((c) => c.operationId === call.operationId);
       const push = own.findIndex((c) => isStep(c, "stash", "push"));
-      if (isStashCheck(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
+      if (isStashTip(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
       return false;
     });
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
@@ -729,6 +751,95 @@ caseTest("T105", "015 plan.md D4: with no refs/stash before and after the push, 
   });
   expect(git(f, ["stash", "list", "--format=%H"])).toBe("");
   expect(stateOf(f).head).toBe(TARGET);
+}, TIMEOUT_MS);
+
+// gitrevisions(7): an absent `refs/stash` also resolves to `refs/heads/refs/stash`, so a reapply of that commit would write foreign changes.
+caseTest("T124", "015 plan.md D4: with no refs/stash and a branch refs/heads/refs/stash whose commit has HEAD as parent 1, a clean Stash and reapply runs as Keep changes; no apply and no drop step starts", SHELL, async () => {
+  const f = build("switch-clean");
+  const foreign = git(f, ["commit-tree", "-p", "HEAD", "-m", "branch", "HEAD^{tree}"]).trim();
+  git(f, ["branch", "refs/stash", foreign]);
+  await withSync("t124-exact", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
+    expect({ ...outcome(response), stash: response.result!.stash, steps: subcommands(service, from) }).toEqual({ ...SUCCEEDED, stash: null, steps: ["stash push", "checkout"] });
+  });
+  expect(stateOf(f).head).toBe(TARGET);
+}, TIMEOUT_MS);
+
+// `refs/stash` is one ref for every linked worktree (git-worktree(1) "REFS"). A push of nothing exits 0, so an entry of another worktree at the same HEAD passes each `stashOf` check.
+// Research.md R4e (015): `git stash` skips a gitlink record, so the tracked count alone does not prove that the push stores an entry. Control mutation (use the count of every record) turns the gitlink row red.
+caseTest("T124", "plan.md D3 stash protocol: our push stores nothing or fails, and a linked worktree at the same HEAD stashes at the push step exit; Stash and Discard stop before the checkout, start no apply and no drop step, and keep the foreign entry", SHELL, async () => {
+  const cases: [string, (f: WbFixture) => void, number | null][] = [
+    ["clean", () => {}, null],
+    ["untracked files only", (f) => put(f, "local-only.txt", "local\n"), null],
+    ["a staged gitlink only", (f) => {
+      mkdirSync(join(f.repo, "link"));
+      git(f, ["update-index", "--add", "--cacheinfo", `160000,${oid(f, "HEAD")},link`]);
+    }, null],
+    ["a push that fails", (f) => put(f, "b.txt", "b changed\n"), 1],
+  ];
+  const seen: object[] = [];
+  const expected: object[] = [];
+  for (const [name, prepare, exit] of cases) {
+    for (const choice of ["stash", "discard"]) {
+      const f = build("switch-clean");
+      const linked = join(f.root, "linked");
+      git(f, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
+      prepare(f);
+      const before = stateOf(f);
+      let foreign = "";
+      await withSync("t124-foreign", async (service) => {
+        const r = await open(service, f.repo);
+        const rv = await reviewed(service, r, switchTo(choice));
+        const from = service.runner.calls.length;
+        service.runner.inject.exit = (c) => (exit !== null && isStep(c, "stash", "push") ? exit : undefined);
+        const release = service.runner.holdExit((call) => {
+          if (foreign === "" && isStep(call, "stash", "push")) {
+            writeFileSync(join(linked, "a.txt"), "foreign\n");
+            git(f, ["stash", "push", "--quiet", "-m", "foreign"], [0], linked);
+            foreign = oid(f, "refs/stash");
+          }
+          return false;
+        });
+        const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(() => {
+          release();
+          service.runner.inject.exit = undefined;
+        });
+        const now = stateOf(f);
+        seen.push({ name, choice, ...outcome(response), stash: response.result?.stash, steps: subcommands(service, from), list: now.stash.trim(), head: now.head, index: now.index, files: now.files });
+        expected.push({ name, choice, ...WITH_EFFECTS, stash: { oid: foreign, state: "kept-stash-changed" }, steps: ["stash push"], list: foreign, head: before.head, index: before.index, files: before.files });
+      });
+    }
+  }
+  expect(seen).toEqual(expected);
+}, TIMEOUT_MS);
+
+// git-stash(1): only `--include-untracked` and `--all` add a third parent, and our push has neither. Control mutation (skip the parent count) turns this case red.
+caseTest("T124", "plan.md D3 stash protocol: a `git stash push -u` in the same worktree before our push step gives an entry with three parents; Stash and Discard stop before the checkout, start no apply and no drop step, and keep the entry with its untracked file", SHELL, async () => {
+  for (const choice of ["stash", "discard"]) {
+    const f = build("switch-clean");
+    put(f, "b.txt", "b changed\n");
+    put(f, "local-only.txt", "local\n");
+    const head = oid(f, "HEAD");
+    let foreign = "";
+    await withSync(`t124-untracked-${choice}`, async (service) => {
+      const r = await open(service, f.repo);
+      const rv = await reviewed(service, r, switchTo(choice));
+      const from = service.runner.calls.length;
+      const release = service.runner.holdStart((call) => {
+        if (foreign === "" && isStep(call, "stash", "push")) {
+          git(f, ["stash", "push", "--quiet", "-u", "-m", "foreign"]);
+          foreign = oid(f, "refs/stash");
+        }
+        return false;
+      });
+      const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
+      expect({ choice, ...outcome(response), stash: response.result?.stash, steps: subcommands(service, from) }).toEqual({ choice, ...WITH_EFFECTS, stash: { oid: foreign, state: "kept-stash-changed" }, steps: ["stash push"] });
+      expect({ choice, list: git(f, ["stash", "list", "--format=%H"]).trim(), untracked: git(f, ["show", `${foreign}^3:local-only.txt`]), head: oid(f, "HEAD") }).toEqual({ choice, list: foreign, untracked: "local\n", head });
+    });
+  }
 }, TIMEOUT_MS);
 
 // 001 contract §5 "Deadline outcomes": the reflog read starts after the ref check exit, so only the deadline-first rule of `stashOf` stops the switch.
@@ -757,12 +868,13 @@ caseTest("T105", "015 plan.md D4 and 001 contract §5: with no refs/stash before
 caseTest("T105", "015 plan.md D4 and 001 contract §5: after a push that stashed, the stashOf reflog read at its deadline gives failed-with-effects with reason deadline; no checkout starts", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-deadline-dirty", async (service) => {
+    // The value read has a record, so no ref check runs.
     const r = await open(service, f.repo);
     const rv = await reviewed(service, r, switchTo("stash"));
     const from = service.runner.calls.length;
     const pushed = (operationId: string) => service.runner.calls.some((c) => c.operationId === operationId && isStep(c, "stash", "push"));
     const afterPush = (match: (call: { arguments: readonly string[] }) => boolean) => (call: { operationId: string; arguments: readonly string[] }) => match(call) && pushed(call.operationId);
-    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashCheck));
+    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashTip));
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
     const view = (await service.getOperation(response.operationId!)).result as { reason?: string };
     expect({ ...outcome(response), reason: view.reason, steps: subcommands(service, from) }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", reason: "deadline", steps: ["stash push"] });
@@ -874,7 +986,7 @@ caseTest(TASK, "FR-013 and research.md R21 F8: a remote branch with one, zero, a
         return;
       }
       expect(outcome(await run(service, r, switchTo("keep", { track: { ref, name } })))).toEqual(SUCCEEDED);
-      expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "-b", name, "--track=direct", ref, "--"]]);
+      expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "-b", name, "--track=direct", ref, "--"]]);
     });
     const own = wb(repoOf(o), ["checkout", "-q", "-b", name, "--track", ref.slice("refs/remotes/".length), "--"], { allowExit: "any" });
     if (remotes === 0) {
@@ -1079,7 +1191,7 @@ caseTest("T183", "git-status(1) and gitcli(7): with status.showStash=true, a dro
     expect([oid(f, "refs/stash"), status(), status("--no-show-stash")]).toEqual([top, "# stash 1\0", ""]);
     const from = service.runner.calls.length;
     expect(outcome(await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
-    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "--no-overwrite-ignore", "target", "--"]]);
   });
   git(o, ["stash", "drop", "-q", "stash@{1}"]);
   git(o, ["checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]);
@@ -1122,7 +1234,7 @@ caseTest("T034", "a stalled checkout step reports stalled with the step command 
     await until(() => events().some((p) => p.stalled === true), "stalled event");
     const view = (await service.getOperation(await service.operationId(requestId))).result as { stalled?: boolean; stallRemedy?: { command?: string; text: string } };
     expect({ stalled: view.stalled, text: view.stallRemedy?.text }).toEqual({ stalled: true, text: "This command runs the step in a terminal, where Git and SSH can ask for input. Then use the action again." });
-    expect(view.stallRemedy?.command).toMatch(/^& '.+' --no-lazy-fetch -C '.+' 'checkout' '--no-guess' '--no-recurse-submodules' 'target' '--'$/);
+    expect(view.stallRemedy?.command).toMatch(/^& '.+' --no-lazy-fetch -C '.+' 'checkout' '--no-guess' '--no-recurse-submodules' '--no-overwrite-ignore' 'target' '--'$/);
     release();
     expect(outcome(await service.response(requestId))).toEqual(SUCCEEDED);
     expect(events().filter((p) => p.phase === "switch-checkout").map((p) => p.stalled)).toEqual([false, true, false]);
@@ -1182,11 +1294,11 @@ caseTest("T023", "010 FR-020 and SC-005: Check out this commit on a clean tree a
     await withSync(`t023-${fixture}-${choice}`, async (service) => {
       const r = await open(service, f.repo);
       const rv = await reviewed(service, r, detach(f, choice));
-      expect({ fixture, choice, plan: rv.plan }).toEqual({ fixture, choice, plan: { target: { detach: target }, trackedChanges: fixture === "switch-clean" ? 0 : 4, unreachable: null, heldBy: null, choice, inTheWay: null } });
+      expect({ fixture, choice, plan: rv.plan }).toEqual({ fixture, choice, plan: { target: { detach: target }, trackedChanges: fixture === "switch-clean" ? 0 : 4, trackedDigest: expect.any(String), unreachable: null, heldBy: null, choice, inTheWay: null } });
       const from = service.runner.calls.length;
       const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
       expect({ fixture, choice, ...outcome(response), head: response.result!.head }).toEqual({ fixture, choice, ...SUCCEEDED, head: { state: "detached", oid: target } });
-      expect({ fixture, choice, checkout: steps(service, from).filter((a) => a[1] === "checkout") }).toEqual({ fixture, choice, checkout: [["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "--detach", target, "--"]] });
+      expect({ fixture, choice, checkout: steps(service, from).filter((a) => a[1] === "checkout") }).toEqual({ fixture, choice, checkout: [["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "--no-overwrite-ignore", "--detach", `${target}^{commit}`, "--"]] });
     });
     for (const args of oracle[choice]!) git(o, args);
     expect({ fixture, choice, state: stateOf(f) }).toEqual({ fixture, choice, state: stateOf(o) });

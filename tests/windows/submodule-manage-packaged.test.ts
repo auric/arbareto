@@ -13,11 +13,12 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } fro
 import { basename, join } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, type Cdp } from "./cdp";
-import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, readAppFolder, selectGit, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { appCopy } from "./stash-app";
-import { close, ControlType, find, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
+import { close, ControlType, findWithin, invoke, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./stash-app.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/submodules/manage.tsx", "../../src/frontend/submodules/AddSubmodulePanel.tsx", "../../src/frontend/submodules/SubmoduleConfirm.tsx", "../../src/frontend/submodules/texts.ts"]) printOrigin(source, import.meta.dir);
@@ -107,7 +108,7 @@ async function confirm(c: Cdp, dialog: string, button: string): Promise<void> {
 const outcome = (c: Cdp, text: string) => until<string[]>(c, `the outcome ${text}`, statusTexts, (v) => v.includes(text), ACTION_WAIT_MS);
 
 describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add and remove", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {
@@ -119,18 +120,16 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The 012 discovery form: without `ARBARETO_APP_DIR`, no case starts an app.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
@@ -138,8 +137,8 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
   const g = (cwd: string, args: string[], allowExit = [0]) => ownedGit(GIT!, FIXTURE_ROOT, cwd, args, { allowExit }).toString("utf8");
   // `git config --get` exits 1 for an unset key.
   const config = (repo: string, key: string, file?: string) => g(repo, ["config", ...(file === undefined ? ["--local"] : ["--file", file]), "--get-regexp", key], [0, 1]);
-  const uia = async <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T): Promise<T> => {
-    const found = await find(pid, name, MAX_WAIT_MS, type);
+  const uia = async <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T, ms = MAX_WAIT_MS): Promise<T> => {
+    const found = await findWithin(pid, name, type, ms);
     try {
       return body(found);
     } finally {
@@ -157,7 +156,7 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await uia(app.pid, "Use this Git", undefined, invoke);
@@ -181,6 +180,66 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="commit"]')?.hidden !== false`)) await uia(pid, COMMIT_VIEW, ControlType.Button, invoke);
     await until<boolean>(c, "the message editor", `!!(${FIELD})?.checkVisibility()`, (v) => v, ACTION_WAIT_MS);
   }
+
+  async function addByKeys(c: Cdp, url: string, path: string): Promise<void> {
+    const button = `(${GROUP})?.querySelector('[data-submodules-add]')`;
+    await focusOn(c, button, S.addButton);
+    await until<boolean>(c, `${S.addButton} available`, `(${button})?.getAttribute('aria-disabled') !== 'true'`, (v) => v, ACTION_WAIT_MS);
+    await press(c, "Enter");
+    const add = panel(S.addTitle);
+    await until<boolean>(c, "the focused URL field", `!!(${fieldOf(add, S.fieldUrl)}) && document.activeElement === (${fieldOf(add, S.fieldUrl)})`, (v) => v, ACTION_WAIT_MS);
+    await c.send("Input.insertText", { text: url });
+    await press(c, "Tab");
+    await until<boolean>(c, "the focus on the Path field", `document.activeElement === (${fieldOf(add, S.fieldPath)})`, (v) => v);
+    await c.send("Input.insertText", { text: path });
+    await press(c, "Enter", MOD.Ctrl);
+  }
+
+  // The outer submodule holds the submodule inner. Git clones outer and leaves inner without a checkout.
+  function nested(name: string): { repo: string; url: string } {
+    const root = fixtureDir(name);
+    const init = (dir: string) => {
+      const path = join(root, dir);
+      g(root, ["init", "-q", "-b", "main", path]);
+      writeFileSync(join(path, "s.txt"), `${dir}\n`);
+      g(path, ["add", "--", "s.txt"]);
+      g(path, ["commit", "-q", "--no-verify", "-m", `${dir} c1`]);
+      return path;
+    };
+    const url = (path: string) => path.replaceAll("\\", "/");
+    const inner = init("inner");
+    const outer = init("outer");
+    g(outer, ["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", "--", url(inner), "inner"]);
+    g(outer, ["commit", "-q", "--no-verify", "-m", "outer c2"]);
+    return { repo: init("repo"), url: url(outer) };
+  }
+  // git-submodule(1) `status`: the prefix - marks a submodule that is not initialized.
+  const innerIsAbsent = (repo: string) => g(join(repo, "outer"), ["submodule", "status"]).startsWith("-");
+
+  // This case starts no app.
+  test.skipIf(GIT === null)("nested submodule fixture: after `git submodule add`, outer is checked out, and inner is not initialized", () => {
+    const { repo, url } = nested("nested-plain");
+    g(repo, ["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", "--", url, "outer"]);
+    expect({ outer: existsSync(join(repo, "outer", "s.txt")), inner: innerIsAbsent(repo) }).toEqual({ outer: true, inner: true });
+  }, HOOK_LIMIT_MS);
+
+  // Workbench.tsx counts nested submodules only for an Add of this session (001 FR-053), so the case adds outer in the app.
+  test.skipIf(reason !== null)(
+    "after Add submodule of a repository with its own submodule, the submodule notice shows and counts the nested submodule that needs an update",
+    async () => {
+      const { repo, url } = nested("nested");
+      const { app, c } = await session("nested", repo);
+      const NOTICE = `document.querySelector('[data-slot=notice-band] [data-slot=submodule-notice] > span:not([data-icon])')?.textContent ?? null`;
+      await toGroup(c, app.pid);
+      expect(await c.evaluate<string | null>(NOTICE)).toBeNull();
+      await addByKeys(c, url, "outer");
+      // The URL check of the panel can take the time of one Git read, so the wait is for the notice.
+      const text = await until<string | null>(c, "the submodule notice", NOTICE, (v) => v !== null, 2 * ACTION_WAIT_MS);
+      expect(text).toBe("Some submodules are not initialized or not at their recorded commit. Count: 1.");
+      expect({ index: g(repo, ["ls-files", "--stage", "--", "outer"]).startsWith("160000 "), outer: existsSync(join(repo, "outer", "s.txt")), inner: innerIsAbsent(repo) }).toEqual({ index: true, outer: true, inner: true });
+    },
+    CASE_MS,
+  );
 
   test.skipIf(reason !== null)(
     "Add submodule from a local bare repository, commit, Synchronize URL, Initialize an inactive submodule, and Remove submodule by keyboard; Git records each change",
@@ -216,15 +275,7 @@ describe.skipIf(process.platform !== "win32")("025 T040 packaged submodule add a
       await until<boolean>(c, "the lib row", `!!(${row("lib")})`, (v) => v, ACTION_WAIT_MS);
 
       // Add: the group button opens the docked panel with the URL field focused. Ctrl+Enter runs the add.
-      await focusOn(c, `(${GROUP})?.querySelector('[data-submodules-add]')`, S.addButton);
-      await press(c, "Enter");
-      const add = panel(S.addTitle);
-      await until<boolean>(c, "the focused URL field", `!!(${fieldOf(add, S.fieldUrl)}) && document.activeElement === (${fieldOf(add, S.fieldUrl)})`, (v) => v, ACTION_WAIT_MS);
-      await c.send("Input.insertText", { text: subUrl });
-      await press(c, "Tab");
-      await until<boolean>(c, "the focus on the Path field", `document.activeElement === (${fieldOf(add, S.fieldPath)})`, (v) => v);
-      await c.send("Input.insertText", { text: "sub" });
-      await press(c, "Enter", MOD.Ctrl);
+      await addByKeys(c, subUrl, "sub");
       await outcome(c, S.added("sub"));
       const gitlink = g(join(root, "sub-seed"), ["rev-parse", "HEAD"]).trim();
       expect(g(repo, ["ls-files", "--stage", "--", "sub"])).toBe(`160000 ${gitlink} 0\tsub\n`);

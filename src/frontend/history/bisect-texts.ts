@@ -29,6 +29,7 @@ export const REASON = {
   running: RUNNING_REASON,
   refreshing: "Arbareto is reading the bisect state. Wait for the result.",
   "stop-dirty-tree": "You have changes to tracked files. Git cannot check out the start commit.",
+  "bisect-changed": "The current commit changed outside Arbareto. Arbareto marked nothing. Check the bisect bar, then mark again.",
 } as const;
 
 /** `OPERATION_IN_PROGRESS` for every bisect item, or null in the `normal` state. Spec FR-006: the state `unknown` gets the NoticeBand sentence alone. */
@@ -89,7 +90,9 @@ export const STOP = {
 
 export const LABEL = { "bisect-bad": "bad", "bisect-good": "good", "bisect-skip": "skip" } as const;
 export const LABEL_NAME = { "bisect-bad": "Bisect mark: bad", "bisect-good": "Bisect mark: good", "bisect-skip": "Bisect mark: skipped" } as const;
-export const DETAILS_LABEL = { "bisect-bad": "bisect mark: bad", "bisect-good": "bisect mark: good", "bisect-skip": "bisect mark: skipped" } as const;
+/** Feature 024 contract Δ4: the exact bisect label kinds. */
+export const BISECT_KINDS = ["bisect-bad", "bisect-good", "bisect-skip"] as const;
+export const isBisect = (kind: string): kind is (typeof BISECT_KINDS)[number] => (BISECT_KINDS as readonly string[]).includes(kind);
 
 const MARK_WORD = { bad: "bad", good: "good", skip: "skipped" } as const;
 export const OUTCOME = {

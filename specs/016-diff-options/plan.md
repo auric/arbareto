@@ -21,7 +21,7 @@ Five facts drive the design (research.md R2 to R4):
 
 ## Technical Context
 
-**Language/Version**: TypeScript `^7.0.2`, Bun `1.4.5` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
+**Language/Version**: TypeScript `^7.0.2`, Bun `1.5.0` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
 
 **Primary Dependencies**: No new package and no new crate. Git commands only: `diff-files`, `diff-index`, `diff-tree`, `diff --no-index`, and `for-each-ref`. The working-tree listing uses `diff-index` on the repository index only (C2, 2026-12-11).
 
@@ -52,8 +52,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | The view options are a strict zod object with bounded values (contract Δ1). The new operation validates commit IDs and full ref names. Every read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own patch, word diff, two-tree listing, or working-tree comparison on a copy, in real disposable repositories (D8). The block tests check the index digest and every working byte. | Pass |
 | V. Untrusted repositories | The explicit `--word-diff-regex` keeps repository attributes out (P5). `--no-textconv --no-ext-diff` stay. The working-tree listing takes the 001 read gate, trust class `reads`, as the status read (R5). | Pass, note N-1 |
-| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). The feature adds no keyboard shortcut, so no new IME record applies (spec FR-017). S, U, and R keep their earlier records; T031 checks that they still arrive and now show the reason. WSL tests on `Ubuntu-26.04` (WP7). | Pass, note N-2 |
-| VII. Accessible and measured | Each control has a label, a tooltip, an accessible name, a pressed or checked state, and visible focus. Word-diff marks do not depend on color (D4). Budgets B1 to B7 cover timings, CPU, complete process-tree memory, input latency, and UI stalls. The user fixed them on 2026-12-11, B5 in the late batch. | Pass |
+| VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). The feature adds no keyboard shortcut, so no new IME record applies (spec FR-017). S, U, and R keep their earlier records; T031 checks that they still arrive and now show the reason. WSL tests on `Ubuntu-26.04` (WP7). | Not verified (v0.1.8): T031 open parts, T033, T035, T036; note N-2. Update 2026-12-25: the T033 file is green in WSL |
+| VII. Accessible and measured | Each control has a label, a tooltip, an accessible name, a pressed or checked state, and visible focus. Word-diff marks do not depend on color (D4). Budgets B1 to B7 cover timings, CPU, complete process-tree memory, input latency, and UI stalls. The user fixed them on 2026-12-11, B5 in the late batch. | Not verified (v0.1.8): T032 (B1 to B7 not measured), T031 (contrast, forced colors, 150 % and 225 % text sizes) |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/016-diff-options`. The contract lists only deltas. Earlier specs get "Superseded in part by 016" notes (T002). | Pass |
 
@@ -124,7 +124,7 @@ tests/wsl/            diff-options-wsl.test.ts
 - The toolbar sits in the existing diff header of `PatchView`, in this order: Whitespace menu button, Fewer context lines, the count text, More context lines, Show entire file, Word diff, Default view. One Tab stop with roving focus, as other toolbars.
 - The Whitespace button shows an icon and, in a non-default mode, the mode text. The toggles use `aria-pressed`.
 - Word rows: removed words have a line-through and a "−" prefix mark in the removed color; added words have an underline and a "+" prefix mark in the added color. In forced colors, the marks and the text decorations stay; the colors map to `Mark` and `Highlight` system colors. Screen readers get "removed: <text>" and "added: <text>" through visually hidden text.
-- An option change sends a new read. The previous read is canceled (spec FR-018). The diff region keeps the scroll position at the first changed line of the selected hunk when the hunk still exists, else at the top.
+- An option change sends a new read. The previous read is canceled (spec FR-018). The diff region keeps the scroll position at the first changed line of the selected hunk when the hunk still exists, else at the top. Built 2026-12-24 (T043; 0cb6af2e, ac20c602, 55e0e35d): Previous hunk and Next hunk scroll only when the hunk is not fully in view. Its first line then goes to the top edge. In Word diff, History and Compare now also show the hunk count and the two hunk buttons. Known limit: Word diff with Show entire file goes to the first change of the file.
 - Preferences: `diffView: {whitespace, context, entireFile, words}` joins `Preferences` with the same range checks as `PANE_BOUNDS`.
 - Mockup answer 2 (approved 2026-12-11): Fewer or More while Entire file is on turns Entire file off, and the stored count steps by 1.
 - Mockup answer 5 (approved 2026-12-11): "Default view" is unavailable with DEFAULT_VIEW_ON when the view is already the default.
@@ -234,7 +234,7 @@ All texts follow ASD-STE100.
 
 CMP_GONE note: the `UNKNOWN_TARGET` value of `readCompareChanges` names the failing side and its cause (contract Δ3, added 2026-12-12). Only the cause `branch-missing` on a branch side shows CMP_GONE, with the short branch name. The causes `not-commit`, `commit-missing`, and `unborn-head` keep the 005 code form.
 
-VIEW_BLOCK_R note: the Commit view lead uses the 008 item label (`revertLinesLabel`). For one line it gives "Revert 1 line is unavailable.", not "Revert line is unavailable." This one-word difference is open.
+VIEW_BLOCK_R note: the Commit view lead uses the 008 item label (`revertLinesLabel`). For one line it gives "Revert 1 line is unavailable.", not "Revert line is unavailable." The user approved this one-word difference on 2026-12-26 (tasks.md T042).
 
 ### D10 Earlier spec lines
 
@@ -261,7 +261,7 @@ Mockup needed for each board. Light, dark, and forced-colors themes; compact and
 
 ## Budgets (approved by the user 2026-12-11)
 
-User decision 2026-12-11: approved as stated: B1 to B7. The B5 fixture name is not fixed yet.
+User decision 2026-12-11: approved as stated: B1 to B7. The next decision fixes the B5 fixture name.
 
 Main-session decision 2026-12-11 (T003): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`. It is the largest fixture of that file, and `tests/git/poll-cost.test.ts` uses it for status.
 
@@ -287,7 +287,7 @@ Defaults chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11
 - Q3: Two commits through the mark flow (recommended), or Ctrl+click multi-select in the History list.
 - Q4: Branch comparison as two trees (recommended), or also a merge-base option.
 - Q5: No keys for the options (recommended), or keys after a key and IME review.
-- Q6: Gap G5 (contracts/operations.md): pick option A, B, or C for the working-tree comparison read. No default. G5 blocks T022 and WP3.
+- Closed 2026-12-11: Q6: Gap G5 (contracts/operations.md): pick option A, B, or C for the working-tree comparison read. No default. G5 blocks T022 and WP3.
 - User decision 2026-12-11: approved as stated: Q1, Q2, Q3, Q4, Q5. Q6 stays open; a probe is pending.
 - User decision 2026-12-11 (late batch): Q6 closed with option C2, the read-only listing on the repository index. Technical refinement: the C2-diff step 2 (contract Δ3). G5 no longer blocks T022 or WP3.
 

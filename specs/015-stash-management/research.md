@@ -243,6 +243,8 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - T037 spawn timing (2026-12-04, Git 2.56.0.windows.2 from Bun, shared clones of the cached fixtures, 1 warm-up and 10 runs): a `git version` spawn takes 30 ms median, and one `rev-list` read 36 ms. Two reach reads in parallel take 48 ms on M, 151 ms on H200K with a commit-graph, and 51 ms without one.
 - Commit-graph effect: with a commit-graph and excluded starts, `--topo-order` uses the incremental walk (`revision.c:432-436`). That walk explores down to the lowest generation of all starts (`revision.c:3916-3936`). So a commit-graph makes the reach read slower.
 - T077 probe (2026-12-04, 2.56.0.windows.2): with `--ignore-missing`, stdin `W^3` of a stash without `-u` gives exit 0 and empty output. Without the option, the read exits 128. With a replace ref on W whose replacement has parent H only, the reads for k = 2 and k = 3 give exit 0 and empty output, and the walk line of W names H only. A crafted `refs/stash` W with parents B and A, where A is the parent of B: the read for k = 2 with `^main` alone prints A, but B names A. With `^W^1` and `^W^3` the read gives exit 0 and empty output. For a stash without `-u`, the read for k = 2 with these lines still prints I.
+- T112 probe (2026-12-25), Git 2.55.0 in the distro and 2.56.0.windows.2, equal results: `W^3` of a stash without `-u` gives exit 0 and empty output with `--ignore-missing`, and exit 128 without it. With a replace ref on W (replacement parent H only), `W^2` and `W^3` each give exit 0 and empty output with `--ignore-missing`, and exit 128 without it. The "both reads" of plan.md O-22 are thus the `W^2` and `W^3` reads with `--ignore-missing`. The app passes this option. Control: `W^2` without the replace ref prints its object ID. Control: a stash with `-u` prints U.
+- T111 probe (2026-12-25), `stash push --staged` with an ignored file in the place of a tracked file: Git prints `already exists in working directory`, stores the entry, keeps the staged deletion, and keeps the ignored bytes, on both versions. The exit code is 1 on 2.55.0 in the distro and 128 on 2.56.0.windows.2. The app reads only zero or not zero (`stash.ts:199`), so `ignoredReplaced` 0 is also correct for WSL.
 - These numbers do not set B8. T066 measures B8 on the packaged app.
 - Not run: the cost in WSL (no budget needs it).
 
@@ -385,6 +387,92 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Cause 2: wave B of `applyFacts` (`stash.ts`) waited for all of wave A. The step 7 status read is the slowest read of wave A. Wave B needs it only for the Create branch checkout check.
 - Fix: T121. The order of the checks and the refusal codes do not change.
 - B8 (investigator finding, not rerun): the 1 s change poll (`requests.ts` `tick`, `POLL_MS`) ran into the measured History open of one P7 M pair. User decision 2026-12-15: B8 waits for idle, and the 100 ms max stays.
+
+### R21 Release package gate G1, freeze #4 (T066, T119, 2026-12-18)
+
+- Build: freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d…9abca. This is the v0.1.8 release package. Every app `ORIGIN` line of the stash runs names this app copy. Logs: local scratch `v018-gate`, g1 (stash-perf.log, stash-packaged.log, results.md) and runbook.md section 5.
+- The tasks.md "Gate (2026-12-16/17)" notes are the freeze #3 gate (6660f454, app copy 229d62ca), not the release package.
+- `tests/windows/stash-perf.test.ts`: 14 pass, 4 fail, 0 skip, 2745.1 s. Each fail is a waived measure only.
+- B4 Stash: median 1822.7 ms (max 2027.5 ms, cold 1819.3 ms) against 1500 ms. Waived to 0.1.9 (T124).
+- B4 Create branch: median 1759.8 ms (max 1797.3 ms, cold 1737.3 ms) against 1500 ms. Waived to 0.1.9 (T124).
+- B4 Pop: median 1532.6 ms (max 1714.5 ms, cold 1471.5 ms) against 1500 ms. Waived to 0.1.9 (T122).
+- B3 Apply: median 290.8 ms (max 334.1 ms, cold 308.2 ms) against 300 ms. Pass.
+- B3 Pop: median 290.5 ms (max 311 ms, cold 323.9 ms) against 300 ms. Pass.
+- P7 M B8 (History open with a stash, B minus A): median 40.9 ms against 40 ms, max 65.8 ms against 100 ms, cold 10.3 ms against 80 ms. Only the median misses. Waived to 0.1.9 (T123).
+- SC-009e Create branch cold: p95 104 ms against 100 ms, max 176 ms. Waived to 0.1.9 (T125).
+- Pass: P2 B7, SC-009e of Stash, Apply, Pop, and Drop, P6, and the WSL records P8 S200 and P8 M.
+- `tests/windows/stash-packaged.test.ts`: 14 pass, 0 fail, 3 skip (K11, K13, and K14 need the user Windows settings). K7 passes. `stash-perf-start`: 15 pass.
+- The waivers are in plan.md "Budgets" Release 0.1.8 (2026-12-15 and 2026-12-16).
+
+### R22 Post-release review (T130, 2026-12-20)
+
+- Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, read only, no runs. 015 commits: 914da532 (selector from the push result, T120), d39cd515 (F6 service, T110, T114 to T116), cb5136b4 (F6 renderer, T117, T118), 93379ec9 (import cycle), 2c19caa9 and 32ac41b7 (B3 one-wave reads, T121), and e8188d47 (Refresh read order). A listing of `src/git-service/stash.ts` and `src/frontend/stash` over v0.1.7..v0.1.8 shows only 914da532, d39cd515, cb5136b4, and 2c19caa9. The report "Files read" list does not name `interactive-rebase.ts`, `merge-rebase.ts`, or `sync-review.ts` of 93379ec9, and no other report in local scratch `review-0118` names them. The other 93379ec9 files and `requests.ts` are named in the 016-019-020, 017-022, 024-025, and 026-late reports.
+- Verdict: ship. Counts: 0 must-fix, 0 should-fix, 2 nits, 0 suspicions. The 015 nit: T110 and T114 to T120 stay unticked, but their code shipped in v0.1.8 (f1874fa2). The tasks.md status notes of 2026-12-20 record the open part of each task.
+- F6 completeness check (the 2026-12-11 block, which found the F6 half missing): the merged F6 code is complete. `runWorkbench` carries `message` (stash-push) or `name` (stash-branch), never both. A field that does not fit the reviewed action gives `INVALID_REQUEST` before any operation starts, and the token stays unused. The `execute()` precheck runs before any Git process. `staleOf` passes `message-size`, `invalid-name`, and `name-exists` through as `WORKBENCH_UNAVAILABLE` before `accept`, so the token stays usable. `stashOf` takes the OID and `%gd` from one `log -g -n 2` record and proves the new entry by the second record.
+- Checked with no defect: the B3 one wave keeps the check order and the refusal codes. `parseStashHeads` refuses a bad field count, OID, `%gD`, or empty `%gd`. Every decision uses `-z` format fields, exit codes, or contract values. `web-design-guidelines` on `StashPanel.tsx` and `StashActions.tsx`: no finding.
+- e8188d47 (late-commit part): no finding. Every path through `readWorkspace`, `onWorkspace`, `requestRefs`, `onRefs`, and `requestStashes` calls `onFollowed`, so `followed` always resolves, and `readRemotes` always runs.
+- Verify-fixed: the report holds no early 2026-12-10 review item for 015.
+- Earlier review of e8188d47 and 6660f454 (2026-12-16, transcript only; local scratch `rev-notifs.txt` and `analyze-0118/reviews-found.md`): no must-fix finding. On F5, the remotes read and the submodule list go out after the stash reply, and 022 D14 and the 025 list-after-Refresh behavior hold. Its lower findings became T126 to T129 (user decision 2026-12-17). No report file holds its full scope or its unverified claims. The 2026-12-20 review did not report T126 to T129 again.
+- Reports in local scratch `review-0118/013-015.md` and `review-0118/026-late.md`.
+
+### R23 Follow-up review (T130, 2026-12-20)
+
+- Scope: `git show 93379ec9 -- src/git-service/interactive-rebase.ts src/git-service/merge-rebase.ts src/git-service/sync-review.ts`. `git log 93379ec9..v0.1.8` and `git diff 93379ec9 v0.1.8` on these paths are empty. Static review, no runs.
+- Verdict: ship. 015 counts: must-fix 0, should-fix 0, nit 0, suspicions 0.
+- Checked with no defect: 93379ec9 is pure moves. `lastBool` moved to `trust.ts` byte for byte, with `import type` for `ConfigSource`, so no runtime cycle returns. `trackedChanges` moved to `sync-review.ts` byte for byte with its imports. No importer still asks `merge-rebase.ts` for either name.
+- With R22, the whole 015 scope of T130 is read. T130 is done.
+- Report in local scratch review-0118/followup-C.md.
+
+### R24 T131 K11 Sandbox run (2026-12-21)
+
+- Run 20261221-154610 with the Windows Sandbox kit in local scratch `sb-tests`. User decision 2026-12-21: a Sandbox pass can tick the contrast and live-input cases. The record names the Sandbox build.
+- Sandbox: Windows 10 Enterprise 24H2, build 26100.10251. WebView2 159.0.4402.72, Git 2.56.0.windows.2, Bun 1.5.0.
+- Repository: trunk commit 19d84d53, clean. The guest copy matched HEAD with 0 path or blob differences.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this Sandbox app copy.
+- Settings: the Windows contrast theme was on. The read-back gave `dwFlags=1 HCF_HIGHCONTRASTON=1`. Text size was 100%.
+- K11 of `tests/windows/stash-packaged.test.ts`: 1 pass. The case logged `(forced-colors: active) true`.
+- K13 and K14 did not run. They stay open for a host run at 150% and 225% Text size with the 001 T438 `RECORD` line.
+
+### R25 Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- Each case prints the 001 T438 line `RECORD <case>: text-scale registry=N css=M`.
+- 001 `text-scale-packaged.test.ts`: 1 pass at each size, with `registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host. The T108 Sandbox reading (body font 12px at 150% and 225%) stands for the Sandbox.
+- K13 at Text size 150%: 1 pass, 0 fail. `RECORD T061 K13: text-scale registry=150 css=1.5`.
+- K14 at Text size 225%: 1 pass, 0 fail. `RECORD T061 K14: text-scale registry=225 css=2.25`.
+- With R24 (K11), every T131 case passed. T131 is done.
+- Logs in local scratch `s150` and `s225`.
+
+### R26 Process and wave counts of T122 and T124 (2026-12-22)
+
+Verified on Windows with one probe on the service harness, two rounds for each action. A wave is one group of Git processes that run at the same time; the next wave starts after all of them exit. The counts start at `runWorkbench`. Two values in one cell are the two rounds. The before column is v0.1.8 behavior.
+
+| Action | Processes before | Processes after | Waves before | Waves after |
+|---|---|---|---|---|
+| Stash | 21 | 19 | 6 | 5 |
+| Stash, first entry | 20 | 18 | 6 | 5 |
+| Pop | 31 | 28 | 10 | 10 |
+| Apply | 25 | 22 | 7 | 7 |
+| Drop | 16 | 16 | 6 | 5, 6 |
+| Create branch | 37 | 37 | 12 | 12 |
+| Stash and switch | 34 | 32 | 20, 21 | 19 |
+| Stash and switch, nothing to stash | 24 | 25 | 12 | 12 |
+
+- Rejected: the status read of Apply, Pop, and Create branch beside the refs, HEAD, and index reads. It saves one wave. A file staged and edited again after the status exit, while a sibling read runs, loses its staged version: `git stash apply --index` resets the index before it refuses.
+- `for-each-ref` matches the exact ref name. `cat-file` and `rev-parse` also resolve `refs/tags/refs/stash` for an absent `refs/stash` (gitrevisions(7)).
+- Open: the time effect. The packaged P4 rerun of T122 and T124 measures it.
+
+### R27 Stdout frame buffers of the native runner (T113, 2026-12-22)
+
+From a code read, no run. The service process has one runner, `createNativeRunner` in `src/git-service/main.ts:13`, and History uses it.
+
+- `readFrames` (`src/git-service/transport.ts:61`) allocates a new body array for each frame and copies the pipe bytes into it.
+- `decodeChunk` (`src/git-service/native-runner.ts:114`) decodes the base64 `data` of each `output` frame with `Uint8Array.fromBase64`. That call returns a new array.
+- `native-runner.ts:267` to `:270` gives this array to `stdout.push` and keeps no reference to it. `src/git-service/git-runner.ts` only declares the types and the collectors of this path.
+- Result: no later frame writes into a delivered array. The copy in `src/git-service/history-view.ts:567` is not necessary for safety. It also cuts the last held frame at its line end.
 
 ## Open after the probe run
 

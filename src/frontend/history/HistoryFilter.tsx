@@ -3,10 +3,10 @@
 
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, FilterIcon, HighlighterIcon, Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useState, type Ref } from "react";
+import { useState, useSyncExternalStore, type Ref } from "react";
 import { IconButton } from "../components/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import type { HistoryMode, SearchState } from "../state/history-view";
+import type { HistoryMode, HistoryView, SearchState } from "../state/history-view";
 
 // Feature 002 spec FR-027 to FR-042 and plan.md D5, D6. Texts follow the approved mockup canvas of plan.md D6.
 
@@ -24,6 +24,8 @@ export function countText(search: SearchState | null): string | null {
 }
 
 export type HistoryFilterProps = {
+  /** The view owns the text of the box. */
+  view: Pick<HistoryView, "subscribe" | "filterText" | "editText">;
   search: SearchState | null;
   /** The reason why the filter is unavailable, or null. */
   unavailable: string | null;
@@ -31,26 +33,22 @@ export type HistoryFilterProps = {
   describedBy?: string;
   inputRef?: Ref<HTMLInputElement>;
   onSearch(text: string, mode: HistoryMode): void;
-  onClear(): void;
   onMode(mode: HistoryMode): void;
   onMatch(direction: "next" | "previous"): void;
 };
 
 /** The message filter: the text box, the match display toggle, and the match moves. Only Enter starts a search (spec FR-029). */
-export function HistoryFilter({ search, unavailable, describedBy, inputRef, onSearch, onClear, onMode, onMatch }: HistoryFilterProps) {
-  const [text, setText] = useState("");
+export function HistoryFilter({ view, search, unavailable, describedBy, inputRef, onSearch, onMode, onMatch }: HistoryFilterProps) {
+  const text = useSyncExternalStore(view.subscribe, view.filterText);
   const [preferred, setPreferred] = useState<HistoryMode>("filter");
   const mode = search?.mode ?? preferred;
   const moves = search?.searchId != null && (search.state === "running" || search.state === "finished");
 
-  function clear() {
-    setText("");
-    onClear();
-  }
+  const clear = () => void view.editText("");
 
   function chooseMode(next: HistoryMode) {
     setPreferred(next);
-    if (search !== null) onMode(next);
+    onMode(next);
   }
 
   return (
@@ -69,12 +67,11 @@ export function HistoryFilter({ search, unavailable, describedBy, inputRef, onSe
                 placeholder={FILTER_LABEL}
                 disabled={unavailable !== null}
                 spellCheck={false}
-                className="h-(--h-button) w-[calc(256px*var(--text-scale))] min-w-0 rounded-sm border border-control-border bg-surface pr-7 pl-7"
+                className="h-(--h-button) w-[max(calc(256px*var(--text-scale)),19em)] min-w-0 rounded-sm border border-control-border bg-surface pr-7 pl-7"
                 value={text}
                 onChange={(event) => {
-                  setText(event.target.value);
                   // Spec FR-030: a changed or cleared text stops the search, and the full history returns. `search` is still null while Enter waits for a load (T069).
-                  onClear();
+                  void view.editText(event.target.value);
                 }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return;

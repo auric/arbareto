@@ -34,11 +34,11 @@ Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks c
 |---|---|
 | I. Preserve User Data | Pass. Stop needs a modal confirmation with its effect. Marks refuse tracked changes. Fresh reads after each step and after Cancel. No rollback claim. |
 | II. TypeScript/Bun | Pass. Service and frontend only. |
-| III. Validated Operation Boundaries | Pass. Typed payloads with full object IDs, review and run with bound facts, argument arrays, `--stdin` for long lists, bounded output, Cancel. |
-| IV. Real Git State Verification | Pass. Tests in real temporary repositories compare refs, HEAD, index bytes, and working-file bytes with Git's own `git bisect` on a copy (D10). |
-| V. Untrusted Repositories | Pass. Every step that can check out needs the `workbench` trust approval. Reads run no repository program. |
-| VI. Platform Evidence | Pass. Packaged Windows tasks and WSL tasks (Phase 8, Phase 9). |
-| VII. Accessible and Measured Interface | Pass. Labels without color dependence, keyboard, forced colors, densities, text scale, and budgets set before testing (SC-007). |
+| III. Validated Operation Boundaries | Pass for 0.1.9 (2026-12-25): T095 is done. Not verified in 0.1.8. Typed payloads with full object IDs, review and run with bound facts, argument arrays, `--stdin` for long lists, bounded output, Cancel. Note (2026-12-20): `bisect-mark` never compares the commit with HEAD, so a mark can hit an old HEAD (T095, first item). Target: 0.1.9 (orchestrator default 2026-12-20). Status 2026-12-24: T095 is done (2026-12-22). A bar mark sends its expected HEAD, and a difference gives `STALE_REVIEW`. |
+| IV. Real Git State Verification | Pass for 0.1.9 (2026-12-25): T041 is done. Not verified in 0.1.8. Tests in real temporary repositories compare refs, HEAD, index bytes, and working-file bytes with Git's own `git bisect` on a copy (D10). Note (2026-12-20): the interruption cover is partial (T041). Target: 0.1.9 (orchestrator default 2026-12-20). |
+| V. Untrusted Repositories | Pass for 0.1.9 (2026-12-25): T042 is done. Not verified in 0.1.8. Every step that can check out needs the `workbench` trust approval. Reads run no repository program. Note (2026-12-20): no test covers the trust refusal before any step (T042). Target: 0.1.9 (orchestrator default 2026-12-20). Status 2026-12-24: T042 is done. It covers the trust refusal of Stop before any step. |
+| VI. Platform Evidence | Not verified (v0.1.8). Packaged Windows tasks and WSL tasks (Phase 8, Phase 9). Note (2026-12-20): open tasks T070, T080, and the Git 2.55 probes T010 to T012. Update 2026-12-24: the T080 file is green in WSL, but its control has no run. Update 2026-12-25: T010 to T012 are done. The T080 control is red, so T080 is done. The T070 visual parts moved to 0.1.9 (user decision 2026-12-16). The code has no WSL refusal, so 0.1.8 runs bisect on WSL repositories untested. The 0.1.8 README.md recorded it (user decision 2026-12-20). Update 2026-12-25: T080 verifies bisect in WSL, so README.md has no such entry now. T070 is open. Target: 0.1.9 (user decision 2026-12-20). |
+| VII. Accessible and Measured Interface | Not verified (v0.1.8). Note (2026-12-20): no SC-007 measurement ran (T071 open). The T070 forced colors, contrast, themes, densities, and text scale moved to 0.1.9 (user decision 2026-12-16). Target: 0.1.9 (user decision 2026-12-20). Labels without color dependence, keyboard, forced colors, densities, text scale, and budgets set before testing (SC-007). |
 | VIII. Locked Dependencies | Pass. No dependency change. |
 | IX. One Upstream Planning Process | Pass. Spec Kit artifacts only. |
 
@@ -93,7 +93,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 ### D3 `readBisect` (spec FR-020 to FR-026)
 
 - Steps of contract Δ2. Derived state of data-model §3. All reads run in the read slot with the read deadline.
-- The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome.
+- The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome. Added 2026-12-24 (T098): when the marks differ from the last known marks, the frontend opens a new History view.
 - Note (2026-12-11, T065): only the facts `active` and `unknown` start `readBisect`. Another fact clears the shown state. A `retained` workspace reply repeats the fact of the kept full read (001 contract §3), so it starts no `readBisect`. The reconcile read after each bisect outcome starts it. A failed `readBisect` shows the state `unknown` (data-model §3 rule 1).
 - `BISECT_NAMES` bytes come from a bounded file read of at most 64 KiB. Only the exact single LF passes.
 
@@ -101,7 +101,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 
 - `registerWorkbenchAction` for `bisect-start`, `bisect-mark`, `bisect-next`, `bisect-stop`, as `switch.ts` does. Class `workbench`.
 - Precheck: payload shape and full object IDs. Observe: HEAD, operation state, bisect fact, sorted bisect refs, tracked-change count, and the FR-013 mark checks.
-- `bisect-start` runs two steps. A Cancel or failure between them leaves a session with no mark. The fresh read shows `waiting-both`, and the bar offers Stop.
+- `bisect-start` runs two steps. A Cancel or failure between them leaves a session with no mark. The fresh read shows `waiting-both`, and the bar offers Stop. Amended 2026-12-24 (T041): this failure or Cancel gives `failed-with-effects`, not `failed` or `canceled`. The service compares the bisect state before and after the run. An unreadable state with no other change gives `unknown`.
 - The run always ends with the workspace read and `readBisect`. The outcome text comes from the fresh state (D11 "Outcomes").
 
 ### D5 History (spec FR-021, FR-022)
@@ -111,6 +111,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 - Scope `bisect`: `starts = [bad]`, `excluded = good`. The page reader passes `^<oid>` lines. Probe T013 (research O-1) checks the 002 paging rule first.
 - The scope toggle lives in the bar, not in the View menu. Stop and every state other than `testing` and `only-skipped` set the scope back to the earlier scope.
 - Label colors (user decision 2026-12-11): `bisect-bad` uses the removed red, `bisect-good` the added green, and `bisect-skip` a grey dashed border. The color comes next to the text and the icon, never instead of them. Forced colors: `CanvasText` on `Canvas`, and the skip border stays dashed.
+- Label icons (record 2026-12-20, tasks.md T064): each label uses the icon of the bar button of the same mark (Bad, Good, Skip in `BisectBar.tsx`). A label kind that the renderer does not know shows its name without an icon.
 
 ### D6 Bar states (spec FR-020)
 
@@ -169,6 +170,7 @@ ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user a
 - Unsupported reasons: `too-many-marks` "it has too many good marks for Arbareto", `custom-terms` "it uses other terms than good and bad", `path-filter` "it uses a path filter", `first-parent` "it follows first parents only", `no-checkout` "it does not check out commits", `reset-when-found` "it stops by itself when it finds the commit".
 - Buttons: "Good", "Bad", "Skip", "Check out next commit", "Select commit", "Refresh", "Stop bisect…". Tooltips: Good "Mark the current commit as good.", Bad "Mark the current commit as bad.", Skip "Skip the current commit. Git selects another commit."
 - Stop dialog: title "Stop bisect?". Body "Git removes the bisect marks and the bisect log." Choices "Return to the start" with "Git checks out the branch or commit where the bisect started.", and "Stay at the current commit". Buttons "Stop bisect", "Cancel".
+- Commit of the user on no branch (0.1.9, approved 2026-12-26): a confirmation shows before a mark, the next commit, or a stop. Titles "Mark commit?", "Check out next commit?", "Stop bisect?". The body is the Switch text "Commit <short id> is on no branch. After the switch, only the reflog keeps it." The buttons are the run name and "Cancel".
 - Labels: "bad", "good", "skip". Accessible names "Bisect mark: bad", "Bisect mark: good", "Bisect mark: skipped". Commit details list them as "bisect mark: bad", "bisect mark: good", and "bisect mark: skipped". Colors: see D5 (user decision 2026-12-11).
 - Outcomes: `OUTCOME_MARKED` "Marked <short ID> as <mark>." with `<mark>` "bad", "good", or "skipped" (user decision 2026-12-11: "Marked <short ID> as skipped."), `OUTCOME_STARTED` "Bisect started.", `OUTCOME_STOPPED` "Bisect stopped.", `OUTCOME_FAILED` "Git stopped. See the output.", `OUTCOME_CANCELED` "Canceled. The marks and HEAD show the current state."
 - Announcements: the bar text of the new state, once per change.
@@ -181,6 +183,7 @@ ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user a
   - `refreshing` "Arbareto is reading the bisect state. Wait for the result." (approved 2026-12-11).
   - `OPERATION_IN_PROGRESS` "A {operation} is in progress. Finish or abort it first." (approved 2026-12-11). The text names the running operation. `{operation}` is the operation name of `src/frontend/app/NoticeBand.tsx` `OPERATION`: "merge", "rebase", "cherry-pick", "revert", or, for `sequencer-active`, "cherry-pick or revert sequence". For the state `unknown`, the reason is the NoticeBand fallback "Arbareto cannot identify the Git operation in progress."
   - `stop-dirty-tree` "You have changes to tracked files. Git cannot check out the start commit." (approved 2026-12-11).
+  - `bisect-changed` "The current commit changed outside Arbareto. Arbareto marked nothing. Check the bisect bar, then mark again." (approved by the user 2026-12-21). It is the text of a bar mark that the review refuses with `STALE_REVIEW` `bisect-changed` (tasks.md T095).
 - Main-session decision 2026-12-11 (result subject): `RESULT` needs the subject of the first bad commit. `readBisect` returns `subject` only in the state `result` (contract Δ2, data-model §2). One bounded read gives it: `log -z --format=%H%x00%s --max-count=1 <firstBad>`, with the 001 bound `HISTORY_COMMIT_OBJECT_BYTES`. A failed, malformed, or over-bound read gives the state `unknown` (data-model §3 rule 1). So `RESULT` always has a subject.
 - Main-session decision 2026-12-11 (`CONFLICTED`): unmerged paths are tracked changes in the index. The service already refuses them with the distinct code `CONFLICTED`, before `dirty-tree` (`bisect.ts` review reads, spec FR-006). So that case applies. The frontend shows the 004 `CONFLICTED` text from the review. Its `dirty-tree` reason counts only staged and unstaged entries, and none while a conflicted entry exists.
 - Runs: each bisect run has one name. The name is the close name of `src-tauri/src/close.rs` and the status-bar name. The output heading uses the 004 form "<name> details".
@@ -199,6 +202,9 @@ ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user a
   - Cold time: the first run after a new app start gets at most 2 times the warm median budget of its SC-007 measure, as in 010 D9.
   - Input response while each run goes: the 001 SC-005 targets, as 010 SC-011 uses them.
   - CPU seconds and process-tree private bytes per run: recorded, no budget, as in 010 D9.
+- Release 0.1.8 (2026-12-20): 0.1.8 shipped 024 with no packaged SC-007 measurement (T071 open). The run moves to 0.1.9 (user decision 2026-12-20). It must close before the 0.1.9 release gate.
+- 2026-12-26, T071, SC-007, quiet PC, app copy `381ff44a26b4…` of 7f713d73. Mark to updated bar is missed: median 2,100.0 ms against 1,000 ms, cold 5,780.2 ms against 2,000 ms. `readBisect` is missed warm: median 286.6 ms against 150 ms. It is met cold: 295.4 ms against 300 ms.
+- 2026-12-26, T071, same run: the input targets are met (p95 at most 16 ms). The control app `2f7a4c94ae42…` waits 2 s more in `readBisect`. It gave medians of 9,948.7 ms and 2,249.9 ms.
 
 ## User decisions
 

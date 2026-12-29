@@ -21,7 +21,7 @@ Five facts drive the design (research R2 and R3):
 
 ## Technical Context
 
-**Language/Version**: The 001 to 008 versions stay: TypeScript `7.0.2`, Bun `1.4.4` (exact), Rust/Cargo `1.99.0`.
+**Language/Version**: The 001 to 008 versions stay: TypeScript `7.0.2`, Bun `1.5.0` (exact, the 001 pin), Rust/Cargo `1.99.0`.
 
 **Primary Dependencies**: No new package and no new Rust crate. The icons come from the installed free hugeicons set.
 
@@ -52,7 +52,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md` version 
 | III. Validated boundaries | Four typed payloads with zod schemas and explicit Rust checks (contract Δ3). The tag name passes a contract rule and `check-ref-format` (D3). Every list has a bound (contract Δ5). | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository and compares with Git's own command on a copy (D14). | Pass |
 | V. Untrusted repositories | No repository program runs before trust approval (spec FR-004). Paths and Git output show as plain text. | Pass |
-| VI. Platform evidence | Packaged Windows tests for the menu, the keys, the Hard dialog focus, forced colors, text scale, and the budgets (WP7). WSL tests on Ubuntu-26.04 (WP6). | Pass |
+| VI. Platform evidence | Packaged Windows tests for the menu, the keys, the Hard dialog focus, forced colors, text scale, and the budgets (WP7). WSL tests on Ubuntu-26.04 (WP6). | Pass. Text scale 150% and 225% were not verified in v0.1.0 to v0.1.8, because the cases skip at 100% text. T024 passed both on 2026-12-21 (research.md R7 "Host Text size runs (2026-12-21)"). |
 | VII. Accessible and measured | Every item has a label, an icon, an accessible name, and a stated reason when unavailable (D1). Reset has its own group, and only the Hard option has the danger color. The budgets were fixed before measurement (D9). | Pass |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/010-commit-menu`. The contract lists only deltas. The earlier specs change only in WP8 (D12). | Pass |
@@ -134,9 +134,11 @@ Opening:
 - The confirm popover never extends past the window. Its height is at most the available height, and its body scrolls.
 - Focus: a refusal of the named Create tag review, such as a tag that exists, puts the focus on Tag name. The last Mark resolved removes its row button. When the focus was on that button, Continue in the band takes the focus. This applies in all four in-app states: merge, rebase, cherry-pick, and revert.
 
-Items and groups: the labels, order, and groups of D11 "Menu". Create branch here keeps `KEYS.createBranch` (Ctrl+B, `shortcuts.ts:180`). No item gets a new key. Git Extensions has none for these items. A new key needs the 004 R13 collision check. `ITEM_REVERT` is the label that 008 reserved (008 `spec.md:358`). Reset has its own group (constitution VII). The Reset item has no danger color. The Hard option in the popover has it, as Discard does (`BranchActions.tsx:556`). On a detached or unborn HEAD, the Reset label drops the branch name, as `T.merge(null)` does (`branches/texts.ts:55`).
+Items and groups: the labels, order, and groups of D11 "Menu". Create branch here keeps `KEYS.createBranch` (Ctrl+B, `shortcuts.ts:180`). No item gets a new key. Git Extensions has none for these items. A new key needs the 004 R13 collision check. `ITEM_REVERT` is the label that 008 reserved (008 `spec.md:358`). Reset has its own group (constitution VII). The Reset item has no danger color. The Hard option in the popover has it, as Discard does (`BranchActions.tsx:556`). On a detached or unborn HEAD, the Reset label drops the branch name, as `T.merge(null)` does (`branches/texts.ts:55`). User decision 2026-12-22: the menu of the newest commit (HEAD) gains `ITEM_UNDO`. It opens the reset popover for the first parent, with Soft selected (T029).
 
 Availability: the client reads the latest `readWorkspace` head and operation state, and `mutationReason` (`Workbench.tsx:1773`). The service review checks every rule again.
+
+Superseded in part by 026 (2026-12-10): "Find in files…" stays available in every state, as Copy commit ID does. Each 026 operation only reads.
 
 | Condition | Unavailable items | Reason (D11 key or source) |
 |---|---|---|
@@ -162,7 +164,7 @@ Keyboard and accessibility (arbareto-ux skill §2, 004 FR-085 and FR-087, 008 FR
 
 ### D2 Check out, Create branch, Copy
 
-- Check out reuses the 004 `switch` with `target: { detach: <oid> }` (`envelope.ts:282-286`, `switch.ts:208-359`). The step is `checkout --no-recurse-submodules --detach <oid> --` (`workbench-commands.ts:241-243`).
+- Check out reuses the 004 `switch` with `target: { detach: <oid> }` (`envelope.ts:282-286`, `switch.ts:208-359`). The step is `checkout --no-recurse-submodules --detach <oid>^{commit} --` (`workbench-commands.ts:241-243`). Amended (2026-12-22): the `^{commit}` suffix (004 plan.md "Remote-tracking target").
 - Frontend: `useBranchActions` gets `checkout(oid, anchor)`. It calls `reviewSwitch({ detach: oid }, shortId(oid), anchor, true, await preset())` (`BranchActions.tsx:168`). `confirm = true`, so the confirmation always shows.
 - `SwitchConfirm` (`BranchActions.tsx:527-569`) for a detach target uses `CHECKOUT_TITLE`, `T.detachNote`, and `CHECKOUT_BUTTON` (D11). With the Discard choice, the button is `CHECKOUT_DISCARD_BUTTON`, as `T.discardSwitch` is for a switch. The first focus stays on Cancel, the `ConfirmPopover` default (`confirm-popover.tsx:38`). The Keep, Stash, and Discard choices, the unreachable note, and the in-the-way refusal stay as 004 FR-009 to FR-013. The outcome is `OUTCOME.detached`.
 - Refusals and binding stay as in 004 (`switch.ts:222-263`).
@@ -192,20 +194,21 @@ Payload `{ action: "create-tag", name: TagName | null, target: ObjectId, message
 
 ### D4 Reset current branch to here
 
-Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`. The popover preselects Mixed each time (user decision, 2026-11-04). A mode change reviews again, because the token binds the payload, as the switch choice does (`BranchActions.tsx:192-193`).
+Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`. The popover preselects Mixed each time (user decision, 2026-11-04). A mode change reviews again, because the token binds the payload, as the switch choice does (`BranchActions.tsx:192-193`). Amended (2026-12-22, T029): "Undo last commit…" preselects Soft.
 
 - Reads, in order, after the dispatcher:
   1. An unborn HEAD gives `unborn`. A detached HEAD gives `detached` (reviewer default, as 004 FR-028).
   2. `indexState`: unmerged > 0 gives `CONFLICTED`, as `merge-rebase.ts:276-278` does.
   3. Target commit (`detachCommit`).
-  4. Counts through `revCount` (`workbench-review.ts:154`): `leave = rev-list --count <target>..HEAD`; `gain = rev-list --count HEAD..<target>`; `reflogOnly = rev-list --count HEAD --not <target> --exclude=<branch> --branches --tags --remotes`. The last form follows `unmergedCountArgs` (`workbench-commands.ts:151-154`).
+  4. Counts: `leave` and `gain` from `rev-list --left-right --count HEAD...<target>`; `reflogOnly = rev-list --count HEAD --not <target> --exclude=<branch> --branches --tags --remotes`. The last form follows `unmergedCountArgs` (`workbench-commands.ts:151-154`).
+     - Changed (2026-12-22, T026): `rev-list --left-right --count HEAD...<target>` gives `leave` and `gain` in one process (git-rev-list(1)), before two. The counts run beside the tracked status, and the in-the-way check of read 7 stays the last review read. On M-R, one Hard run takes 25 Git processes in 9 serial waves, before 27 in 12. The Hard review takes 14 in 6, before 15 in 7 (research.md R7 "Hard reset waves (2026-12-22, T026)").
   5. Force note: reuse `forceNoteOf(ctx, head, target, leave, entries)` (`merge-rebase.ts:131-153`), exported. It names the tracking ref when that ref holds a commit that leaves.
   6. Tracked status: `trackedStatus` (`switch.ts:43-53`), exported. It gives a digest and a count.
      - Note (2026-12-05, 004 T183): The read passes `--no-show-stash`, so a stash change by another writer gives no false `STALE_REVIEW`.
-  7. Hard only, the in-the-way check. Generalize `inTheWayCheck` (`switch.ts:160-206`) so that it takes the candidate listing. Reset passes `diff-index --cached -R -z --no-renames --name-status <target> --` (P15). This listing also catches the `git rm --cached` path of P4b, which `diff-tree HEAD <target>` misses. `discardCandidates`, `sortFacts`, `untrackedOf`, `ignoreRead`, and `inTheWay` stay as they are (`switch-check.ts`). More than `DISCARD_CHECK_PATHS` candidates give `limit`, as the 004 check does (`switch-check.ts:45`, `switch.ts:167`). A non-empty verdict gives `UNTRACKED_IN_WAY` `{ reason: "untracked-in-way", paths (first 100), more }`. The check also returns the count of ignored candidates (`counted.length - left.length`) as `ignoredReplaced`, because Git replaces them (P4c). Hard reset counts each ignored file below an ignored folder in the way, from `ls-files -z --others --ignored --exclude-standard -- <folders>`. The folder itself does not count. Switch with Discard does not count those files, and there an ignored folder counts as one.
+  7. Hard only, the in-the-way check. Generalize `inTheWayCheck` (`switch.ts:160-206`) so that it takes the candidate listing. Reset passes `diff-index --cached -R -z --no-renames --name-status <target> --` (P15). This listing also catches the `git rm --cached` path of P4b, which `diff-tree HEAD <target>` misses. `discardCandidates`, `sortFacts`, `untrackedOf`, `ignoreRead`, and `inTheWay` stay as they are (`switch-check.ts`). More than `DISCARD_CHECK_PATHS` candidates give `limit`, as the 004 check does (`switch-check.ts:45`, `switch.ts:167`). A non-empty verdict gives `UNTRACKED_IN_WAY` `{ reason: "untracked-in-way", paths (first 100), more }`. The check also returns the count of ignored candidates (`counted.length - left.length`) as `ignoredReplaced`, because Git replaces them (P4c). Hard reset counts each ignored file below an ignored folder in the way, from `ls-files -z --others --ignored --exclude-standard -- <folders>`. The folder itself does not count. Changed (2026-12-22): Switch with Discard and with Stash counts them too.
      - Note (2026-11-06): Reset passes `diff-index -R -z --no-renames --name-status <target> --`, without `--cached`. git-diff-index(1): this form "compares the <tree-ish> and the files on the filesystem" (research R3). The `--cached` form misses a path where the index equals the target and the user changed the working tree. Git then deletes an untracked folder in place of a file, replaces an untracked file in place of a folder, and deletes a nested repository (research R2 P17). The new form lists such a path as `A` or `T`. It still lists the P4b path. It also lists a tracked file with new stat data. That file is tracked, so it does not count, but it counts against `DISCARD_CHECK_PATHS`.
      - Changed (2026-12-05, 004 T182): Reset passes `diff-index -R -z --no-renames --raw --ignore-submodules=dirty <target> --`. A non-D record is a write only when its dst mode is not `160000`. So a folder at a path where the target records a gitlink does not count. Its leading folders stay candidates (004 research R4). `--ignore-submodules=dirty` stops `submodule.<name>.ignore = all` from hiding a gitlink record (T182 review).
-     - Note (2026-11-06): a nested repository in an ignored folder in the way is not replaceable (P18). The check runs the `ls-files -z --others --ignored --exclude-standard -- <folders>` read for every ignored folder in the way, also for Switch with Discard and Stash. Git prints a nested repository as a record that ends with `/`. For each such record, `fileFacts` reads `<record>.git` without following links. A file or a folder there gives `UNTRACKED_IN_WAY` with the folder path of that repository. Another reply kind gives `MALFORMED_GIT_OUTPUT`, and a reply of kind `error` gives reason `unreadable`. Only Hard counts the files of the listing.
+     - Note (2026-11-06): a nested repository in an ignored folder in the way is not replaceable (P18). The check runs the `ls-files -z --others --ignored --exclude-standard -- <folders>` read for every ignored folder in the way, also for Switch with Discard and Stash. Git prints a nested repository as a record that ends with `/`. For each such record, `fileFacts` reads `<record>.git` without following links. A file or a folder there gives `UNTRACKED_IN_WAY` with the folder path of that repository. Another reply kind gives `MALFORMED_GIT_OUTPUT`, and a reply of kind `error` gives reason `unreadable`. Changed (2026-12-22): an absent `.git` gives no repository. The read takes any letter case, and `replacedAt` (`switch.ts`) also reads the submodules below the folder (015 plan D6 step 9).
      - Known safe false refusals: a tracked folder where the target writes a file refuses, also when the folder holds only clean tracked files. A case-only rename on Windows refuses, because pathspec matching is case-sensitive.
      - Known gap (2026-11-06): an assume-unchanged entry whose file the user replaced (P19). Diff-index does not look at its working file, but `reset --hard` does. git-update-index(1) states that the user promises not to change such a file. `ls-files -z -v` names these entries. The next note closes this gap.
      - Note (2026-11-06): the check closes the P19 gap. It reads `ls-files -z -v` at the same time as the candidate listings, so the read adds no serial process. git-ls-files(1): each record is a tag, a space, and the path. `-v` gives a lowercase tag to an entry with the assume-unchanged bit. The check accepts only the index tags `H`, `S`, and `M` and their lowercase forms. Another record gives `MALFORMED_GIT_OUTPUT`. Each `h` path becomes a candidate, as an `M` record of the diff listing. So an untracked folder in place of the file, or an untracked file in place of a leading folder, refuses as in P17. A skip-worktree entry (`S` or `s`) is no candidate, because Git keeps its working bytes (P19).
@@ -217,13 +220,15 @@ Payload `{ action: "reset", target: ObjectId, mode: "soft" | "mixed" | "hard" }`
 - Effects per mode (git-reset(1) and the probes):
   - Soft: the index and the working files stay. The difference between the old tip and the target shows as staged changes. Untracked files stay.
   - Mixed: the working files stay. The index equals the target. Staged new files become untracked (P4e). Untracked files stay.
-  - Hard: the index and the tracked working files equal the target. Unstaged and staged changes go, also staged new files (P4d). Untracked files that are not in the way stay. An untracked file in the way refuses (read 7). Git replaces ignored files in the way (P4c). Submodule worktrees stay. The 001 submodule notice then offers Update submodules.
+  - Hard: the index and the tracked working files equal the target. Unstaged and staged changes go, also staged new files (P4d). Untracked files that are not in the way stay. An untracked file in the way refuses (read 7). Git replaces ignored files in the way (P4c). Submodule worktrees stay. The 001 submodule notice then offers Update submodules. User decision 2026-12-22: it does not count a submodule that is ahead of the recorded commit (004 T188).
   - Every mode: the commits of `<target>..HEAD` leave the branch. Git sets ORIG_HEAD. With `reflogOnly > 0`, only the reflog keeps them, for a limited time.
 - Confirmation: the popover is the explicit confirmation of Soft and Mixed (constitution I). For Hard, the popover button opens the 008-style alert dialog (D13 `AlertConfirm`). Its danger button runs.
 
 ### D5 Cherry-pick commit and Revert commit
 
 Payloads `{ action: "cherry-pick" | "revert-commit", commit: ObjectId, mainline: integer 1..64 | null }`. 64 is `HISTORY_PARENTS_PER_COMMIT` (`limits.ts:32`).
+
+Note (2026-12-10, user decision): the cherry-pick step can carry `-x` (017 FR-055). A cherry-pick can take several commits (017 FR-050 to FR-054).
 
 - Renderer: a row with two or more parents sends `mainline: 1`, so parent 1 is preselected. Another row sends `null`. The popover shows the parents of the review result, not of the row (research R5 U4). A `mainline-needed` or `not-merge` refusal shows the parents or the D11 text, and the user selects again.
 - Reads, in order, after the dispatcher:
@@ -248,6 +253,8 @@ Payloads `{ action: "cherry-pick" | "revert-commit", commit: ObjectId, mainline:
 ### D6 Finish a stopped cherry-pick or revert
 
 This section extends 003 FR-030 and 004 FR-102. Today these states show `FINISH_OUTSIDE` (`NoticeBand.tsx:24-25`). An action that the app starts must end in the app.
+
+Note (2026-12-10, user decision): with a `.git/sequencer` folder, a cherry-pick gives Abort, Skip, and Continue (017 FR-060 to FR-062). A revert sequence keeps the `sequence` refusal.
 
 - Notices band: add `cherry-picking` and `reverting` to `ACTIONS_IN_APP` (`NoticeBand.tsx:25`). Show `ConflictRow` for them (`Workbench.tsx:2401`).
 - `ConflictRow` (`ConflictActions.tsx:23`, `:62-169`): widen `Kind`. Labels `ABORT_PICK` and `ABORT_REVERT`. Continue stays as today. The row keeps the 004 FR-102 rule. Resolve conflicts shows while files are unmerged. Continue shows after the last Mark resolved. Abort shows always. Skip stays hidden (`:71` hides it unless rebasing).
@@ -335,6 +342,7 @@ Menu:
 | `ITEM_REVERT` (group 2) | "Revert commit…" |
 | `ITEM_RESET` (group 3) | "Reset current branch (<branch>) to here…" |
 | `ITEM_RESET_NO_BRANCH` (group 3) | "Reset current branch to here…" |
+| `ITEM_UNDO` (group 3, only on the HEAD commit; user decision 2026-12-22, T029) | "Undo last commit…" |
 | `ITEM_COPY` (group 4) | "Copy commit ID" |
 | `AT_COMMIT` | "HEAD is at this commit." |
 | `BLOCKED_TEXT.operation` (changed) | "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band." |
@@ -371,7 +379,7 @@ Create tag:
 | `TAG_REASON.tag-signing` | "Your Git configuration signs every tag, and a signed tag needs a message. Select Annotated tag." |
 | `TAG_REASON.message-size` | "The message is too long. Use at most 8 KiB." |
 | `TAG_REASON.invalid-config` | "A tag setting in your Git configuration is not valid, so Git stops." |
-| `TAG_DONE` | "Created tag <name> at <short ID>. Arbareto does not push tags." |
+| `TAG_DONE` | "Created tag <name> at <short ID>." User decision 2026-12-22: the false sentence about the push of tags goes (T030). |
 
 Reset:
 
@@ -430,6 +438,7 @@ Cherry-pick and Revert:
 | `PICK_REASON.already-on-branch` | "<branch> already has this commit." |
 | `PICK_REASON.dirty-tree` | "Commit or stash your changes first. Git cherry-picks only onto a clean working tree." |
 | `NOT_MERGE` (Cherry-pick and Revert) | "This commit is no merge commit." |
+| `TOO_LARGE` (Cherry-pick and Revert, reason `limit`) | "This commit is too large for the check of the review." (waits for the approval of the user, 2026-12-22) |
 | `PICK_DONE` (new in spec) | "Cherry-picked <short ID> to <branch>." |
 | `PICK_STOPPED_CONFLICTS` | "The cherry-pick stopped with <n> conflicted files. Resolve them, then select Continue in the Notices band." |
 | `PICK_STOPPED_CONFLICTS.one` | "The cherry-pick stopped with 1 conflicted file. Resolve it, then select Continue in the Notices band." |
@@ -450,7 +459,7 @@ These codes and reasons reuse existing texts. They get no new text:
 - `CONFLICTED` of a sync Continue review: the same `TEXTS.conflicted(n)`. Resolve conflicts replaces Continue while files are unmerged, so only a race gives this refusal.
 - `UNKNOWN_TARGET`, `INVALID_REQUEST`, `limit`, and `GIT_FAILED`: the 004 fallback of `refusalText` with the code and the reason (`branches/texts.ts:120`).
 - `mainline-needed`: no text. The popover shows the parent choice from the refusal `{ parents }`, with parent 1 preselected.
-- `STALE_REVIEW`: the existing 004 stale text.
+- `STALE_REVIEW`: "The repository changed before the action started. Arbareto changed nothing. Try again." Amended (2026-12-22, T025): the four views and the status bar share this text. The user approved it on 2026-12-26. `STALE_SELECTION` of a `rejected` or `failed` result shows "The files changed after the status read. Arbareto changed nothing. Check the changes, then try again." (approved by the user on 2026-12-26). A submodule action (025) keeps the `STALE_REVIEW` text for both codes.
 
 Band:
 

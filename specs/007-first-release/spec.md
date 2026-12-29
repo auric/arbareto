@@ -6,7 +6,7 @@
 
 **Created**: 2026-10-24
 
-**Status**: Draft
+**Status**: Released (v0.1.0 to v0.1.8; open tasks in tasks.md; status updated 2026-12-20)
 
 **Input**: User description: "Feature 007 first release: a GitHub pre-release 'preview v0.1.0' after features 005 and 006 merge into main, and before feature 008 (Linux). A tag-triggered GitHub Actions workflow on a Windows runner builds the NSIS installer and attaches the installer, SHA-256 checksums, the third-party notices, and an archive of the exact Hunspell sources. Apply to SignPath Foundation; ship unsigned with checksums if the approval is not in; plan signing so it can be switched on later without redesign. Manual updates only. Release notes list only user-visible changes. The repository must be public before the release." Inputs: the user decisions of 2026-10-24, constitution 4.0.0, 001 plan.md B-RELEASE and research.md R7 and R10, and 006 plan.md D18 and research.md F16.
 
@@ -155,14 +155,14 @@ After SignPath Foundation approves the project, the maintainer switches on signi
 - **FR-002**: The installed application MUST show a preview marker in About. The marker MUST come from the build configuration of the release, not from a guess at run time.
 - **FR-003**: The preview MUST NOT claim the 001 qualification. The release notes MUST state that the qualification of Windows 11 x64 continues and that v1.0 needs it. The 001 release gate (T177, B-RELEASE) stays the gate for v1.0.
 - **FR-004**: The release workflow MUST publish only from the public `auric/arbareto` repository. It MUST refuse to publish when the repository is private. The public switch stays the user's own step.
-- **FR-005**: The preview MUST NOT contain an in-app updater or an update check. Users update by a manual download from GitHub Releases.
+- **FR-005**: The preview MUST NOT contain an in-app updater or an update check. Users update by a manual download from GitHub Releases. Note (2026-12-24, feature 018 FR-030 to FR-035, user decision 2026-12-10): 0.1.9 has an update check that only notifies. It is off by default. It downloads and installs nothing. The ban on an in-app updater stays.
 - **FR-006**: Features 005, 006, and 008 (`008-discard-changes`) MUST be merged into `main` before the release tag is created. Note (2026-10-27, user decision): 008 is a v0.1.0 blocker. Note (2026-11-04, user decision): feature 010 (`010-commit-menu`) is also a v0.1.0 blocker. It MUST be merged into `main` before the release tag is created. Note (2026-11-06, user decision): feature 011 (`011-remote-branch-delete`) is also a v0.1.0 blocker. It MUST be merged into `main` before the release tag is created. Note (2026-11-03 and 2026-11-07, user decisions): the 004 Submodules tree (004 User Story 12, branch `main-submodule-parallel`) is also a v0.1.0 blocker. It holds the folder tree, the branch marks, and the "Keys in the tree" panel (004 spec.md Clarifications, Sessions 2026-11-03 and 2026-11-07). It MUST be merged into `main` before the release tag is created.
 - **FR-007**: 001 plan.md B-RELEASE, 001 research.md R7, and 001 spec.md (the Clarifications at lines 23 and 37, the Assumption at line 529, FR-033, and SC-011) MUST gate the v1.0 release, not every public release. They MUST cite the constitution 4.0.1 definition of a production release.
 
 #### Build
 
 - **FR-010**: A pushed tag that matches `v*` MUST start the release workflow. The workflow MUST build the current-user NSIS installer on a GitHub-hosted Windows x64 runner. Other events MUST NOT start the publish step.
-- **FR-011**: Every build tool MUST be pinned: Bun at `1.4.5` with the published SHA-256 value of its Windows archive, the Rust toolchain, the Tauri CLI at `2.13.0` with the SHA-256 value of its Windows release archive (the GitHub asset digest), and the NSIS version that the pinned Tauri CLI downloads and checks. Every third-party action MUST be pinned by a full commit ID. A pin mismatch MUST fail the run.
+- **FR-011**: Every build tool MUST be pinned: Bun at `1.5.0` with the published SHA-256 value of its Windows archive, the Rust toolchain, the Tauri CLI at `2.13.0` with the SHA-256 value of its Windows release archive (the GitHub asset digest), and the NSIS version that the pinned Tauri CLI downloads and checks. Every third-party action MUST be pinned by a full commit ID. A pin mismatch MUST fail the run.
 - **FR-012**: The workflow MUST compare the tag version with the application version that the build embeds. A difference MUST fail the run before the build.
 - **FR-013**: The workflow MUST fail when `main` does not contain the tag commit.
 - **FR-014**: The build identity MUST be the full commit ID of the tag commit without `-dirty`. A dirty identity MUST fail the run.

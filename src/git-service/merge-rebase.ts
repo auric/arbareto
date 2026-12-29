@@ -8,14 +8,16 @@ import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MERGE_MESSAGE_BYTES, SYNC_REFS_BY
 import { batchCommandArgs, EMPTY_TREE, isObjectId, isRefName } from "./commands";
 import { createCollector, stepUnits } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
+import { asks, ignoredPlan, mergeCheck, NONE_IGNORED, type Ignored } from "./in-the-way";
 import { latin1 } from "./read-steps";
-import { readWorktrees, refTarget, revCount, unavailable, unresolvedRefusal, type Refused } from "./ref-facts";
+import { operationKeys, readWorktrees, refTarget, revCount, unavailable, unresolvedRefusal, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
-import { changedRefs } from "./sync";
+import { changedRefs, differs } from "./sync";
 import { pushRecordArgs } from "./sync-commands";
 import { count, mergePreview, observe, parentsOf, previewItem, type Observed } from "./sync-integrate";
-import { decidePushDestination, invalidRemoteValue, parseAheadBehind, parsePushRecord } from "./sync-parsers";
-import { indexState, listRefs, readOut, refKey, refText, remoteList, trackedChanges } from "./sync-review";
+import { decidePushDestination, invalidRemoteValue, mergeFfEntry, mergesWithOrt, parseAheadBehind, parsePushRecord } from "./sync-parsers";
+import { pendingAutostash } from "./rebase-state";
+import { gitPathOf, indexState, listRefs, readOut, refKey, refText, remoteList, trackedChanges, type RefListing } from "./sync-review";
 import { lastBool, parseMaybeBool, type ConfigEntry } from "./trust";
 import { forceNoteCountArgs, headIsAncestorArgs, heldCountArgs, mergeArgs, mergeCountsArgs, movedCountArgs, rebaseOntoArgs, rebaseWalkArgs, rewrittenCountArgs } from "./workbench-commands";
 import { parseRebaseWalk, type WalkCommit } from "./workbench-parsers";
@@ -43,6 +45,9 @@ export type MergePlan = {
   preview: string | null;
   message: string | null;
   facts: { ahead: number; behind: number; fastForward: boolean; mergeFf: { value: "true" | "false" | "only"; source: ConfigSource } };
+  // FR-022: absent when Git replaces no ignored file.
+  ignoredReplaced?: number;
+  laterUnchecked?: true;
 };
 
 export type RebasePlan = {
@@ -59,25 +64,23 @@ export type RebasePlan = {
 };
 
 // Data-model §2 `merge`, `rebase`: the counts, the options, and the message in `plan`. `moved` holds the listing keys of every branch that `rebase.updateRefs` moves.
-export type MergeRebaseBound = { plan: MergePlan | RebasePlan; moved: string[] | null };
-type Bind = (plan: MergePlan | RebasePlan, moved?: string[] | null) => Observation<MergeRebaseBound>;
+export type MergeRebaseBound = { plan: MergePlan | RebasePlan; moved: string[] | null; replaced: Ignored };
+type Bind = (plan: MergePlan | RebasePlan, moved?: string[] | null, replaced?: Ignored) => Observation<MergeRebaseBound>;
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
 const messageItem = (p: MergePayload, preview: string) => p.message ?? previewItem(preview);
 
 // ---- Configuration (Git's own readers) ----
 
-// builtin/merge.c `git_merge_config`: `merge.ff` takes a boolean or `only`. Git ignores any other value.
 function mergeFfOf(entries: readonly ConfigEntry[]): MergePlan["facts"]["mergeFf"] {
-  let found: MergePlan["facts"]["mergeFf"] = { value: "true", source: "default" };
-  for (const e of entries) {
-    if (e.key !== "merge.ff") continue;
-    const bool = parseMaybeBool(e.value);
-    const value = bool === 1 ? "true" : bool === 0 ? "false" : e.value === "only" ? "only" : null;
-    if (value !== null) found = { value, source: { scope: e.scope, origin: e.origin } };
-  }
-  return found;
+  const e = mergeFfEntry(entries);
+  if (e === undefined) return { value: "true", source: "default" };
+  const bool = parseMaybeBool(e.value);
+  return { value: bool === 1 ? "true" : bool === 0 ? "false" : "only", source: { scope: e.scope, origin: e.origin } };
 }
+
+// builtin/merge.c `cmd_merge`: Git moves the branch, or writes the squash, without a real merge.
+const fastForwards = (facts: MergePlan["facts"], noFastForward: boolean) => facts.fastForward && !noFastForward && facts.mergeFf.value !== "false";
 
 // builtin/rebase.c `rebase_config`: `rebase.rebaseMerges` is a boolean or a mode of `parse_rebase_merges_value`. Git stops on another value.
 function rebaseMergesOf(entries: readonly ConfigEntry[]): boolean | null {
@@ -136,7 +139,7 @@ export async function trackingRefOf(ctx: ObserveContext, head: Branch, entries: 
   if (tracking === null) return { value: null };
   const refs = await listRefs(ctx, tracking);
   if (!("value" in refs)) return refs;
-  return { value: refs.value.has(refKey(tracking)) ? tracking : null };
+  return { value: refs.value.oids.has(refKey(tracking)) ? tracking : null };
 }
 
 // sequencer.c `is_original_commit_empty`: the tree equals the tree of the first parent, or the empty tree for a root commit.
@@ -159,7 +162,6 @@ async function emptyOf(ctx: ObserveContext, commits: readonly WalkCommit[]): Pro
 // sequencer.c `todo_list_add_update_ref_commands`: an `update-ref` line for each local branch whose value is a commit of the todo list.
 // `add_decorations_to_list` skips the HEAD branch and each branch that branch.c `branch_checked_out` names. The todo list holds the commits of
 // `sequencer_make_script`: the `rebaseWalkArgs` walk, without a patch-same commit unless it is empty, because builtin/rebase.c sets `keep_empty`.
-// Contract gap: `branch_checked_out` also names the branches that a worktree rebases or bisects, and this read sees only the `branch` attributes.
 async function updatedRefs(ctx: ObserveContext, head: Branch, onto: string, rebaseMerges: boolean, headMoves: boolean): Promise<Fact<string[]> | Refused> {
   const of = ctx.workspace.objectFormat;
   const refs = await listRefs(ctx, "refs/heads");
@@ -170,8 +172,8 @@ async function updatedRefs(ctx: ObserveContext, head: Branch, onto: string, reba
   const unknown = unresolvedRefusal(worktrees.value.records);
   if (unknown !== null) return unknown;
   const current = refKey(head.target);
-  const held = new Set(worktrees.value.records.flatMap((r) => (r.branchKey === null || r.branchKey === current ? [] : [r.branchKey])));
-  const candidates = [...refs.value].filter(([key]) => !held.has(key));
+  const held = new Set(worktrees.value.records.flatMap((r) => (r.branchKey === null ? [] : [r.branchKey])).concat(operationKeys(worktrees.value.records)).filter((key) => key !== current));
+  const candidates = [...refs.value.oids].filter(([key]) => !held.has(key));
   if (candidates.every(([key]) => key === current)) return { value: headMoves ? candidates.map(([key]) => key) : [] };
   const out = createCollector({ maxBytes: SYNC_REFS_BYTES, maxRecords: SYNC_REFS_RECORDS, separator: 0x0a });
   const step = await stepOf(ctx, rebaseWalkArgs(onto, rebaseMerges, of), out);
@@ -217,9 +219,11 @@ async function reviewMerge(ctx: ObserveContext, p: MergePayload, head: Branch, s
   if (p.result === "merge") {
     const text = p.message ?? plan.preview;
     if (text === null || utf8Bytes(text) > MERGE_MESSAGE_BYTES) return unavailable("message-size", { plan });
-    if (stepUnits(ctx, "integrate", mergeArgs(source.ref, { result: "merge", noFastForward: p.noFastForward, noCommit: p.noCommit, message: messageItem(p, text) })) > WINDOWS_COMMAND_LINE_UNITS) return unavailable("message-size", { plan });
+    if (stepUnits(ctx, "integrate", mergeArgs(source.ref, { result: "merge", noFastForward: p.noFastForward, noCommit: p.noCommit, message: messageItem(p, text) }, true)) > WINDOWS_COMMAND_LINE_UNITS) return unavailable("message-size", { plan });
   }
-  return bind(plan);
+  // A source without new commits writes nothing.
+  const way = counts.behind === 0 ? { value: NONE_IGNORED } : await mergeCheck(ctx, head.oid, source, facts.fastForward, fastForwards(facts, p.noFastForward), mergesWithOrt(entries, mergeOptions));
+  return "value" in way ? bind({ ...plan, ...ignoredPlan(way.value) }, null, way.value) : way;
 }
 
 // Contract Δ3 `rebase` reads and plan.md D6.
@@ -260,13 +264,14 @@ export async function observeMergeRebase(ctx: ObserveContext, payload: MergeReba
   const index = await indexState(ctx);
   if (!("value" in index)) return index;
   if (index.value.unmerged > 0) return { refused: "CONFLICTED", result: { unmerged: index.value.unmerged } };
+  if (payload.expectBranch !== undefined && (head.state === "detached" || head.target !== payload.expectBranch)) return { refused: "STALE_REVIEW" };
   if (head.state === "unborn") return unavailable("unborn");
   if (head.state === "detached") return unavailable("detached");
   if (payload.ref === head.target) return unavailable("same-branch");
   const oid = await refTarget(ctx, payload.ref);
   if (!("value" in oid)) return oid;
 
-  const bind: Bind = (plan, moved = null) => ({ bound: { plan, moved }, plan });
+  const bind: Bind = (plan, moved = null, replaced = NONE_IGNORED) => ({ bound: { plan, moved, replaced }, plan });
   const source = { ref: payload.ref, oid: oid.value };
   return payload.action === "merge" ? reviewMerge(ctx, payload, head, source, listing.entries, bind) : reviewRebase(ctx, payload, head, source, listing.entries, bind);
 }
@@ -275,14 +280,16 @@ export async function observeMergeRebase(ctx: ObserveContext, payload: MergeReba
 
 function stepArgs(p: MergeRebasePayload, b: MergeRebaseBound): string[] {
   if (p.action === "rebase") return rebaseOntoArgs(p.ref, p.autostash, p.autosquash);
-  if (p.result === "squash") return mergeArgs(p.ref, { result: "squash" });
-  return mergeArgs(p.ref, { result: "merge", noFastForward: p.noFastForward, noCommit: p.noCommit, message: messageItem(p, (b.plan as MergePlan).preview!) });
+  const plan = b.plan as MergePlan;
+  const guard = fastForwards(plan.facts, p.noFastForward) && !asks(b.replaced);
+  if (p.result === "squash") return mergeArgs(p.ref, { result: "squash" }, guard);
+  return mergeArgs(p.ref, { result: "merge", noFastForward: p.noFastForward, noCommit: p.noCommit, message: messageItem(p, plan.preview!) }, guard);
 }
 
 // Data-model §5: the effect of the reviewed options. True: Git gave that effect, and no other ref changed.
-async function intended(q: ObserveContext, p: MergeRebasePayload, b: MergeRebaseBound, head: Branch, o: Observed, before: Map<string, string>): Promise<Fact<boolean>> {
+async function intended(q: ObserveContext, p: MergeRebasePayload, b: MergeRebaseBound, head: Branch, o: Observed, before: RefListing): Promise<Fact<boolean>> {
   if (o.head.state !== "branch" || o.head.target !== head.target || o.index.unmerged > 0 || o.lock) return { value: false };
-  const moved = [...new Set([...before.keys(), ...o.refs.keys()])].filter((key) => before.get(key) !== o.refs.get(key));
+  const moved = [...new Set([...before.oids.keys(), ...o.refs.oids.keys()])].filter(differs(before, o.refs));
   const only = (allowed: readonly string[]) => moved.every((key) => allowed.includes(key));
   if (p.action === "rebase") {
     if (o.state !== "normal" || !only([refKey(head.target), ...(b.moved ?? [])])) return { value: false };
@@ -292,12 +299,17 @@ async function intended(q: ObserveContext, p: MergeRebasePayload, b: MergeRebase
   const plan = b.plan as MergePlan;
   const unchanged = moved.length === 0 && o.head.oid === head.oid;
   if (plan.facts.behind === 0 || p.result === "squash") return { value: o.state === "normal" && unchanged };
-  const fastForward = plan.facts.fastForward && !p.noFastForward && plan.facts.mergeFf.value !== "false";
+  const fastForward = fastForwards(plan.facts, p.noFastForward);
   if (p.noCommit && !fastForward) return { value: o.state === "merging" && unchanged };
   if (o.state !== "normal" || !only([refKey(head.target)])) return { value: false };
   if (fastForward) return { value: o.head.oid === plan.source.oid };
   const parents = await parentsOf(q, o.head.oid);
   return "value" in parents ? { value: Bun.deepEquals(parents.value, [head.oid, plan.source.oid]) } : parents;
+}
+
+async function autostashOf(q: ObserveContext): Promise<Fact<string | null>> {
+  const dir = await gitPathOf(q, "rebase-merge");
+  return "value" in dir ? pendingAutostash(dir.value, q.workspace.objectFormat) : dir;
 }
 
 export async function runMergeRebase(r: WorkbenchRun, p: MergeRebasePayload, b: MergeRebaseBound): Promise<void> {
@@ -311,7 +323,12 @@ export async function runMergeRebase(r: WorkbenchRun, p: MergeRebasePayload, b: 
   if (!("value" in read)) return r.unknown(read, { action });
   const o = read.value;
   const before = r.before.refs;
-  const stash = o.refs.get(STASH) !== undefined && o.refs.get(STASH) !== before.get(STASH) ? { oid: o.refs.get(STASH)! } : null;
+  const kept = o.refs.oids.get(STASH) !== undefined && o.refs.oids.get(STASH) !== before.oids.get(STASH) ? o.refs.oids.get(STASH)! : null;
+  // A Cancel during the `pre-rebase` hook leaves the edits only in the autostash.
+  const pending = action === "rebase" && o.state === "rebasing" ? await autostashOf(r.q) : { value: null };
+  if (!("value" in pending)) return r.unknown(pending, { action });
+  const oid = pending.value ?? kept;
+  const stash = oid === null ? null : { oid };
   // Contract Δ3 "Results": the observed effects. `conclude` adds the output tail of a failed step.
   const result = { action, head: o.head, refs: changedRefs(before, o.refs), operationState: o.state, unmerged: o.index.unmerged, stash };
   const changed = result.refs.length > 0 || !Bun.deepEquals(o.head, head, true) || o.state !== r.before.state || o.index.fingerprint !== r.before.index.fingerprint || o.lock;

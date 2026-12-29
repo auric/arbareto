@@ -457,6 +457,18 @@ Build: full run f014 (the v0.1.2 full run, 2026-11-15 to 2026-11-16) on code `2d
 - T096 control (`t096-c1`), "remove the check from the `force-push` block": the refusal case failed. All 8 refusal entries gave `"code": undefined` in place of `SYNC_UNAVAILABLE`, with `calls: []` expected.
 - T096 depends on 011 T027. 011 research.md R7 "v0.1.2 records (T027, T029, T030)" holds its record.
 
+## R26 Packaged sync typing test (T078), 2026-12-27
+
+- Symptom: the push case of `tests/windows/sync-packaged.test.ts` was sometimes red with an empty commit message.
+- Cause: the UIA `SetFocus` call of the test sometimes puts the Windows focus on an inner WebView window (`Chrome_RenderWidgetHostHWND`). The page then gets no key. No typed text was lost.
+- Old test on app copy `f122377fed3c…` (e86505b3): 1 red in 8 whole-file runs, then 1 red in 24. In the 24 runs, the focus was on that window in 8 of 72 cases. 7 of the 8 recovered.
+- Real input: 450 rounds used only the mouse or the keyboard. 230 of them followed a native dialog without a click. No round was without the page focus. One round read the text length too early; the page had the focus and got the key.
+- Repair (6ef48ae7): the test clicks into the message and requires `document.hasFocus()` before every key. A failure names the class of the focused window.
+- Proof on the same app copy: 20 of 20 whole files were green (4 pass, 1 skip each). The worst response was 77 ms against the 500 ms limit. A forced state was red and named the class.
+- Forced state: a click into the message, a click elsewhere, or Alt+Tab repaired it in 10 of 10 tries each. Tab and F6 did not repair it.
+- Natural state: 90 short starts gave the state 8 times, each time after the UIA call. One click repaired each: 6 of 6 on the message, 2 of 2 on the window header. In one earlier whole-file run, a click on the header did not repair it, and Alt+Tab did. The reason for that difference is not known.
+- Limit: a screen reader can also set the focus through UIA. No test covers that.
+
 ## Batch reviews
 
 Each batch verification task passes only after one independent review of its batch is recorded here.
@@ -482,3 +494,8 @@ Resolution: acc663d fixes `core.alternateRefsCommand`, the `PUSH_REJECTED` reaso
 - T092 (ticked): Control: `src/git-service/sync.ts:477` (push) and `:558` (delete), `if (exited && status === "rejected"` became `if (false && exited && status === "rejected"`. Red: `sync-rejected.test.ts` gave 12 pass, 6 fail; the stale case failed at :215 (`stale-lease` expected, `rejected` received), and the T092 cases failed at :256, :263, and :268. Red: `remote-delete-gone.test.ts` gave 3 pass, 7 fail; P18 failed at :47. Green: 18 pass, 0 fail and 10 pass, 0 fail. `ORIGIN`: 22 lines per run, all in the checkout under test.
 - T094 (ticked): Control: `src/frontend/clone/CloneDialog.tsx:143` read `stalled` as false (`const event = { ...event0, stalled: false }`). Red: `clone-dialog.test.tsx` gave 22 pass, 6 fail; the 6 cases of the T094 block (:311) failed, the first at :330. Green: 28 pass, 0 fail. `ORIGIN`: 4 lines per run, all in the checkout under test.
 - The tick commit changes only `specs/`.
+
+## Orchestrator defaults (2026-12-20)
+
+- T097 (analyze finding C1, constitution VIII): the exact `ssh2` pin becomes the range `^1.17.0` in 0.1.9. T097 has no task dependency: the T011 code exists since commit 814559e4 (local scratch analyze-0118b/003-remote-sync.md, N2). Plan row VIII records the violation as Fail (v0.1.0 to v0.1.8).
+- T098 (analyze finding H1, FR-056): byte equality of every configuration file is the core case only for `setDefaultPullAction`. The other remote actions follow the SC-006 rule, as T033 and T034 do: Set upstream may write the `branch.<name>.*` keys, and a clone creates `.git/config` (local scratch analyze-0118b/003-remote-sync.md, N1).

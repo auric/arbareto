@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-use std::ffi::OsString;
-use std::os::windows::ffi::OsStringExt;
+use std::ffi::{OsStr, OsString};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Instant;
@@ -333,14 +333,10 @@ pub fn choose_save_target(
     Ok(Some(text.to_string()))
 }
 
-/// Feature 006 contract Δ3 `importDictionary`: the picked folder as a channel path. `language` is the catalog name. `Ok(None)` is Cancel.
-/// The service reads a WSL folder through its UNC path (plan.md D6), so no route rule applies.
-pub fn choose_dictionary_folder(
-    native: &dyn Native,
-    language: &str,
-) -> Result<Option<String>, &'static str> {
-    let title = format!("Choose the folder with the {language} dictionary files");
-    let Some(folder) = native.pick_titled_folder(&title)? else {
+/// Feature 006 contract Δ3 `importDictionary` and feature 003 contract Δ3 `chooseCloneParent`: the picked folder as a channel path.
+/// No route rule applies. `Ok(None)` is Cancel.
+pub fn choose_folder(native: &dyn Native, title: &str) -> Result<Option<String>, &'static str> {
+    let Some(folder) = native.pick_titled_folder(title)? else {
         return Ok(None);
     };
     let text = folder.to_str().ok_or(INVALID)?;
@@ -531,6 +527,17 @@ fn shown(text: &str) -> String {
     }
 }
 
+/// A repository chooses the length of a name. One long name must not push the other lines out of the dialog.
+const NAME_CHARACTERS: usize = 120;
+fn shown_name(text: &str) -> String {
+    let mut name = shown(text);
+    if let Some((end, _)) = name.char_indices().nth(NAME_CHARACTERS) {
+        name.truncate(end);
+        name.push('…');
+    }
+    name
+}
+
 /// The contract §7 configuration scope names.
 fn scope_text(scope: &str) -> &'static str {
     match scope {
@@ -544,8 +551,11 @@ fn scope_text(scope: &str) -> &'static str {
     }
 }
 
+/// The `details` kind of the settings that start no program.
+const CONNECTION: &str = "connection";
+
 /// The contract Δ6 `details` kinds in their dialog order, with the singular and the plural label.
-const DETAIL_KINDS: [(&str, &str, &str); 7] = [
+const DETAIL_KINDS: [(&str, &str, &str); 8] = [
     ("hooks", "Hook", "Hooks"),
     ("filters", "File filter", "File filters"),
     ("monitors", "File system monitor", "File system monitors"),
@@ -553,6 +563,7 @@ const DETAIL_KINDS: [(&str, &str, &str); 7] = [
     ("mergeTools", "Merge tool", "Merge tools"),
     ("signing", "Signing program", "Signing programs"),
     ("other", "Other program", "Other programs"),
+    (CONNECTION, "Connection setting", "Connection settings"),
 ];
 
 /// Plan D14: an `unlisted` hooks item names a folder that the listing cannot read.
@@ -574,7 +585,7 @@ fn detail_item(item: &Value) -> (String, String) {
     let name = ["event", "driver", "tool", "key"]
         .iter()
         .find_map(|field| item[*field].as_str())
-        .map_or_else(|| "core.fsmonitor".to_string(), shown);
+        .map_or_else(|| "core.fsmonitor".to_string(), shown_name);
     let group = match item["folder"].as_str() {
         Some(folder) => format!("folder {}", shown(folder)),
         None => scope_text(item["scope"].as_str().unwrap_or_default()).to_string(),
@@ -618,8 +629,20 @@ fn detail_line(kind: &Value, one: &str, many: &str) -> Option<String> {
 /// The trust task dialog of feature 004 plan.md D14: Trust and Not now, the default.
 /// The details name only folders, names, and scopes, never a configuration value or a fingerprint (spec FR-070).
 pub fn trust_confirmation(request: &Confirm) -> Confirmation {
-    let action =
-        action_sentence(&request.action).map_or(String::new(), |sentence| format!(" {sentence}"));
+    let named = |connection: bool| {
+        DETAIL_KINDS.iter().any(|(key, one, many)| {
+            (*key == CONNECTION) == connection
+                && detail_line(&request.details[*key], one, many).is_some()
+        })
+    };
+    let (own, verb) = match (named(false), named(true)) {
+        (_, false) => ("programs", "Git runs"),
+        (false, true) => ("connection settings", "Git uses"),
+        (true, true) => ("programs and connection settings", "Git uses"),
+    };
+    let action = action_sentence(&request.action).map_or(String::new(), |sentence| {
+        format!(" {}", sentence.replace("Git runs", verb))
+    });
     let mut details = vec![format!(
         "Folder: {}",
         shown(&request.worktree_root.to_string_lossy())
@@ -632,7 +655,7 @@ pub fn trust_confirmation(request: &Confirm) -> Confirmation {
     details.push(TRUST_REMEMBERS.to_string());
     Confirmation {
         instruction: Some(TRUST_INSTRUCTION.to_string()),
-        text: format!("This repository has its own programs.{action}\n\n{TRUST_ADVICE}"),
+        text: format!("This repository has its own {own}.{action}\n\n{TRUST_ADVICE}"),
         details: Some(details.join("\n")),
         buttons: vec![
             Button {
@@ -1169,30 +1192,49 @@ impl Native for Dialogs {
     }
 
     fn search_path(&self) -> Option<PathBuf> {
-        // An empty `lpPath` would not search; a null one would search other directories.
-        let path = std::env::var_os("PATH").filter(|path| !path.is_empty())?;
-        let mut found = vec![0u16; PATH_UNITS + 1];
-        // SAFETY: both strings live for the call, and the buffer length is its slice length.
-        let length = unsafe {
-            SearchPathW(
-                &HSTRING::from(path.as_os_str()),
-                w!("git.exe"),
-                PCWSTR::null(),
-                Some(&mut found),
-                None,
-            )
-        } as usize;
-        // A length at or above the buffer size is the size that the call needs.
-        if length == 0 || length >= found.len() {
-            return None;
-        }
-        let found = PathBuf::from(OsString::from_wide(&found[..length]));
-        found.is_absolute().then_some(found)
+        search_path("git.exe")
     }
 
     fn program_files(&self) -> Option<PathBuf> {
         std::env::var_os("ProgramFiles").map(PathBuf::from)
     }
+}
+
+/// The first `name` in the absolute folders of PATH (`SearchPathW`). Another entry depends on the current folder, so a planted
+/// file could win.
+pub(crate) fn search_path(name: &str) -> Option<PathBuf> {
+    search_folders(&std::env::var_os("PATH")?, name)
+}
+
+fn search_folders(path: &OsStr, name: &str) -> Option<PathBuf> {
+    // `SearchPathW` splits at each `;` and knows no quotes, so this split is the same.
+    let units: Vec<u16> = path.encode_wide().collect();
+    let absolute: Vec<&[u16]> = units
+        .split(|unit| *unit == u16::from(b';'))
+        .filter(|entry| Path::new(&OsString::from_wide(entry)).is_absolute())
+        .collect();
+    // An empty `lpPath` would not search; a null one would search other directories.
+    if absolute.is_empty() {
+        return None;
+    }
+    let path = absolute.join(&u16::from(b';'));
+    let mut found = vec![0u16; PATH_UNITS + 1];
+    // SAFETY: both strings live for the call, and the buffer length is its slice length.
+    let length = unsafe {
+        SearchPathW(
+            &HSTRING::from_wide(&path),
+            &HSTRING::from(name),
+            PCWSTR::null(),
+            Some(&mut found),
+            None,
+        )
+    } as usize;
+    // A length at or above the buffer size is the size that the call needs.
+    if length == 0 || length >= found.len() {
+        return None;
+    }
+    let found = PathBuf::from(OsString::from_wide(&found[..length]));
+    found.is_absolute().then_some(found)
 }
 
 #[cfg(test)]
@@ -1394,7 +1436,7 @@ pub(crate) mod tests {
     /// The contract Δ6 `details` with no name in any kind.
     fn no_details() -> Value {
         let none = json!({ "names": [], "more": 0 });
-        json!({ "hooks": none, "filters": none, "monitors": none, "mergeDrivers": none, "mergeTools": none, "signing": none, "other": none })
+        json!({ "hooks": none, "filters": none, "monitors": none, "mergeDrivers": none, "mergeTools": none, "signing": none, "other": none, "connection": none })
     }
 
     fn trust_request(worktree: &str, action: &str, details: Value) -> Confirm {
@@ -1424,6 +1466,38 @@ pub(crate) mod tests {
     }
 
     // ---- chooseGit candidate and picker ----
+
+    /// A planted program below the current folder never wins. Each entry form below reaches `src\\lib.rs` from the current folder.
+    #[test]
+    fn the_program_search_skips_each_path_entry_that_depends_on_the_current_folder() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let source = std::env::current_dir()
+            .expect("the current folder")
+            .join("src");
+        let (drive, rooted) = source.to_str().expect("UTF-8").split_at(2);
+        for entry in ["src", r".\src", rooted, &format!("{drive}src")] {
+            assert!(Path::new(entry).join("lib.rs").is_file(), "{entry}");
+            let found = search_folders(OsStr::new(entry), "lib.rs");
+            assert_eq!(found, None, "{entry}");
+        }
+        // Cargo starts a test in the package folder, which holds `Cargo.toml`.
+        for path in ["", ";", ";;", ".", ".\\", " ", "\".\"", "C:"] {
+            assert_eq!(
+                search_folders(OsStr::new(path), "Cargo.toml"),
+                None,
+                "{path}"
+            );
+        }
+        let fixture = Fixture::new();
+        let named = fixture.path("named ї");
+        std::fs::create_dir(&named).expect("folder");
+        std::fs::write(named.join("lib.rs"), b"").expect("file");
+        let path = format!(";src;.;{}", named.display());
+        assert_eq!(
+            search_folders(OsStr::new(&path), "lib.rs"),
+            Some(named.join("lib.rs"))
+        );
+    }
 
     #[test]
     fn a_saved_path_is_the_candidate_and_no_picker_opens() {
@@ -1918,6 +1992,48 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_trust_dialog_cuts_a_long_name() {
+        let line = |key: String| {
+            let mut details = no_details();
+            details["connection"] =
+                json!({ "names": [{ "key": key, "scope": "local" }], "more": 0 });
+            trust_confirmation(&trust_request("C:\\repo", "fetch", details))
+                .details
+                .expect("details")
+        };
+        // `é` has two bytes, so the cut must fall between characters.
+        let whole = "é".repeat(NAME_CHARACTERS);
+        assert!(line(whole.clone()).contains(&format!(": {whole} (repository settings)\n")));
+        assert!(
+            line(format!("{whole}é.proxy"))
+                .contains(&format!(": {whole}… (repository settings)\n"))
+        );
+    }
+
+    #[test]
+    fn the_trust_dialog_names_connection_settings_that_start_no_program() {
+        let mut details = no_details();
+        details["connection"] =
+            json!({ "names": [{ "key": "http.proxy", "scope": "local" }], "more": 0 });
+        let alone = trust_confirmation(&trust_request("C:\\repo", "fetch", details.clone()));
+        assert!(alone.text.starts_with(
+            "This repository has its own connection settings. Git uses them when you fetch.\n\n"
+        ));
+        assert_eq!(
+            alone.details.as_deref(),
+            Some(
+                "Folder: C:\\repo\nConnection setting: http.proxy (repository settings)\nArbareto remembers your choice for this folder."
+            )
+        );
+        details["other"] =
+            json!({ "names": [{ "key": "core.sshcommand", "scope": "local" }], "more": 0 });
+        let both = trust_confirmation(&trust_request("C:\\repo", "push", details));
+        assert!(both.text.starts_with(
+            "This repository has its own programs and connection settings. Git uses them when you push.\n\n"
+        ));
+    }
+
+    #[test]
     fn the_trust_details_show_20_names_per_kind_then_the_count_of_the_others() {
         let names: Vec<Value> = (0..20)
             .map(|n| json!({ "driver": format!("f{n:02}"), "scope": "local" }))
@@ -2193,9 +2309,15 @@ pub(crate) mod tests {
     const UPDATE: &str = "submodule-update";
 
     fn run_text(paths: &[String], program_count: u64, unchecked_count: u64) -> String {
-        run_confirmation(Path::new(RUN_ROOT), UPDATE, paths, program_count, unchecked_count)
-            .expect("a known action")
-            .text
+        run_confirmation(
+            Path::new(RUN_ROOT),
+            UPDATE,
+            paths,
+            program_count,
+            unchecked_count,
+        )
+        .expect("a known action")
+        .text
     }
 
     // Feature 025 plan.md "Texts" `programsRemove` and `programsSync`. Initialize shows no program dialog (plan.md D8).
@@ -2207,15 +2329,21 @@ pub(crate) mod tests {
         };
         assert_eq!(
             text("submodule-update").as_deref(),
-            Some("Update submodules runs 2 programs from lib/a. Run them only if you trust these submodules.")
+            Some(
+                "Update submodules runs 2 programs from lib/a. Run them only if you trust these submodules."
+            )
         );
         assert_eq!(
             text("submodule-remove").as_deref(),
-            Some("Remove submodule runs 2 programs from lib/a. Run them only if you trust these submodules.")
+            Some(
+                "Remove submodule runs 2 programs from lib/a. Run them only if you trust these submodules."
+            )
         );
         assert_eq!(
             text("submodule-sync").as_deref(),
-            Some("Synchronize submodule URLs runs 2 programs from lib/a. Run them only if you trust these submodules.")
+            Some(
+                "Synchronize submodule URLs runs 2 programs from lib/a. Run them only if you trust these submodules."
+            )
         );
         for action in ["submodule-init", "submodules", ""] {
             assert_eq!(text(action), None, "{action}");
@@ -2225,14 +2353,22 @@ pub(crate) mod tests {
     #[test]
     fn an_unknown_run_action_shows_no_dialog_and_declines() {
         let fake = Fake::pressing(&[Press::Label("Run")]);
-        assert!(!confirm_run(&fake, Path::new(RUN_ROOT), "submodule-init", &paths(1), 1, 0));
+        assert!(!confirm_run(
+            &fake,
+            Path::new(RUN_ROOT),
+            "submodule-init",
+            &paths(1),
+            1,
+            0
+        ));
         assert!(fake.calls().is_empty());
     }
 
     #[test]
     fn the_run_confirmation_shows_the_contract_delta_12_text_with_run_and_a_cancel_default() {
         let lib = [format!(r"{RUN_ROOT}\lib\a"), format!(r"{RUN_ROOT}\lib\b")];
-        let confirmation = run_confirmation(Path::new(RUN_ROOT), UPDATE, &lib, 4, 0).expect("a known action");
+        let confirmation =
+            run_confirmation(Path::new(RUN_ROOT), UPDATE, &lib, 4, 0).expect("a known action");
         assert_eq!(
             confirmation.instruction.as_deref(),
             Some("Run the programs of these submodules?")
@@ -2318,7 +2454,14 @@ pub(crate) mod tests {
             0
         ));
         for press in CANCELS {
-            assert!(!confirm_run(&Fake::pressing(&[press]), root, UPDATE, &paths, 1, 0));
+            assert!(!confirm_run(
+                &Fake::pressing(&[press]),
+                root,
+                UPDATE,
+                &paths,
+                1,
+                0
+            ));
         }
     }
 
@@ -2426,6 +2569,8 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2460,6 +2605,8 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2493,6 +2640,8 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
@@ -2527,6 +2676,8 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(
@@ -2551,6 +2702,8 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         assert_eq!(startup_context(&settings, &contexts, Instant::now()), None);
@@ -2571,6 +2724,8 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            terminal: Default::default(),
+            fonts: Default::default(),
             background_fetch: Default::default(),
         };
         let chosen = restore_workspace(&settings, &contexts, Instant::now());
@@ -2805,10 +2960,11 @@ pub(crate) mod tests {
         );
     }
 
-    /// Feature 006 plan.md D17 and contract Δ3 `importDictionary`: the picker title names the language.
-    /// Cancel gives `None`, and a picker failure gives `PICKER_FAILED`. A path without a string form gives `INVALID_REQUEST`.
+    /// Feature 006 contract Δ3 `importDictionary` and feature 003 contract Δ3 `chooseCloneParent`: Cancel gives `None`,
+    /// and a picker failure gives `PICKER_FAILED`. A path without a string form or outside the channel rule gives `INVALID_REQUEST`.
     #[test]
-    fn the_dictionary_folder_picker_names_the_language_and_refuses_a_path_without_a_string_form() {
+    fn the_titled_folder_picker_gives_a_channel_path_of_any_route() {
+        let choose = |native: &Fake| choose_folder(native, "Title");
         let picked = |folder: PathBuf| Fake {
             folder: Some(folder),
             ..Fake::default()
@@ -2818,37 +2974,20 @@ pub(crate) mod tests {
             r"\\wsl.localhost\Ubuntu-26.04\home\u\uk",
         ] {
             let native = picked(PathBuf::from(folder));
-            assert_eq!(
-                choose_dictionary_folder(&native, "Ukrainian"),
-                Ok(Some(folder.to_string()))
-            );
+            assert_eq!(choose(&native), Ok(Some(folder.to_string())));
             assert_eq!(native.calls(), ["pick_titled_folder"]);
-            assert_eq!(
-                *native.titles.borrow(),
-                ["Choose the folder with the Ukrainian dictionary files"]
-            );
+            assert_eq!(*native.titles.borrow(), ["Title"]);
         }
-        assert_eq!(
-            choose_dictionary_folder(&Fake::default(), "Ukrainian"),
-            Ok(None)
-        );
+        assert_eq!(choose(&Fake::default()), Ok(None));
         let failed = Fake {
             pick_failure: Some(PICKER_FAILED),
             ..Fake::default()
         };
-        assert_eq!(
-            choose_dictionary_folder(&failed, "Ukrainian"),
-            Err(PICKER_FAILED)
-        );
+        assert_eq!(choose(&failed), Err(PICKER_FAILED));
         let lone = PathBuf::from(OsString::from_wide(&[0x43, 0x3a, 0x5c, 0xd800]));
         for folder in [lone, PathBuf::from("uk"), PathBuf::from(r"\\?\D:\uk")] {
             let native = picked(folder.clone());
-            assert_eq!(
-                choose_dictionary_folder(&native, "Ukrainian"),
-                Err(INVALID),
-                "{}",
-                folder.display()
-            );
+            assert_eq!(choose(&native), Err(INVALID), "{}", folder.display());
         }
     }
 
@@ -3032,8 +3171,11 @@ pub(crate) mod tests {
         };
         let full = "a".repeat(SAVE_TEXT_FILE_BYTES);
         assert_eq!(
-            save_text_file(&native, &json!({ "text": full, "suggestedName": SAVE_TEXT_FILE_NAME }))
-                .map(|v| v["result"].clone()),
+            save_text_file(
+                &native,
+                &json!({ "text": full, "suggestedName": SAVE_TEXT_FILE_NAME })
+            )
+            .map(|v| v["result"].clone()),
             Ok(json!("saved"))
         );
         assert_eq!(

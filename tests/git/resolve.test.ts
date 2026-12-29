@@ -323,7 +323,7 @@ caseTest(TASK, "FR-096: the exit code never decides; a tool that leaves the file
       const from = service.runner.calls.length;
       const done = await run(service, r, kept.workbenchToken);
       expect({ ...outcome(done), staged: done.result?.staged }).toEqual({ state: "failed", code: "GIT_FAILED", staged: false });
-      expect(service.runner.calls.slice(from).find((c) => c.environmentPolicy === "mergetool")!.exit!.exitCode).not.toBe(0);
+      expect(service.runner.calls.slice(from).find((c) => c.environmentPolicy === "mergetool")!.exit!.exitCode).toBeGreaterThan(0);
       const injected = await reviewed(service, r, "aa.txt", { action: "mergetool" });
       service.runner.inject.exit = (call) => (call.arguments.includes("mergetool") ? 0 : undefined);
       try {

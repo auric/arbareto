@@ -711,6 +711,31 @@ WP6 (T043 to T046), review of 205a70b (diff fef5c75..205a70b), fixes in f72b3b7,
 - Main risk: the memory of `git.exe` can make a 64 MiB bound unreachable.
 - Open decisions: U3 (the reuse of "Loading…"), U4 (the filter in JSC), and the renderer cache size.
 
+**Recycle Bin evidence status, 2026-12-20.** The Recycle Bin cases are unverified on every release, v0.1.0 to v0.1.8. They are the ignored cargo tests of `src-tauri/src/file_delete.rs` and the T012 cases of `tests/windows/delete-facts.test.ts`. The T027 part B run that holds them has no record. Part A ran on 2026-10-22. The Commit view Delete (Recycle Bin and permanent delete) ships since v0.1.0 without this evidence.
+
+- The 0.1.8 gate G3 (freeze #4 31bb570b, 2026-12-18) gave `delete-facts.test.ts` 3 pass, 0 fail, 0 skip. Its case "N1 to N11 and N3b" only prints `unverified` lines (`delete-facts.test.ts:173-185`). So this run is no Recycle Bin evidence.
+- T027 part B, T012 to T015, T047, T058, T063, and T064: Target 0.1.9 (user decision 2026-12-20). plan.md Constitution Check VI states the Recycle Bin result as not verified.
+
+**0.1.8 release gate (T105, SC-009), 2026-12-17 to 2026-12-19.** Source: local scratch `v018-gate`, folders `g3-6660f454` (freeze #3), `g3`, and `g4` (freeze #4).
+
+- Freeze #3 6660f454, G3 2026-12-17: `inspection-packaged.test.ts` gave 11 pass, 1 fail, 1 skip. The red case was the 012 T088 case: "page exception: SyntaxError: Unexpected token '??'" from `Runtime.evaluate` (`tests/windows/cdp.ts:319`).
+- In the 0.1.8 gate runs, the first diff of the packaged T105 case opened scrolled to the end once in 4 runs (tasks.md T105 note of 2026-12-18). Commit e0bb7500 makes `PatchView` wait for the Pierre worker pool (`PoolReady`). The cause is not proven.
+- Freeze #4 31bb570b, app copy `arbareto.exe` SHA-256 e9c7500d…, G3 2026-12-18: `inspection-packaged.test.ts` gave 12 pass, 0 fail, 1 skip. The skip is FR-028 N2 (no volume without a Recycle Bin). The T088, T090, T093, and T105 cases passed. One green run does not prove the T105 cause.
+- G4 (2026-12-18 and 2026-12-19): `inspection-perf.test.ts` gave 9 pass, 1 fail, 1 skip, as at the 0.1.7 gate. Q32 failed only at "SC-009 the permanent Delete of 1,000 files": p95 272 ms against 100 ms, max 312 ms against 500 ms. 001 T425 (WebView2 158) waives this miss.
+- The Q32 case threw at that window. So the 100,000-row sort step after it did not run. That step is the Untracked-section open, one input of 004 SC-007. SC-009 for the sort step is unverified on 0.1.8. The waiver covers the Delete window only.
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+
+**Post-release review, 2026-12-20.** orchestrator default 2026-12-20, rule 6. Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. The 005 part is the late commit e0bb7500: `PatchView.tsx` `PoolReady` (T105) and `CommitChanges.tsx`. Verdict: SHIP. Counts of the whole report: must-fix 0, should-fix 1, nit 0, suspicions 2.
+
+- One suspicion is in a 005 path: `PoolReady` can call `pool.initialize()` while the Pierre provider starts its own initialize. T139 holds it.
+- Verify-fixed of the early 2026-12-10 review: none for 005. The early review 026.md covers feature 026 only. Report in local scratch review-0118/026-late.md.
+- T140 stays open. The reviewer did not read the whole 005 scope of v0.1.7..v0.1.8.
+- 2026-12-27, Recycle Bin and permanent delete, T027 part B, Windows Sandbox. The five Recycle Bin tests of `file_delete.rs` gave 5 pass, 0 fail (run 20261227-034434). They print `OBSERVATION T012: N1 recycledPath is a file system path in $Recycle.Bin: true`. For N9, the names `x.` and `x ` each stay (`Kept`). They cover N1, N3 with a junction, N4, N9, and N11.
+- 2026-12-27, Packaged permanent delete, app copy `930f68e9c7a9…` of d6f5d709, tests of 5c9ec27d: 1 pass (run 20261227-032740). A folder with a nested repository is refused. Cancel changes nothing. Only the selected file goes, and a file that changed after the review stays. The Q12 case shows the Recycle Bin result in the package.
+- 2026-12-27, N5 and N7 have cases in `delete-facts.test.ts`. N6 and N10 have cargo tests. Not verified: a volume without a Recycle Bin (N2 and N3b), and the folder reveal (N8). The guest has no such volume, and its shell runs as another user. N3 with a folder symbolic link has no Recycle Bin record.
+- 2026-12-27, Review of the 0.1.8 code (T140). Read as code at b8182a0e on 2026-12-27, together with the parts that the earlier reviews left open. No finding is new in 0.1.9. Older findings for the next version: a slow open drops the text of the ignore editor. Edit .gitignore opens behind a panel. A save of the ignore editor marks old text as saved.
+
 ## Plan review 2026-10-21
 
 The independent plan review of 2026-10-21 found no Critical issue and three High issues in the Delete design. First, the `PreDeleteItem` check compares the held handle with itself and must compare the identity of `psiItem` instead. Second, the WSL `delete` and `replace` modes act by full path and must hold each folder through `chdir` with a device and inode check. Third, the held folder handles block the deepest-first folder removal. The review also found that a folder on the path can become a junction after it is emptied, so the FR-031 limit must name that case too. In the ignore preview, the `--no-index` self-check cannot agree with the shadow for a skip-worktree `.gitignore`. The fix is a typed limit or a self-check against the index-aware listings. The 2 MiB request bound needs base64 text, and the single-file patch read must keep only sections whose paths match exactly. The rest of the method is exact for the report cases, and it runs no repository program before trust approval. The blame and History diff commands are correct apart from two small fixes: `--inter-hunk-context=0` for the line map, and `config --type=path` for the ignore list.

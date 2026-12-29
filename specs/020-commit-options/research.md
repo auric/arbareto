@@ -67,11 +67,13 @@ Each section gives the authoritative Git signal for one operation: the exact arg
 - `--type=path` expands a leading `~` (probe: `~/t.txt` gave the home folder path). It leaves a relative path relative (probe: `sub/rel.txt` from a subfolder).
 - Base of a relative path: `git commit` runs with `RUN_SETUP`, so its working folder is the top of the worktree. Probe: an editor commit from a subfolder found `sub/rel.txt` and aborted only because the text was unchanged. Arbareto joins a relative value to the worktree root (FR-023).
 - Scopes `local` and `worktree` are repository-controlled. The 001 trust fingerprint covers only program keys (`valueShown`, `src/git-service/trust.ts`), so trust does not cover `commit.template`. A repository-scoped template therefore loads only on the explicit Start from template action, after the note shows its path and scope (FR-028). `global`, `system`, and `command` are the user's own, so they load automatically.
+- Amended 2026-12-24 (security review): a relative value of these scopes does not load automatically. The repository can ship the file as a link to a private file. The read then put the private text into an empty message box.
+- The rule is the absolute-path rule of the Git that printed the value. `isFixedPathname` (`src/git-service/sync-parsers.ts`) takes a raw configuration value, so it does not fit the printed value. Probe 2026-12-24, Git 2.55.0 in `Ubuntu-26.04`: `:(optional):(optional)~/x` printed `:(optional)~/x`, a relative path. `isFixedPathname` accepts that text. `~/x` and `%(prefix)/x` printed absolute paths.
 
 ## R7 Commit template file read
 
 - Windows: the 005 bounded read (`readBounded`, `src/git-service/read-steps.ts`, and the no-follow file fact as `src/git-service/ignore.ts` uses them, contract Δ6). The file fact must say "regular file". The size must be at most 64 KiB before and after the read.
-- WSL: the 005 WSL file fact with its bytes (contract Δ11), on the distro path that Git printed. The same type and size rules apply.
+- WSL: the `wslFiles` mode `template` in the distro (amended 2026-12-24, contract Δ6). The same type and size rules apply.
 - Typed reasons: `TEMPLATE_MISSING` (OS "not found"), `TEMPLATE_NOT_FILE` (file type other than regular), `TEMPLATE_TOO_LARGE`, `TEMPLATE_NOT_TEXT` (strict UTF-8 decode failure or NUL), `TEMPLATE_READ_FAILED` (every other OS error, with its error number).
 - Line ends: the text goes into a textarea, which keeps LF. CRLF becomes LF, as for typed text. The unchanged-template check (FR-027) compares the editor text with the text after that same conversion.
 
@@ -129,11 +131,42 @@ Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from
 - OBSERVATION T010: R8. `commit --file=t.txt` with the unchanged template text exited 0 and kept the `# c` line.
 - OBSERVATION T010: R12. `--fixup` with `-F -` exited 128. `--no-edit --fixup=<oid> --signoff --author=…` exited 0 with `GIT_EDITOR=false`; the message was `fixup! <subject>`, a blank line, and the sign-off. `--squash=<oid> --file=-` with empty input exited 0 with `squash! <subject>`. An unknown object ID exited 128. `merge-base --is-ancestor` gave 0 for an ancestor and 128 for a blob ID.
 - OBSERVATION T010: R4. A commit with `--no-verify` exited 0; no product argument array holds it (T013).
-- Open: the probes of R2 to R12 on Git 2.55 in `Ubuntu-26.04` (T011).
+- 2026-12-25, T011: the probes ran on Git 2.55.0 in `Ubuntu-26.04` (`commit-options-facts.test.ts`). They cover R2, R3, R5, R6, R8, R11, and R12. Every observation equals the expected value.
+- 2026-12-25, T010 and T011, the probes of R2, R6, and R12 that had no observation, on Git 2.56.0.windows.2 and Git 2.55.0 (`Ubuntu-26.04`). Both versions give equal results.
+  - OBSERVATION R2: `--signoff` on a message whose last trailer is the same sign-off exits 0 and keeps one copy.
+  - OBSERVATION R2 (open probe 3): when the last paragraph is no trailer block, `--signoff` adds a new block at the end, also when an earlier paragraph holds the same sign-off. `%(trailers)` prints only the new one.
+  - OBSERVATION R6: with `commit.template` = `tpl/rel.txt`, an editor commit from a subfolder loads the file at the top of the worktree. The unchanged text gives exit 1, and HEAD stays. A missing template gives exit 128.
+  - OBSERVATION R12: `--squash=<oid> --file=- --signoff --author=…` with input `extra` gives `squash! <subject>`, a blank line, `extra`, a blank line, and the sign-off.
 
 ### Contract gaps found during implementation
 
 - R7 on WSL: the shell serves `fileFacts` only below the registered roots, and a template path can lie anywhere in the distro. `readCommitTemplate` returns `unset` and `repositoryScoped` for a WSL repository, and refuses a load with `WORKBENCH_UNAVAILABLE`. T039 needs a distro read route for one file with its bytes.
+  - Closed 2026-12-24: the `wslFiles` mode `template` reads the file in the distro (contract Δ6). The shell only compares the path of the request, so the service cannot read another file.
+  - The mode has its own Perl text. The `wslFiles` text with `perlHead` holds 29,379 of the 32,767 command-line units. More text there would leave less room for the three root paths of each mode.
+  - Probe 2026-12-24, Git 2.55.0 in `Ubuntu-26.04` and Git for Windows 2.56.0: `:(optional)t.txt` gives exit 1 without output when the file is absent, and `t.txt` when it exists. The result is the same with and without `--show-scope --show-origin`. So an absent optional template is `unset` on both platforms.
+  - A template below `/mnt` can be read. It is one bounded read of a file that Git itself opens.
 - R7 on Windows: a template outside the registered roots has no no-follow shell fact either. The service opens the file once and takes the type and size from that handle (`fstat`), as Git follows a link too. A `\\.\` device path, or a `\\?\` path other than `\\?\<drive>:\` and `\\?\UNC\`, refuses with `TEMPLATE_NOT_FILE` before any open. Microsoft Learn "File path formats on Windows systems": those two `\\?\` forms name ordinary files.
 - Δ5 and Δ6 name `UNKNOWN_FORM`. No such code exists in `src/contracts/errors.ts`, so the reads use the existing `MALFORMED_GIT_OUTPUT`.
 - Δ5: a blank own message (only space, tab, CR, or LF) fails `CommitMessage`, so the picker leaves it out without a count. FR-021 counts only large and non-UTF-8 messages.
+
+## Post-release records (2026-12-20)
+
+- 2026-12-20, SC-002 and SC-008 not verified in 0.1.8: User Stories 1, 2, 3, 5, and 6 shipped in 0.1.8 (merge b422a725), but `tests/windows/commit-options-perf.test.ts` and `tests/wsl/commit-options-wsl.test.ts` do not exist. B1 to B3 were never measured, and the T011 WSL probes did not run. No waiver exists for 020; the 0.1.8 release record lists perf waivers only for 001, 008, 010, and 012 to 015. T011, T039, and T041 have Target 0.1.9 (user decision 2026-12-20). Update 2026-12-24: both files exist. The WSL file is green (T039), and the perf file has no run against an app (T041).
+- 2026-12-20, `readFixupTarget` in 0.1.8: commit 5bcc7ef1 registered `readFixupTarget` in the shell and the bridge, and 0.1.8 ships it with no renderer caller. The tasks.md header had moved it to 0.1.9; the correction note records this.
+- 2026-12-20, post-release review (orchestrator default 2026-12-20). Report in local scratch review-0118/016-019-020.md.
+  - Scope: `git diff v0.1.7 v0.1.8 -- src src-tauri`, the 020 files (merge b422a725; ccce6030, 5bcc7ef1, 44dd4b97). Static review, no runs.
+  - Verdict: ship. Counts for 020: must-fix 0, should-fix 0, nit 1 (N1, T046), suspicions 2. The template device-name suspicion is T047. The `identityRefusal` suspicion (`src/git-service/commit.ts:197-198` checks `git var GIT_AUTHOR_IDENT` also when Set author is on) is by design: spec.md line 206 keeps the 001 `git var` check by decision. It gets no task.
+  - Verify-fixed, early review 2026-12-10 (020): should-fix 1 (`commitIdentArgs` without `--encoding=UTF-8`) fixed; should-fix 2 (missing identity names the wrong key) fixed; should-fix 3 (contract text) fixed in part: (a), (b), (c), and (e) fixed, (d) not checked; nit 4 (`--is-ancestor` exit 1 only) kept as decided; nit 5 (`binding.push` unused) fixed; nit 6 (`\\?\` long path refused) fixed; nit 7 (empty `user.email`) now follows Git; nit 8 (`IDENTITY_MISSING` unused) not fixed (T046); nit 9 (surrogate split) fixed.
+  - Not read: `commit-review.ts` and `reconcile.ts` beyond the `optionCheck` call, `CommitTray.tsx` after line 560, `contracts/operations.md` beyond the cited grep lines, the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. 020 had no review task; T045 is added and stays open (Target: 0.1.9).
+- 2026-12-20, follow-up review (orchestrator default 2026-12-20). Report in local scratch review-0118/followup-A.md.
+  - Scope: the whole `CommitTray.tsx` diff, the `commit-review.ts` and `reconcile.ts` diffs, and `optionCheck`. Static review, no runs.
+  - Verdict: fix M1 first in 0.1.9 (already shipped). Counts for 020: must-fix 1 (M1, T036), should-fix 2 (S2, T048; S3, T049), nit 1 (N1, T050), suspicions 0.
+  - M1: Commit and push never sends `push: true`, so the FR-031 refusal never runs. This is the open T036 gap, not a regression. plan.md Constitution Check I now says "Not verified (v0.1.8)".
+  - Checked with no defect: the fixup check uses the `--is-ancestor` exit status. `optionCheck` runs only with sign-off or author, and a failed read gives unknown. The `STARTED_STATES` comment names a contract gap and a recorded choice.
+  - Still not read: `contracts/operations.md`, the test bodies, the regenerated JSON schemas, and the src-tauri Rust bodies. T045 stays open (Target: 0.1.9).
+- 2026-12-25, formal review of the 020 code on 9019e8c3 (T045), the test bodies and the T010 records included. Verdict: pass, nothing blocks the release.
+  - Fixed in ea32a0f6: an untouched template could be committed after a restart. A template could replace a stored draft. The template note showed during Amend.
+  - Fixed in c4db4593: the Replace question and the Earlier messages list stayed open after a worktree switch.
+- 2026-12-26, T038, the parallel Git group on 2f5b5842: 241 files, 4,388 pass, 0 fail, 8 skip. The same group gave the same counts on 9f2c8ee7.
+- 2026-12-26, T038, contracts on 2f5b5842: 11,569 pass, 1 fail. The fail was the check of the exported schema files. c8536d95 exports them again. That check has no new run yet.
+- 2026-12-26, T041, quiet PC, app copy `ca00c2d8…` of 0795ae82. B1 is met: p95 202.8 ms against 300 ms. B3 is met: p95 37.8 ms against 100 ms. B2 is missed: p95 421.5 ms against 150 ms, median 319.1 ms. No run on a later copy exists.

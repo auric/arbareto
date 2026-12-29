@@ -20,7 +20,7 @@ The dispatcher binds HEAD, the operation state, and the trust listing (`workbenc
 
 | Action | Bound facts |
 | --- | --- |
-| `reset` | `target`, `mode`, the tracked digest, `leave`, `gain`, `reflogOnly`, `forceNote`, `ignoredReplaced` |
+| `reset` | `target`, `mode`, the tracked digest, `leave`, `gain`, `reflogOnly`, `forceNote`, `ignoredReplaced`, a digest of the paths of the ignored files |
 | `create-tag` | `absent: true` (no `refs/tags/<name>`), the `signs` value of the selected kind |
 | `cherry-pick` | `parents`, `mainline`, `clean: true` |
 | `revert-commit` | `parents`, `mainline`, `clean: true` |
@@ -41,7 +41,7 @@ The dispatcher binds HEAD, the operation state, and the trust listing (`workbenc
 - `mainline`: an integer from 1 to 64 (`HISTORY_PARENTS_PER_COMMIT`). It must not exceed the parent count.
 - `leave`, `gain`, `reflogOnly`: the counts of `rev-list --count` (plan D4 read 4).
 - `forceNote`: `null`, or `{ trackingRef }` with the full name of the tracking ref that holds a commit that leaves.
-- `trackedChanges`: the count of `trackedStatus`.
+- `trackedChanges`: the count of `trackedStatus`. Hard also counts each changed assume-unchanged file, because `git status` hides it and Git overwrites it (0.1.9).
 - `ignoredReplaced`: the count of ignored files that Hard reset replaces. An ignored folder counts its files. It is 0 for Soft and Mixed.
 - `branch`: the full ref of the current branch, for example `refs/heads/main`. The cherry-pick and revert plans use the same form.
 - `from`: the object ID of the branch before the reset.

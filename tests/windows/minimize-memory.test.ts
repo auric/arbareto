@@ -19,9 +19,10 @@ import { arch, release } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, type Cdp } from "./cdp";
-import { appEnv, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { KINDS, median, perfMemory, type Kind, type Sample } from "./perf-memory";
 import { copyPerfFixture, ensurePerfFixture, PERF_M } from "./perf-fixtures";
 import { close, ControlType, find, findWindow, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, setWindowVisualState, windowVisualState, WindowVisualState, type Element } from "./uia";
@@ -41,6 +42,7 @@ const SAMPLE_WAIT_MS = 60_000;
 const OPEN_WAIT_MS = 300_000;
 const STEP_LIMIT_MS = 60_000;
 const FRAME_WAIT_MS = 30_000;
+const STATE_WAIT_MS = 10_000;
 // The page stops its frame recorder after this many frames.
 const MAX_FRAMES = 2_000;
 const OPEN_FOLDER = "Open folder… (Ctrl+O)";
@@ -75,14 +77,14 @@ function summary(samples: MemorySample[], name: string, fromMs: number, toMs: nu
 }
 
 describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state memory", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {
     for (const c of sockets) c.close();
     for (const app of owned) app.stop();
     close();
-  });
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
   // Windows paths ignore case. Callers fold both sides.
@@ -102,7 +104,7 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
     : !isAbsolute(outDir) ? `ARBARETO_MEMORY_OUT_DIR is not absolute: ${outDir}`
     : appData !== null && under(appData.toLowerCase(), outDir.toLowerCase()) ? `ARBARETO_MEMORY_OUT_DIR is inside ${appData}`
     : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip
     : outBad !== null ? outBad
@@ -128,6 +130,13 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
     return value;
   }
 
+  // SetWindowVisualState returns before the window has its new state.
+  async function windowState(win: Element, state: number): Promise<void> {
+    let last = windowVisualState(win);
+    for (const end = performance.now() + STATE_WAIT_MS; last !== state && performance.now() < end; last = windowVisualState(win)) await Bun.sleep(10);
+    if (last !== state) throw new Error(`the window did not reach the state ${state} within ${STATE_WAIT_MS} ms; last state ${last} (0 normal, 1 maximized, 2 minimized)`);
+  }
+
   test.skipIf(reason !== null)(
     "records the private bytes and private working set per process kind at idle, minimized, and restored",
     async () => {
@@ -149,7 +158,7 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
       };
       let win: Element | null = null;
       try {
-        await uia(app.pid, "Select Git", ControlType.Button, invoke);
+        await selectGit(app.pid);
         await uia(app.pid, "Use this Git", undefined, invoke);
         const c = await connectPage(port, MAX_WAIT_MS);
         sockets.add(c);
@@ -181,8 +190,8 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
         const title = await c.evaluate<string>("document.title");
         win = await findWindow(app.pid, title, MAX_WAIT_MS);
         setWindowVisualState(win, WindowVisualState.Minimized);
+        await windowState(win, WindowVisualState.Minimized);
         const minimized = await mark("minimized");
-        expect(windowVisualState(win)).toBe(WindowVisualState.Minimized);
         for (const at of MINIMIZED_POINTS_MS) {
           await Bun.sleep(Math.max(0, minimized + at - Date.now()));
           await mark(`minimized-${at / 1000}s`);
@@ -200,8 +209,8 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
         ).toBe(true);
         const restoreWall = wall();
         setWindowVisualState(win, WindowVisualState.Normal);
+        await windowState(win, WindowVisualState.Normal);
         const restored = await mark("restored");
-        expect(windowVisualState(win)).toBe(WindowVisualState.Normal);
         const first = await until<number | null>(c, "the first frame after the restore", `window.__t426.frames.find((t) => t >= ${restoreWall}) ?? null`, (v) => v !== null, FRAME_WAIT_MS);
         const page = await c.evaluate<{ framesBefore: number; visible: number | null }>(`(() => { const r = window.__t426; r.stop = true; return { framesBefore: r.frames.filter((t) => t < ${restoreWall}).length, visible: r.visible }; })()`);
         const restore = { restoreCallWall: restoreWall, firstFrameWall: first!, restoreToFrameMs: first! - restoreWall, visibleToFrameMs: page.visible === null ? null : first! - page.visible, framesBeforeRestore: page.framesBefore };
@@ -228,7 +237,7 @@ describe.skipIf(process.platform !== "win32")("T432 packaged minimized-state mem
 
         // Constitution VI: the evidence names the OS build and the WebView2 version.
         const browser = await c.send("Browser.getVersion");
-        const result = { task: TASK, app: { exe: installed!.exe, sha256: installed!.sha256 }, os: { release: release(), arch: arch() }, webView2: browser.product, repo: { fixture: PERF_M.name, top }, settledMs: settled, minimizedMs: minimized, restore, marks, phases, samples };
+        const result = { task: TASK, app: { exe: installed!.exe, sha256: installed!.sha256 }, os: { release: release(), arch: arch() }, webView2: browser.product, reducedMotion: c.reducedMotion, repo: { fixture: PERF_M.name, top }, settledMs: settled, minimizedMs: minimized, restore, marks, phases, samples };
         mkdirSync(outDir!, { recursive: true });
         const path = join(outDir!, `minimize-memory-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
         writeFileSync(path, `${JSON.stringify(result)}\n`, { flag: "wx" });

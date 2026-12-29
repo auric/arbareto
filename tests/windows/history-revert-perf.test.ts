@@ -12,10 +12,11 @@ import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:f
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, IPC_ORIGIN, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { b7Verdict, B7_MAX_MIB, B7_MEDIAN_MIB, fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
@@ -226,7 +227,7 @@ type RunReply = { state: string; code?: string; result?: { counts?: Record<strin
 describe.skipIf(process.platform !== "win32")("T046 packaged History revert budgets", () => {
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
-  // Tasks.md T079: a case that fails before `end()` must not leave its app for the next case. Bun 1.4.5 runs `afterAll` hooks in declaration order, so this one comes before the fixture root removal.
+  // Tasks.md T079: a case that fails before `end()` must not leave its app for the next case. Bun 1.5.0 runs `afterAll` hooks in declaration order, so this one comes before the fixture root removal.
   const stopOwned = async () => {
     for (const c of sockets) c.close();
     sockets.clear();
@@ -237,19 +238,17 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
       console.log(`STOPPED ${TASK}: ${app.pid}`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
   console.log(`OBSERVATION ${TASK}: the fixtures go below ${FIXTURE_ROOT}`);
 
-  // The installed 0.1.5 package does not hold feature 012, so the cases run only on an app-folder copy (tasks.md T049).
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason = installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
 
@@ -330,7 +329,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   async function session(label: string, repo: string, head: string, wsl = false): Promise<Session> {
     if (!wsl && (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith(".."))) throw new Error(`the repository is outside the fixture root: ${repo}`);
     // One app instance at a time (OS process records).
-    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    const left = processEntries().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
     const top = wsl ? null : g(repo, ["rev-parse", "--show-toplevel"]).trim();
     const shown = (v: string | null) => (top === null ? v !== null && v.startsWith(`${basename(repo)}, `) : v === `${basename(top)}, ${top}`);
@@ -340,7 +339,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     await uia(app.pid, "Use this Git", undefined, invoke);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
@@ -412,6 +411,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     const calls = s.ipc.calls();
     let next = calls.length;
     const rowReads = s.ipc.finished("read_history_rows").length;
+    const listings = s.ipc.finished("read_commit_changes").length;
     await press(s.c, "F5");
     // requests.ts `refresh`: only F5 sends `readWorkspace` with `refresh: true`. A change poll reply does not end this wait.
     let f5: IpcTiming | undefined;
@@ -420,12 +420,24 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
       if (performance.now() >= end) throw new Error(`F5 ${label}: no refresh read_workspace reply within ${STEP_LIMIT_MS} ms`);
     }
     const end = performance.now() + STEP_LIMIT_MS;
+    let viewId: string | undefined;
     for (let n = rowReads + 1; ; n++) {
       const call = (await s.ipc.wait("read_history_rows", n, Math.max(0, end - performance.now())))[n - 1]!;
       const reply = await s.ipc.body<{ result?: { target?: string; rows?: Record<string, unknown>[] } }>(call);
       const row = reply.result?.target === "found" && reply.result.rows?.length === 1 ? reply.result.rows[0]! : null;
-      if (row !== null && row.oid === kept && !("subject" in row) && !("textLimit" in row)) break;
+      if (row !== null && row.oid === kept && !("subject" in row) && !("textLimit" in row)) {
+        viewId = (await payloadOf<{ viewId: string }>(s, call))?.viewId;
+        break;
+      }
     }
+    // The file list keeps the old rows until the listing of the new view arrives (CommitChanges.tsx `useCommitChanges`).
+    for (let n = listings + 1; ; n++) {
+      const call = (await s.ipc.wait("read_commit_changes", n, Math.max(0, end - performance.now())))[n - 1]!;
+      const read = await payloadOf<{ viewId: string; oid: string }>(s, call);
+      // A `REPOSITORY_CHANGED` reply gives a second request.
+      if (read?.viewId === viewId && read?.oid === kept && ["succeeded", "limited"].includes((await s.ipc.body<{ state: string }>(call)).state)) break;
+    }
+    await s.c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
     await until<boolean>(s.c, `the refreshed state ${label}`, `(${working}) === ${js(label)} && ${selectedRow} === ${js(kept)} && ${SETTLED}`, (v) => v);
   }
   // Tasks.md T075: one Shift+click on row `n` marks the range with one file read (CommitChanges.tsx `events.click`, file-tree.ts `markIds`). Each Shift+Down sends one read and cancels the read before it.
@@ -463,7 +475,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
       await until<string | null>(s.c, `the selected commit ${short(oid)}`, selectedRow, (v) => v === oid);
     }
     await until<number>(s.c, "the file rows", `${fileRows}.length`, (v) => v > 0);
-    await focusOn(s.c, firstFile, "the first file row");
+    // The list is virtual and can stand at its end, so its first row in the DOM is not always its first file.
+    await focusOn(s.c, `document.querySelector('[data-section=changedFiles] [role=treeitem][tabindex="0"]')`, "the Tab stop of the file list");
     await press(s.c, "Home");
     await press(s.c, "Enter");
     if (n > 1 && click) await shiftClick(s, n);
@@ -472,6 +485,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
       // The list is virtual, so the marks count only the rows in the DOM. The modal title names the full count.
     }
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v);
+    // The fixture files are flat, so the marks are the rows 1 to `n`, and the focus is on row `n`. Lost marks fail here, before the action key.
+    await until<boolean>(s.c, `the marked rows 1 to ${n}`, `(() => { const at = (r) => Number(r.getAttribute('aria-posinset')); const rows = [...${fileRows}]; return rows.length > 0 && rows.every((r) => (r.getAttribute('aria-selected') === 'true') === (at(r) <= ${n})) && rows.includes(document.activeElement) && at(document.activeElement) === ${n}; })()`, (v) => v);
   }
   type Run = { busy: number; confirm: number; end: number; refresh: number; reply: RunReply; confirmAt: number; endAt: number };
   // The key, then the danger button. The modal title names the target count (plan.md D11).

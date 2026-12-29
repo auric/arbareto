@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { z } from "zod";
+import { isPathText } from "./absolute-path";
 import { CHANNEL_PATH_UNITS, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, IDENTIFIER_BYTES } from "./limits";
 import { NATIVE } from "./native-path";
 
@@ -50,6 +51,7 @@ export const OPERATION_NAMES = [
   "chooseSyncPath",
   "clearSyncPath",
   "launchPuttygen",
+  "chooseCloneParent",
   // Feature 004 contract Δ1.
   "readBranches",
   "readWorktrees",
@@ -97,6 +99,11 @@ export const OPERATION_NAMES = [
   "readCommandLog",
   "clearCommandLog",
   "saveTextFile",
+  "openTerminal",
+  "openRepositoryFolder",
+  "readToolSettings",
+  "setTerminal",
+  "setFonts",
   // Feature 020 contract Δ4 to Δ7.
   "readCommitIdentity",
   "readEarlierMessages",
@@ -119,6 +126,9 @@ export const OPERATION_NAMES = [
   "readWorkingFile",
   // Feature 016 contract Δ3.
   "readCompareChanges",
+  // Feature 018 contract Δ1 and Δ3.
+  "reviewPullRequest",
+  "openPullRequest",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -137,7 +147,7 @@ export const MUTATIONS: readonly OperationName[] = MUTATION_NAMES;
 export const MutationKind = z.enum(["applyHunk", "applyFile", "commit", "updateSubmodules", "sync", "workbench", "applyFiles"]);
 
 // Contract §3: the shell answers these natively and never forwards them to the service.
-// The shell forwards `openRecentRepository` as `restoreWorkspace`, so the service never gets that name.
+// The shell forwards `openRecentRepository` as `restoreWorkspace` and `openPullRequest` as `reviewPullRequest`, so the service never gets those names.
 export const SHELL_ONLY: readonly OperationName[] = [
   "requestClose",
   "currentSession",
@@ -151,6 +161,7 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "chooseSyncPath",
   "clearSyncPath",
   "launchPuttygen",
+  "chooseCloneParent",
   // Feature 004 contract Δ1.
   "setSwitchChoice",
   "chooseWorktreeFolder",
@@ -163,8 +174,13 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "readUpdateStatus",
   "setUpdateCheck",
   "saveTextFile",
+  "readToolSettings",
+  "setTerminal",
+  "setFonts",
   // Feature 027 contract Δ2.
   "setBackgroundFetch",
+  // Feature 018 contract Δ3.
+  "openPullRequest",
 ];
 
 // Contract §2: UUID-shaped ASCII identifiers.
@@ -199,7 +215,7 @@ export const ChannelPath = z
   .max(CHANNEL_PATH_UNITS)
   .regex(/^[^\u0000]*$/)
   // zod `max` and JSON Schema `maxLength` count code points. This check counts the UTF-16 units.
-  .refine((value) => value.length <= CHANNEL_PATH_UNITS && value.isWellFormed() && NATIVE.isAbsolute(value));
+  .refine((value) => isPathText(value, NATIVE.isAbsolute));
 export const isChannelPath = (value: unknown): value is string => ChannelPath.safeParse(value).success;
 
 // Data-model §7 `phase`.

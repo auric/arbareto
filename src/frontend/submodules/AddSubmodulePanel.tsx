@@ -43,8 +43,12 @@ export function AddSubmodulePanel({ phase, refusal, blockedReason, running, open
     setLast(refusal);
     setShown(refusal);
   }
-  const urlField = useRef<HTMLInputElement>(null);
-  useEffect(() => urlField.current?.focus(), []);
+  const fields = useRef<Partial<Record<"url" | "path" | "branch", HTMLInputElement | null>>>({});
+  useEffect(() => fields.current.url?.focus(), []);
+  // A screen reader reads the refusal with the focused field. A refusal with no field goes to the live region.
+  useEffect(() => {
+    if (refusal?.field != null) fields.current[refusal.field]?.focus();
+  }, [refusal]);
 
   const locked = phase.kind !== "idle";
   const reason =
@@ -59,7 +63,7 @@ export function AddSubmodulePanel({ phase, refusal, blockedReason, running, open
     set(event.target.value);
     setShown(null);
   };
-  const field = (name: "url" | "path" | "branch", label: string, value: string, set: (value: string) => void, ref?: typeof urlField) => {
+  const field = (name: "url" | "path" | "branch", label: string, value: string, set: (value: string) => void) => {
     const own = shown !== null && shown.field === name;
     return (
       <div className="grid grid-cols-[minmax(140px,max-content)_minmax(0,420px)] items-start gap-x-4">
@@ -68,7 +72,7 @@ export function AddSubmodulePanel({ phase, refusal, blockedReason, running, open
         </label>
         <div className="flex min-w-0 flex-col gap-1">
           <input
-            ref={ref}
+            ref={(input) => void (fields.current[name] = input)}
             id={ids[name]}
             spellCheck={false}
             autoComplete="off"
@@ -96,11 +100,15 @@ export function AddSubmodulePanel({ phase, refusal, blockedReason, running, open
       closeLabel={S.addPanelClose}
       primary={{ label: S.addConfirm, reason, quiet: running && !locked, onRun: () => onSubmit({ url, path, branch: branch === "" ? null : branch }) }}
       opener={opener}
-      onClose={phase.kind === "running" ? onStop : onClose}
+      onClose={onClose}
+      onStop={phase.kind === "running" ? onStop : undefined}
     >
-      {field("url", S.fieldUrl, url, setUrl, urlField)}
+      {field("url", S.fieldUrl, url, setUrl)}
       {field("path", S.fieldPath, path, setPath)}
       {field("branch", S.fieldBranch, branch, setBranch)}
+      <p role="status" data-slot="add-refusal" className="sr-only">
+        {shown?.field === null ? shown.text : null}
+      </p>
       {phase.kind === "running" && phase.percent !== null ? (
         <p role="status" data-slot="add-percent" className="num">
           {S.progressPercent(phase.percent)}

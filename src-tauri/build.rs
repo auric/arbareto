@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "choose_sync_path",
     "clear_sync_path",
     "launch_puttygen",
+    "choose_clone_parent",
     "read_branches",
     "read_worktrees",
     "read_git_settings",
@@ -88,6 +89,11 @@ const COMMANDS: &[&str] = &[
     "read_command_log",
     "clear_command_log",
     "save_text_file",
+    "open_terminal",
+    "open_repository_folder",
+    "read_tool_settings",
+    "set_terminal",
+    "set_fonts",
     "read_commit_identity",
     "read_earlier_messages",
     "read_commit_template",
@@ -102,6 +108,8 @@ const COMMANDS: &[&str] = &[
     "search_files",
     "read_working_file",
     "read_compare_changes",
+    "review_pull_request",
+    "open_pull_request",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

@@ -40,6 +40,7 @@ export function RevertConfirm({ plan, hidden = 0, onConfirm, onCancel, finalFocu
 
 export type AlertConfirmProps = {
   title: string;
+  /** The dialog description. Null: no description here, and `children` can hold one. */
   body: ReactNode;
   /** Feature 011 plan.md D2: content after the body, such as a commit list. */
   children?: ReactNode;
@@ -74,13 +75,13 @@ export function AlertConfirm({ title, body, children, paths, more, notices, butt
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-0 p-0 sm:max-w-lg">
         <div className="flex items-start gap-2 px-4 pt-4 pb-2">
           <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} aria-hidden="true" className="mt-0.5 size-(--icon-size) shrink-0 text-removed" />
-          <DialogTitle className="text-sm/5 font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
+          <DialogTitle className="text-sm leading-[calc(20px+var(--grow))] font-semibold [overflow-wrap:anywhere]">{title}</DialogTitle>
         </div>
         <div className="flex flex-col gap-2 px-4 pb-3">
-          <DialogDescription className="text-xs/relaxed text-foreground">{body}</DialogDescription>
+          {body === null ? null : <DialogDescription className="text-xs/relaxed text-foreground">{body}</DialogDescription>}
           {children}
           {paths === null ? null : (
-            <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+            <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[calc(18px+var(--grow))] select-text">
               {paths.map((path) => (
                 <li key={path} className="break-all">
                   {pathText(path)}

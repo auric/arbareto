@@ -6,12 +6,14 @@
 // Control: pass `HEAD` for both choices; the "Return to the start" case must fail.
 
 import { expect } from "bun:test";
+import { existsSync } from "node:fs";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { gitOut, gitRun, type GitHost } from "./remote-fixtures";
+import { gitOut, gitPaths, gitRun, type GitHost } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
-import { hostFor, refreshIndex, TIMEOUT_MS, withSync } from "./sync-harness";
+import { hostFor, native, refreshIndex, register, TIMEOUT_MS, withSync } from "./sync-harness";
+import { logHooks } from "./workbench-fixtures";
 import { approved, bisectShape, bisectSteps, L, linear, outcome, repoState, review, run, SHELL, state, unavailable } from "./bisect-harness";
 
 for (const module of ["bisect", "workbench-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -64,6 +66,27 @@ describeGit("bisect stop (T042)", () => {
     });
   }, TIMEOUT_MS);
 
+  caseTest(TASK, "a Stop that names another bisect gives STALE_REVIEW bisect-changed and keeps the marks; the current one stops", SHELL, async () => {
+    const h = hostFor("t042-other");
+    const f = linear(h, "l16", 16, 9);
+    gitRun(h, f.repo, ["bisect", "start", f.tip, f.root]);
+    await withSync("t042-other", async (service) => {
+      const r = await approved(service, f.repo);
+      const shown = await state(service, r);
+      gitRun(h, f.repo, ["bisect", "reset"]);
+      gitRun(h, f.repo, ["bisect", "start", f.c.c9!, f.root]);
+      const now = await state(service, r);
+      const before = repoState(h, f.repo);
+      for (const expected of [{ head: shown.head, bad: shown.bad }, { head: now.head, bad: shown.bad }, { head: shown.head, bad: now.bad }]) {
+        const stale = await review(service, r, { action: "bisect-stop", stay: false, expect: expected });
+        expect<unknown>({ ...outcome(stale), result: stale.result }).toEqual({ state: "failed", code: "STALE_REVIEW", result: { reason: "bisect-changed" } });
+      }
+      expect(repoState(h, f.repo)).toEqual(before);
+      const done = await run(service, r, { action: "bisect-stop", stay: false, expect: { head: now.head, bad: now.bad } });
+      expect({ ...outcome(done), s: done.result!.bisect.state }).toEqual({ state: "succeeded", code: undefined, s: "none" });
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "research.md R7: Stop with a lone BISECT_LOG equals git bisect reset on a copy, and the fresh state is none", SHELL, async () => {
     const h = hostFor("t042-log-only");
     const f = linear(h, "log-only", 8, 5);
@@ -97,5 +120,25 @@ describeGit("bisect stop (T042)", () => {
         expect(bisectShape(h, f.repo).bisectFiles).toEqual([]);
       }
     });
+  }, TIMEOUT_MS);
+
+  // `git bisect reset` runs the repository hooks, so the review needs the workbench approval (001 FR-025).
+  caseTest(TASK, "FR-041: without the workbench approval each Stop choice refuses with TRUST_REQUIRED, runs no step and no hook, and changes nothing", SHELL, async () => {
+    const h = hostFor("t042-trust");
+    const f = linear(h, "trust", 8, 5);
+    gitRun(h, f.repo, ["bisect", "start", f.tip, f.root]);
+    const log = `${h.root}/hooks.log`;
+    logHooks(gitPaths(h, f.repo, ["hooks"])[0]!, log);
+    const before = repoState(h, f.repo);
+    await withSync("t042-trust", async (service) => {
+      const r = await register(service, f.repo);
+      expect((await service.readTrust(r.repositoryId)).result!.approvalRequired.workbench).toBe(true);
+      for (const stay of [false, true]) {
+        const response = await review(service, r, { action: "bisect-stop", stay });
+        expect<unknown>({ stay, ...outcome(response), result: response.result }).toEqual({ stay, state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } });
+      }
+      expect({ steps: bisectSteps(service), log: existsSync(native(log)) }).toEqual({ steps: [], log: false });
+    });
+    expect(repoState(h, f.repo)).toEqual(before);
   }, TIMEOUT_MS);
 });

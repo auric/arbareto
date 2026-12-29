@@ -11,7 +11,7 @@ import { EnvironmentPolicy, MutationReply, ProcessReply, ProcessRequest, ShellSi
 import { BACKGROUND_PAUSE_REASONS, BACKGROUND_SKIP_REASONS, NativeFirstEnvelope, ServiceEvent, SyncSettingsResult, validateRequest } from "../../src/contracts/envelope";
 import { BACKGROUND_MINUTES_DEFAULT, BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, BACKGROUND_YIELD_MS, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, SYNC_REMOTES } from "../../src/contracts/limits";
 import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
-import { backgroundSeams, boundFailures, createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, validMinutes, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
+import { backgroundSeams, boundFailures, createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
 import { backgroundFetchArgs, fetchArgs, remoteUrlArgs } from "../../src/git-service/sync-commands";
 import type { ConfigEntry } from "../../src/git-service/trust";
 import { printOrigin } from "../origin";
@@ -63,11 +63,6 @@ describe("Δ4 and Δ7", () => {
 
   test("BACKGROUND_YIELD_MS is 5,000", () => {
     expect(BACKGROUND_YIELD_MS).toBe(5_000);
-  });
-
-  test("data-model §1: minutes are whole numbers from 5 to 1,440", () => {
-    expect([5, 15, 1_440].map(validMinutes)).toEqual([true, true, true]);
-    expect([4, 1_441, 5.5, "15", null, Number.NaN].map(validMinutes)).toEqual([false, false, false, false, false, false]);
   });
 });
 
@@ -251,6 +246,18 @@ describe("data-model §2 schedule", () => {
     expect(s.entry?.due).toBe(30 * MIN);
   });
 
+  test("the interval counts from the end of a fetch, not from its start", async () => {
+    const { clock, s } = make((self) => {
+      void clock.advance(2 * MIN);
+      self.fetchEnded("r1");
+      return "done";
+    });
+    s.configure(on);
+    s.setTarget("r1");
+    await clock.advance(15 * MIN);
+    expect(s.entry?.due).toBe(32 * MIN);
+  });
+
   test("a new interval counts from the same base", async () => {
     const { clock, runs, s } = make();
     s.configure(on);
@@ -305,6 +312,35 @@ describe("data-model §2 schedule", () => {
     await clock.advance(15 * MIN);
     await Bun.sleep(0);
     expect([ends, s.entry?.waitVisible, s.entry?.due]).toEqual([["hidden", "done"], false, 30 * MIN]);
+  });
+
+  // T065. Control mutation: remove the `catch` of `run`.
+  test("an attempt that throws gives no rejection, and the next attempt comes one interval later", async () => {
+    const clock = fakeClock();
+    const runs: number[] = [];
+    const s = createBackgroundSchedule({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      attempt: async () => {
+        runs.push(clock.now());
+        if (runs.length === 1) throw new Error("attempt failed");
+        return "done";
+      },
+    });
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => void rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    try {
+      s.configure(on);
+      s.setTarget("r1");
+      await clock.advance(15 * MIN);
+      await Bun.sleep(0);
+      expect([rejections, s.entry?.due, clock.pending()]).toEqual([[], 30 * MIN, 1]);
+      await clock.advance(15 * MIN);
+      expect(runs).toEqual([15 * MIN, 30 * MIN]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
   });
 
   test("a new target during a running attempt gets its timer when the attempt ends", async () => {
@@ -459,7 +495,7 @@ describe("Δ1 to Δ4 frames and operations", () => {
       expect({ wrong, valid: ServiceEvent.safeParse(wrong).success }).toEqual({ wrong, valid: false });
     // Each service result reason is a contract reason.
     const reasons: BackgroundResult["reason"][] = [...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS];
-    expect(reasons.length).toBe(13);
+    expect(reasons.length).toBe(14);
   });
 
   test("G7 (user decision 2026-12-14): a failed event lists 1 to SYNC_REMOTES failures; the top-level fields equal the first", () => {

@@ -16,13 +16,13 @@ import { createOperationRegistry } from "../../src/git-service/operations";
 import { createRegistrations } from "../../src/git-service/registration";
 import { createWorkspaceReader } from "../../src/git-service/status";
 import { createTrust } from "../../src/git-service/trust";
-import { watchWorkspace } from "../../src/git-service/watch";
+import { watchWorkspace, worktreePath } from "../../src/git-service/watch";
 import { printOrigin } from "../origin";
 import type { CallMatch, RecordedCall } from "./bun-runner";
 import { FIXTURE_ROOT, ownedGit, serviceEnv, useFixtureRoot, type OwnedGitOptions } from "./fixture-root";
 import { buildF02, buildF18, put, type Built } from "./fixtures";
 import { GIT } from "./git-binary";
-import { caseTest, once, openService, withFsCalls, type OpenOptions, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
+import { caseTest, once, openService, RESPONSE_WAIT_MS, withFsCalls, type OpenOptions, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
 
 printOrigin("../../src/git-service/watch.ts", import.meta.dir);
 
@@ -35,8 +35,6 @@ const HINT_BUDGET_MS = 2_000;
 const DEBOUNCE_MS = 100;
 // The quiet time before a change, so the events of earlier steps have given their hint.
 const SETTLE_MS = 3 * DEBOUNCE_MS;
-// Timers fire on whole milliseconds, so a debounce timer can end up to 1 ms before its nominal time.
-const TIMER_SLACK_MS = 1;
 // T088 decision E5: the longest wait from the first event that no hint delivered yet.
 const MAX_WAIT_MS = 1000;
 
@@ -128,17 +126,41 @@ const fakeWatchDirectory = (name: string) => {
   return directory;
 };
 
-// Makes one change after a quiet time and returns the time from the change to the next hint.
-async function hintAfter(hints: number[], what: string, change: () => void): Promise<number> {
+// The time of each hint of one watch, when an event comes at each time of `events`. All times are whole milliseconds of the fake timers, so the load of the PC changes no gap.
+async function hintTimes(name: string, events: readonly number[]): Promise<number[]> {
+  const hints: number[] = [];
+  await withFakeWatch(async (fakes) => {
+    const directory = fakeWatchDirectory(name);
+    jest.useFakeTimers();
+    try {
+      let now = 0;
+      const stop = watchWorkspace([directory], () => hints.push(now));
+      try {
+        for (const end = events.at(-1)! + 2 * MAX_WAIT_MS; now < end; ) {
+          if (events.includes(now)) fakes[0]!.emit("change", "change", "watched.txt");
+          now += 1;
+          jest.advanceTimersByTime(1);
+        }
+      } finally {
+        stop();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  return hints;
+}
+
+// Makes one change after a quiet time and waits for the next hint. The fake timer cases prove the debounce and the maximum wait. Task T168 measures the 2 seconds of spec SC-007.
+async function hintAfter(hints: number[], what: string, change: () => void): Promise<void> {
   await Bun.sleep(SETTLE_MS);
   const count = hints.length;
   change();
   const changedAt = performance.now();
   while (hints.length <= count) {
-    if (performance.now() - changedAt > HINT_BUDGET_MS) throw new Error(`${what}: no watcher hint within ${HINT_BUDGET_MS} ms`);
+    if (performance.now() - changedAt > RESPONSE_WAIT_MS) throw new Error(`${what}: no watcher hint within ${RESPONSE_WAIT_MS} ms`);
     await Bun.sleep(5);
   }
-  return hints[count]! - changedAt;
 }
 
 describe("watcher hints (L, real files)", () => {
@@ -154,12 +176,12 @@ describe("watcher hints (L, real files)", () => {
   for (const [label, change] of CHANGES_OF_F18) {
     caseTest(
       TASK,
-      `F18 files: ${label} gives a watcher hint within ${HINT_BUDGET_MS} ms`,
+      `F18 files: ${label} gives a watcher hint`,
       [],
       async () => {
         const repo = repoOf(buildF18(gitPath(), `t075-watch-${label.replaceAll(" ", "-")}`, "files"));
         await watching(watchedDirectories(repo), async (hints) => {
-          expect(await hintAfter(hints, label, () => change(repo))).toBeLessThanOrEqual(HINT_BUDGET_MS);
+          await hintAfter(hints, label, () => change(repo));
         });
       },
       TIMEOUT_MS,
@@ -168,43 +190,28 @@ describe("watcher hints (L, real files)", () => {
 
   caseTest(
     TASK,
-    `F18 reftable: a commit in the main worktree and a branch switch in the linked worktree each give the linked worktree watcher a hint within ${HINT_BUDGET_MS} ms`,
+    `F18 reftable: a commit in the main worktree and a branch switch in the linked worktree each give the linked worktree watcher a hint`,
     [],
     async () => {
       const built = buildF18(gitPath(), "t075-watch-reftable", "reftable");
       const main = repoOf(built);
       const wt = join(built.root, "wt");
       await watching(watchedDirectories(wt), async (hints) => {
-        expect(await hintAfter(hints, "commit in the main worktree", () => git(main, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "t075"]))).toBeLessThanOrEqual(HINT_BUDGET_MS);
-        expect(await hintAfter(hints, "branch switch in the linked worktree", () => git(wt, ["symbolic-ref", "HEAD", "refs/heads/loose"]))).toBeLessThanOrEqual(HINT_BUDGET_MS);
+        await hintAfter(hints, "commit in the main worktree", () => git(main, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "t075"]));
+        await hintAfter(hints, "branch switch in the linked worktree", () => git(wt, ["symbolic-ref", "HEAD", "refs/heads/loose"]));
       });
     },
     TIMEOUT_MS,
   );
 
+  // Contract §8 "Watcher hints": the debounce is trailing. 15 events 20 ms apart take 280 ms, so a watcher without a trailing debounce gives an earlier hint.
   caseTest(
     TASK,
-    `watcher hints debounce for ${DEBOUNCE_MS} ms: changes with gaps below ${DEBOUNCE_MS} ms give one hint, at least ${DEBOUNCE_MS} ms after the last change`,
+    `watcher hints debounce for ${DEBOUNCE_MS} ms: changes with gaps below ${DEBOUNCE_MS} ms give one hint, ${DEBOUNCE_MS} ms after the last change`,
     [],
     async () => {
-      const repo = repoOf(buildF18(gitPath(), "t075-debounce-burst", "files"));
-      // 15 writes 20 ms apart take 300 ms, three debounce times. A watcher without a trailing debounce gives more than one hint.
-      const writes = 15;
-      const gapMs = DEBOUNCE_MS / 5;
-      await watching(watchedDirectories(repo), async (hints) => {
-        await Bun.sleep(SETTLE_MS);
-        const count = hints.length;
-        let last = 0;
-        for (let i = 0; i < writes; i++) {
-          writeFileSync(join(repo, "watched.txt"), `burst ${i}\n`);
-          last = performance.now();
-          await Bun.sleep(gapMs);
-        }
-        await Bun.sleep(HINT_BUDGET_MS);
-        expect(hints.length - count).toBe(1);
-        expect(hints[count]! - last).toBeGreaterThanOrEqual(DEBOUNCE_MS - TIMER_SLACK_MS);
-        expect(hints[count]! - last).toBeLessThanOrEqual(HINT_BUDGET_MS);
-      });
+      const last = 14 * 20;
+      expect(await hintTimes("t075-debounce-burst", Array.from({ length: 15 }, (_, i) => i * 20))).toEqual([last + DEBOUNCE_MS]);
     },
     TIMEOUT_MS,
   );
@@ -214,16 +221,7 @@ describe("watcher hints (L, real files)", () => {
     `watcher hints debounce for ${DEBOUNCE_MS} ms: two changes ${6 * DEBOUNCE_MS} ms apart give one hint each`,
     [],
     async () => {
-      const repo = repoOf(buildF18(gitPath(), "t075-debounce-apart", "files"));
-      await watching(watchedDirectories(repo), async (hints) => {
-        await Bun.sleep(SETTLE_MS);
-        const count = hints.length;
-        writeFileSync(join(repo, "watched.txt"), "first\n");
-        await Bun.sleep(6 * DEBOUNCE_MS);
-        writeFileSync(join(repo, "watched.txt"), "second\n");
-        await Bun.sleep(HINT_BUDGET_MS);
-        expect(hints.length - count).toBe(2);
-      });
+      expect(await hintTimes("t075-debounce-apart", [0, 6 * DEBOUNCE_MS])).toEqual([DEBOUNCE_MS, 7 * DEBOUNCE_MS]);
     },
     TIMEOUT_MS,
   );
@@ -332,33 +330,9 @@ describe("watcher hints (L, real files)", () => {
     "T088",
     `events every 50 ms for 3 s give hints at most ${MAX_WAIT_MS} ms apart (T088 decision E5: a maximum wait from the first undelivered event)`,
     [],
-    () =>
-      withFakeWatch(async (fakes) => {
-        const directory = fakeWatchDirectory("t088-max-wait");
-        jest.useFakeTimers();
-        try {
-          // The test clock: whole milliseconds since the first event. Each step advances the fake timers by 1 ms.
-          let now = 0;
-          const hints: number[] = [];
-          const stop = watchWorkspace([directory], () => hints.push(now));
-          try {
-            while (now < 3000) {
-              if (now % 50 === 0) fakes[0]!.emit("change", "change", "watched.txt");
-              now += 1;
-              jest.advanceTimersByTime(1);
-            }
-            for (let i = 0; i < 2 * DEBOUNCE_MS; i++) {
-              now += 1;
-              jest.advanceTimersByTime(1);
-            }
-            expect(hints).toEqual([MAX_WAIT_MS, 2 * MAX_WAIT_MS, 3 * MAX_WAIT_MS]);
-          } finally {
-            stop();
-          }
-        } finally {
-          jest.useRealTimers();
-        }
-      }),
+    async () => {
+      expect(await hintTimes("t088-max-wait", Array.from({ length: 60 }, (_, i) => i * 50))).toEqual([MAX_WAIT_MS, 2 * MAX_WAIT_MS, 3 * MAX_WAIT_MS]);
+    },
     TIMEOUT_MS,
   );
 
@@ -389,7 +363,7 @@ describe("watcher hints (L, real files)", () => {
 
   caseTest(
     "T088",
-    `a change keeps the watch, and removing the watched directories gives a lost hint within ${HINT_BUDGET_MS} ms`,
+    `a change keeps the watch, and removing the watched directories gives a lost hint`,
     [],
     async () => {
       const repo = repoOf(buildF18(gitPath(), "t088-removed", "files"));
@@ -406,7 +380,40 @@ describe("watcher hints (L, real files)", () => {
         rmSync(repo, { recursive: true, force: true });
         const removedAt = performance.now();
         while (!hints.includes(true)) {
-          if (performance.now() - removedAt > HINT_BUDGET_MS) throw new Error(`no lost hint within ${HINT_BUDGET_MS} ms`);
+          if (performance.now() - removedAt > RESPONSE_WAIT_MS) throw new Error(`no lost hint within ${RESPONSE_WAIT_MS} ms`);
+          await Bun.sleep(5);
+        }
+      } finally {
+        stop();
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  // Bun 1.5.0 on Windows names a removed watched root with its absolute path (T435 check 2a).
+  test("an absolute name or the root itself gives no worktree path, and a native relative name gives a `/` path", () => {
+    const root = join(FIXTURE_ROOT, "t435-names");
+    expect(worktreePath(root, [], root)).toBeNull();
+    expect(worktreePath(root, [], join("sub", "a.txt"))).toBe("sub/a.txt");
+  });
+
+  caseTest(
+    "T435",
+    `moving the watched root away gives a lost hint`,
+    [],
+    async () => {
+      const root = fakeWatchDirectory("t435-moved");
+      const moved = `${root}-away`;
+      const hints: boolean[] = [];
+      const stop = watchWorkspace([root], (lost) => hints.push(lost));
+      try {
+        await Bun.sleep(SETTLE_MS);
+        renameSync(root, moved);
+        // Bun 1.5.0 reports no error for a moved root, so only the identity check of the next event finds the loss.
+        writeFileSync(join(moved, "after-move.txt"), "t435\n");
+        const movedAt = performance.now();
+        while (!hints.includes(true)) {
+          if (performance.now() - movedAt > RESPONSE_WAIT_MS) throw new Error(`no lost hint within ${RESPONSE_WAIT_MS} ms; hints ${JSON.stringify(hints)}`);
           await Bun.sleep(5);
         }
       } finally {
@@ -790,6 +797,9 @@ describe("change check with suppressed hints (contract §8 \"Change check\")", (
       },
       false,
     ],
+    // Feature 024 T094: this start changes neither HEAD nor the index.
+    ["a bisect start", (repo) => git(repo, ["bisect", "start"]), false],
+    ["a bisect log change", (repo) => writeFileSync(join(repo, ".git", "BISECT_LOG"), "git bisect start\n"), false],
   ];
 
   for (const [label, change, moves] of TUPLE_CHANGES) {
@@ -820,6 +830,8 @@ describe("change check with suppressed hints (contract §8 \"Change check\")", (
         const built = buildF18(gitPath(), "t088-new-candidate", "files");
         const repo = repoOf(built);
         const { repositoryId } = await service.register(repo);
+        // The include below needs an approval (contract §7).
+        expect((await service.approveTrust(repositoryId)).state).toBe("succeeded");
         await read(service, repositoryId, FULL);
         // The first listing names every candidate file first.
         expect(ranFullRead((await read(service, repositoryId, CHANGES)).calls)).toBe(true);

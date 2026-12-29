@@ -25,7 +25,8 @@ const { mountHistory, row, files, key, clickWith, menu, menuItems, historyBody, 
 const workbench = await import("../../src/frontend/app/Workbench");
 const { openFiles, shownDiff, diffBody } = await import("./revert-fake");
 const { entry } = await import("./commit-fake");
-const { unmountAll, mountWorkbench, click: clickFake, createWorld, refList, menuItem: syncMenuItem } = await import("./sync-fake");
+const { unmountAll, warmWorkbench, mountWorkbench, click: clickFake, createWorld, refList, menuItem: syncMenuItem } = await import("./sync-fake");
+await warmWorkbench(workbench);
 const { view: remotesView, remote: remoteRow } = await import("./remotes-fake");
 const { RUNNING_REASON } = await import("../../src/frontend/components/running-tooltip");
 const { menuWorld, A, B, C } = await import("./commit-menu-fake");
@@ -114,7 +115,8 @@ describe("History row menu (spec FR-049, FR-053)", () => {
     await key(menu()!, "Escape");
     await key(row("a.txt"), "ContextMenu");
     expect(groupLabels()).toEqual([...GROUPS_013, DESTRUCTIVE_ONE]);
-  });
+    // The case mounts the Workbench and opens three menus: 2 s of work, and 5.8 s on a busy computer, above the 5 s Bun default.
+  }, 30_000);
 });
 
 describe("F3 owner (spec FR-021; review 017 finding 5)", () => {
@@ -556,7 +558,8 @@ describe("Save as status operation with Cancel (tasks.md T108)", () => {
     expect(await switcherDisabled()).toBeNull();
     await rightClick(row("c.txt"));
     expect(item("Stop tracking").querySelector('[data-slot="menu-reason"]')).toBeNull();
-  });
+    // The case works through several menus of the full Workbench. It takes over 5 s on a busy computer, above the Bun default.
+  }, 30_000);
 
   // Feature 022 plan.md D16: the remote node menu takes its busy reason from the Workbench getter. Plan D7 makes a save without Cancel a running state.
   test("a save without Cancel keeps the 022 remote node items unavailable after the other operation ends, until its own response (plan D7, 022 plan.md D16)", async () => {
@@ -584,7 +587,8 @@ describe("Save as status operation with Cancel (tasks.md T108)", () => {
     expect(await reasons()).toEqual([null, RUNNING_REASON, RUNNING_REASON, RUNNING_REASON]);
     await m.answer(call, succeeded({ saved: 1 }));
     expect(await reasons()).toEqual([null, null, null, null]);
-  });
+    // The case works through several menus of the full Workbench. It takes over 5 s on a busy computer, above the Bun default.
+  }, 30_000);
 
   // Feature 017 spec FR-017: `useTagActions` takes `waiting`, so a save without Cancel blocks the tag actions.
   test("a save without Cancel keeps the 017 tag menu actions unavailable after the other operation ends, until its own response (plan D7)", async () => {
@@ -1042,4 +1046,16 @@ describe("stash part rows (spec FR-062; tasks.md T100)", () => {
     expect(double.calls.slice(before).map((c) => c.operation).filter((o) => o === "reviewWorkbench" || o === "openDifftool")).toEqual([]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
+});
+
+test("a stale rename, stop-tracking, or file action states the change in place of the code (track 41)", async () => {
+  const { renameText, reviewRefusal, stopText } = await import("../../src/frontend/history/file-tools-text");
+  const { filesRefusal } = await import("../../src/frontend/changes/file-actions");
+  const STALE = "The repository changed before the action started. Arbareto changed nothing. Try again.";
+  for (const code of ["STALE_REVIEW", "REPOSITORY_CHANGED"] as const) {
+    const r = { requestId: null, state: "failed", code, result: { reason: "files-changed" } } as const;
+    expect([renameText(r, "Rename / move", "a", "b"), stopText(r, "Stop tracking", "a"), reviewRefusal(r, "Stop tracking"), filesRefusal(r, [], "Stage files")]).toEqual([STALE, STALE, STALE, STALE]);
+    // Git ran, so nothing states that Arbareto changed nothing.
+    expect(renameText({ ...r, state: "failed-with-effects" }, "Rename / move", "a", "b")).toContain(code);
+  }
 });

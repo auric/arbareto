@@ -10,7 +10,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { contractChecked, fixtureId } from "./bridge-contract";
-import { answer, button, buttons, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, type World } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, itemLabel, keyboardFocus, menuItem, mountWorkbench, press, settle, snapshot, succeeded, text, tooltipText, unmountAll, warmWorkbench, type World } from "./sync-fake";
 
 // tasks.md T066 (feature 004, WP23). Story US7. Spec FR-069 to FR-075. Plan D12, D14, D15.
 
@@ -23,6 +23,7 @@ mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ childre
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+await warmWorkbench(workbench);
 const { TrustChip } = await import("../../src/frontend/trust/TrustChip");
 const { IntegratePanel } = await import("../../src/frontend/integrate/IntegratePanel");
 const { reviewWithTrust } = await import("../../src/frontend/trust/ask");
@@ -36,7 +37,7 @@ afterEach(() => unmountAll());
 const REPOSITORY = fixtureId(1);
 const TRUST_ID = fixtureId(0x501);
 const NONE = { names: [], more: 0 };
-const NO_PROGRAMS = { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE };
+const NO_PROGRAMS = { hooks: NONE, filters: NONE, monitors: NONE, mergeDrivers: NONE, mergeTools: NONE, signing: NONE, other: NONE, connection: NONE };
 const HOOKS = { ...NO_PROGRAMS, hooks: { names: [{ event: "pre-commit", folder: "C:\\repo\\.git\\hooks" }], more: 0 } };
 const CLASSES = { reads: false, commit: false, sync: false, workbench: false, mergetool: false };
 // Contract §3 `readTrust` and data-model §10. Each fixture passes the result schema.
@@ -380,9 +381,10 @@ describe("the ask at first use (FR-069, plan D12 \"Ask\")", () => {
     await render(
       <IntegratePanel
         request={{ action: "merge", ref: "refs/heads/feature/login", name: "feature/login" }}
-        current="main"
+        branch="refs/heads/main"
         bridge={double.bridge as never}
         target={{ repositoryId: REPOSITORY, repositoryGeneration: 1 }}
+        liveTarget={() => ({ repositoryId: REPOSITORY, repositoryGeneration: 1 })}
         blockedReason={null}
         operationRunning={false}
         onOperation={() => {}}
@@ -410,7 +412,7 @@ describe("the ask at first use (FR-069, plan D12 \"Ask\")", () => {
     await act(async () => reviews()[0]!.resolve(TRUST_REFUSED));
     await settle();
     expect(reviews()).toHaveLength(1);
-    expect(text()).toContain("This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.");
+    expect(text()).toContain("This action uses programs or settings of this repository. Trust the repository first with the trust chip in the status bar.");
   });
 
   test("the shared helper asks only for a trust refusal and an action with a class", async () => {

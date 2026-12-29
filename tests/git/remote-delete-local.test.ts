@@ -119,6 +119,7 @@ describeGit("combined remote and local branch delete (011 T010)", () => {
         setup(a);
         const before = stateOf(a);
         const r = await register(service, a.repo);
+        if (name === "config-in-include") await approve(service, r.repositoryId);
         const from = service.runner.calls.length;
         const refused = refusalOf(await reviewSync(service, r, payloadOf(FEATURE, LOCAL)));
         const result = refused.result as Record<string, unknown> | undefined;
@@ -168,6 +169,7 @@ describeGit("combined remote and local branch delete (011 T010)", () => {
         setup(a);
         const before = stateOf(a);
         const r = await register(service, a.repo);
+        if (name === "config-in-include and push-urls") await approve(service, r.repositoryId);
         for (const [ref, local, expected] of reviews) {
           const from = service.runner.calls.length;
           const refused = refusalOf(await reviewSync(service, r, payloadOf(ref, local)));
@@ -185,7 +187,7 @@ describeGit("combined remote and local branch delete (011 T010)", () => {
   caseTest(TASK, "§5 deadline first: a read at its deadline while an earlier sibling read still runs gives DEADLINE in each parallel review wave, and no process outlives the review", SHELL, async () => {
     const is = (subcommand: string, ...args: string[]) => (c: CallLike) => subcommandOf(c.arguments) === subcommand && args.every((arg) => c.arguments.includes(arg));
     const last = (subcommand: string, end: string, ...args: string[]) => (c: CallLike) => is(subcommand, ...args)(c) && c.arguments.at(-1) === end;
-    const refs = "--format=%(refname)%00%(objectname)";
+    const refs = "--format=%(refname)%00%(objectname)%00%(symref)";
     const unmerged = (c: CallLike) => is("rev-list", "--count", "--exclude=feature")(c) && !c.arguments.includes("--exclude=origin/feature");
     const remote = payloadOf(FEATURE);
     const combined = payloadOf(FEATURE, LOCAL);

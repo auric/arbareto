@@ -324,6 +324,11 @@ describe("commit message field (plan.md Message row)", () => {
 });
 
 describe("modal state (plan.md Keyboard and focus)", () => {
+  test("with a modal dialog open, F10 and a lone Alt give nothing, so the focus stays in the dialog", () => {
+    expect(press({ ...F10, path: PATHS.dialog }, { modalOpen: true })).toBeNull();
+    expect(sequence(loneAlt(PATHS.dialog), { modalOpen: true })).toEqual([null, null]);
+  });
+
   for (const [name, context] of [
     ["a modal dialog", { modalOpen: true }],
     ["a menu", { menuOpen: true }],

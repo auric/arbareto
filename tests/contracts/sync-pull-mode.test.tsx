@@ -38,11 +38,66 @@ async function modeRequired(world = createWorld()) {
   const double = await mountWorkbench(workbench, world);
   await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
   const review = double.pending("reviewSync")!;
-  expect(review.args[1]).toEqual({ action: "pull" });
+  expect(review.args[1]).toEqual({ action: "pull", expectBranch: "refs/heads/main" });
   await answer(review, succeeded({ action: "pull", plan: { remotes: ["origin"], mode: null }, syncReviewToken: TOKEN }));
   await answer(double.pending("sync"), succeeded(pullResult({ state: "mode-required" }, null)));
   return double;
 }
+
+// A pull whose integration would replace files of the user: its fetch ended, and Git did not merge.
+async function reviewRequired(mode: "merge" | null, plan: Record<string, unknown>) {
+  const double = await mountWorkbench(workbench, createWorld());
+  await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
+  await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode }, syncReviewToken: TOKEN }));
+  await answer(double.pending("sync"), succeeded(pullResult({ state: "review-required" }, null)));
+  const review = double.pending("reviewSync")!;
+  expect(review.args[1]).toEqual({ action: "integrate", ...(mode === null ? {} : { mode }), expectBranch: "refs/heads/main" });
+  await answer(review, succeeded({ action: "integrate", plan: { remotes: ["origin"], mode, upstream: { ref: "refs/remotes/origin/main", objectId: oid(3) }, ...plan }, syncReviewToken: TOKEN_2 }));
+  await settle();
+  return double;
+}
+
+describe("a pull that would replace ignored files (FR-027)", () => {
+  test("it asks after the fetch, Cancel has the first focus and starts nothing, and Pull runs the reviewed integration", async () => {
+    for (const mode of ["merge", null] as const) for (const end of ["Cancel", "Pull"]) {
+      const double = await reviewRequired(mode, { ignoredReplaced: 2 });
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(text(dialog)).toContain("Git replaces 2 ignored files with the files of origin/main.");
+      expect(text(document.activeElement!)).toBe("Cancel");
+      expect(double.count("sync")).toBe(1);
+      expect(status()).toContain("Pull fetched. The current branch did not change.");
+      await click(button(end, dialog));
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(double.count("sync")).toBe(end === "Pull" ? 2 : 1);
+      if (end === "Pull") {
+        expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN_2, start: true });
+        await answer(double.pending("sync"), done("integrate", null));
+        expect(status()).toContain("Pull completed");
+      }
+      await unmountAll();
+    }
+  });
+
+  // Control: drop `expectBranch` of the `integrate` that `start` returns, and this case turns red.
+  test("a branch switch outside Arbareto during the fetch: the integration names the branch of the pull", async () => {
+    const world = createWorld();
+    const double = await mountWorkbench(workbench, world);
+    await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
+    await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode: "merge" }, syncReviewToken: TOKEN }));
+    world.head = { state: "branch", target: "refs/heads/twin", oid: oid(1) };
+    world.branches = [...world.branches.map((b) => ({ ...b, current: false })), { ...world.branches[0]!, name: "twin" }];
+    await press(document.body, "F5");
+    await settle();
+    await answer(double.pending("sync"), succeeded(pullResult({ state: "review-required" }, null)));
+    expect(double.pending("reviewSync")!.args[1]).toEqual({ action: "integrate", mode: "merge", expectBranch: "refs/heads/main" });
+  });
+
+  test("files that the user removed in the meantime need no question", async () => {
+    const double = await reviewRequired(null, {});
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(double.pending("sync")!.args[1]).toEqual({ syncReviewToken: TOKEN_2, start: true });
+  });
+});
 
 describe("pull mode choice (FR-027)", () => {
   test("integration mode-required shows the question with Rebase and Merge, and states that no configuration changes", async () => {
@@ -59,7 +114,7 @@ describe("pull mode choice (FR-027)", () => {
       const double = await modeRequired();
       await click(button(mode === "rebase" ? "Rebase" : "Merge", band()));
       const review = double.pending("reviewSync")!;
-      expect(review.args[1]).toEqual({ action: "integrate", mode });
+      expect(review.args[1]).toEqual({ action: "integrate", mode, expectBranch: "refs/heads/main" });
       await answer(review, succeeded({ action: "integrate", plan: { remotes: ["origin"], mode }, syncReviewToken: TOKEN_2 }));
       expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
       const start = double.pending("sync")!;
@@ -116,6 +171,34 @@ describe("pull mode choice (FR-027)", () => {
     await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode: null }, syncReviewToken: TOKEN_2 }));
     await answer(double.pending("sync"), done("pull", "pull"));
     expect(text(band())).not.toContain(QUESTION);
+  });
+
+  // Control: drop the `head.current` compare of the outcome in `start` of `useSync`, and this case turns red.
+  test("a branch switch outside Arbareto during the fetch: the text names the fetch, and no text asks for a choice", async () => {
+    const world = createWorld();
+    const double = await mountWorkbench(workbench, world);
+    await click(document.querySelector<HTMLElement>('button[data-slot="pull-main"]')!);
+    await answer(double.pending("reviewSync"), succeeded({ action: "pull", plan: { remotes: ["origin"], mode: null }, syncReviewToken: TOKEN }));
+    world.head = { state: "branch", target: "refs/heads/twin", oid: oid(1) };
+    world.branches = [...world.branches.map((b) => ({ ...b, current: false })), { ...world.branches[0]!, name: "twin" }];
+    await press(document.body, "F5");
+    await settle();
+    await answer(double.pending("sync"), succeeded(pullResult({ state: "mode-required" }, null)));
+    await settle();
+    expect(text(document.body)).not.toContain("Choose Rebase or Merge");
+    expect(status()).toContain("Pull fetched. The current branch did not change.");
+  });
+
+  // Control: drop the `headTarget` check of `modeChoice` in `useSync`, and this case turns red.
+  test("another branch at the same commit removes the question", async () => {
+    const world = createWorld();
+    await modeRequired(world);
+    expect(text(band())).toContain(QUESTION);
+    world.head = { state: "branch", target: "refs/heads/twin", oid: oid(1) };
+    world.branches = [...world.branches.map((b) => ({ ...b, current: false })), { ...world.branches[0]!, name: "twin" }];
+    await press(document.body, "F5");
+    await settle();
+    expect(text(document.body)).not.toContain(QUESTION);
   });
 
   test("a new HEAD commit on the same branch removes the question", async () => {

@@ -66,6 +66,7 @@ async function render(app: unknown = ok(OFF), page = "Background fetch") {
         operationRunning={false}
         onOperation={() => {}}
         onEnded={() => {}}
+        askTrust={async () => false}
         page={page}
         onClose={() => {}}
       />,
@@ -220,6 +221,72 @@ describe("Settings > Background fetch (T017)", () => {
     await enter(minutes());
     await answer(double.pending("setBackgroundFetch"), { requestId: fixtureId(41), state: "rejected", code: "INVALID_REQUEST" });
     expect(text(content().querySelector('[role="alert"]')!)).toBe(RANGE);
+  });
+
+  const NOT_SAVED = { requestId: fixtureId(41), state: "rejected", code: "SETTINGS_NOT_SAVED" };
+  const alert = () => text(content().querySelector('[role="alert"]')!);
+
+  test("a failed save shows the stored values again with the failure text (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(minutes().value).toBe("15");
+    expect(alert()).toBe("Arbareto could not save the setting. The setting did not change.");
+    await click(labelled("All remotes"));
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect([labelled("Default remote").checked, labelled("All remotes").checked]).toEqual([true, false]);
+    await click(checkbox());
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(checkbox().checked).toBe(true);
+  });
+
+  test("a failed save keeps the minutes text that the user types after it (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await type(minutes(), "45");
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(minutes().value).toBe("45");
+  });
+
+  test("after a save and two failed saves in one queue, the field shows the stored minutes (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await click(labelled("All remotes"));
+    await type(minutes(), "45");
+    await enter(minutes());
+    await answer(double.pending("setBackgroundFetch"), ok({ ...OFF, enabled: true, minutes: 30 }));
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(double.of("setBackgroundFetch").map((c) => c.args[0])).toEqual([
+      { enabled: true, minutes: 30, remotes: "default" },
+      { enabled: true, minutes: 30, remotes: "all" },
+      { enabled: true, minutes: 45, remotes: "default" },
+    ]);
+    expect(minutes().value).toBe("30");
+  });
+
+  test("a change after a save and a failed save does not write older minutes back (track 41)", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    await type(minutes(), "30");
+    await enter(minutes());
+    await click(labelled("All remotes"));
+    await click(checkbox());
+    await answer(double.pending("setBackgroundFetch"), ok({ ...OFF, enabled: true, minutes: 30 }));
+    await answer(double.pending("setBackgroundFetch"), NOT_SAVED);
+    expect(double.of("setBackgroundFetch").at(-1)!.args[0]).toEqual({ enabled: false, minutes: 30, remotes: "default" });
+  });
+
+  test("a failed save of the switch choice shows the stored choice with the failure text (track 41)", async () => {
+    const double = await render(ok(OFF, { switchChoice: "keep" }), "Branch switch");
+    const [keep, stash] = [...content().querySelectorAll<HTMLInputElement>('[data-slot="switch-choice"] input')];
+    expect(keep!.checked).toBe(true);
+    await click(stash!);
+    await answer(double.pending("setSwitchChoice"), NOT_SAVED);
+    expect([keep!.checked, stash!.checked]).toEqual([true, false]);
+    expect(alert()).toBe("Arbareto could not save the setting. The setting did not change.");
   });
 
   test("keyboard order: the checkbox, the minutes field, then one Tab stop for the Remotes group", async () => {

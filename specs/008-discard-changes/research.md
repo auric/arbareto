@@ -173,6 +173,7 @@ WSL facts (`tests/wsl/revert-facts.test.ts` in the owned folder of `Ubuntu-26.04
 - Runs of 2026-10-27, each alone behind the test gate: `bun test ./tests/git/revert-facts.test.ts` 18 pass. `bun test ./tests/windows/revert-facts.test.ts` 12 pass. `cargo test --locked --manifest-path src-tauri/Cargo.toml -- --ignored --test-threads=1 --nocapture file_replace::tests::revert_facts` 7 pass. `bun test ./tests/wsl/revert-facts.test.ts` with `ARBARETO_WSL_DISTRO=Ubuntu-26.04` 20 pass and 1 skip.
 - Review runs of 2026-10-31, the same commands, each alone behind the test gate: 18 pass; 12 pass; 7 pass; 20 pass and 1 skip. The OBSERVATION blocks below hold these runs.
 - Ticks: T001, T003, T004, and T005 are ticked after the review runs. T002 stays open: the tick rules of tasks.md need a green `bun run test:windows` for a `tests/windows` task, and that suite starts the packaged app.
+- 0.1.8 gate G3 (freeze #4 31bb570b, 2026-12-18): `bun test ./tests/windows/revert-facts.test.ts` alone gave 12 pass, 0 fail (local scratch `v018-gate/g3/revert-facts.log`). T002 stays open for the same tick rule.
 - Unverified: the W2 owner of a file that an elevated process created (`elevated-helper`). The L6 name `system.posix_acl_access` (`acl-tools`). The G9 and G10 LFS fixture in the distro (`git-lfs`). The R8 integrity-stream attribute, because it needs ReFS and the host has no ReFS volume.
 - Line format: the G9, G10, and G8 checks of one fixture print one OBSERVATION line. It holds the count of checks that hold, each record, and each check that differs. Each check also prints a `DETAIL` line in the run log.
 
@@ -968,6 +969,7 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - Service values: arm B 436.1 to 566.5 MiB, arm A 444.2 to 565.3 MiB.
 - Limits: one run per arm. Arm B ran first, so an order effect is not excluded.
 - Proposal, pending user approval: use the 32/16 MiB buffers in `revert-perf.test.ts`, and keep the SC-007 budgets. T072 holds the note. No tick.
+- Approved by the user 2026-12-02 (tasks.md T072).
 
 ### v0.1.5-rc2 gate (T092), 2026-12-02
 
@@ -1002,3 +1004,27 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - Same-day comparison on c4, the three cases: 0 pass, 3 fail, p95 112, 112, and 112 ms.
 - One repeat per build: e9c7500d… gave pass, 120 ms, and 112 ms. c4 gave 136, 120, and 104 ms. Both builds miss the same budgets by similar amounts on the same day.
 - Decision (user, 2026-12-19): waive the three SC-011 misses to 0.1.9 as PC drift. 001 tasks.md T436 finds the cause of the drift. This is a waiver for the release, not a changed target (constitution VII). SC-011 stays unchanged.
+
+### Post-release review (2026-12-20)
+
+- Rule 6 (orchestrator default 2026-12-20): a post-release review reads the v0.1.7..v0.1.8 diff of the feature's files in `src` and `src-tauri`. The review task is ticked only when the reviewers read the whole shipped scope of the feature. Otherwise the task names the unread parts and stays open with Target 0.1.9.
+- Scope: v0.1.7..v0.1.8, `src` and `src-tauri`. Two 008 files changed through other features: `src/git-service/revert.ts` (e0359834, feature 016: the non-default-view refusal) and `src/frontend/changes/RevertConfirm.tsx` (5cb95e70, feature 017: the `unavailable` prop of `AlertConfirm`).
+- `revert.ts`: the 016 post-release review read it. Verdict of that report: SHIP. It names no 008 finding. Report in local scratch review-0118/016-019-020.md.
+- `RevertConfirm.tsx`: follow-up review E (2026-12-20) read the whole diff. Verdict: Ship. Counts of the whole report: must-fix 0, should-fix 0, nit 1, suspicions 0. The nit is in `BranchActions.tsx` (017 tasks.md owns it). Without `unavailable`, the 008 Discard dialogs stay unchanged: no live region, and the button stays enabled. Report in local scratch review-0118/followup-E.md.
+- Verify-fixed of the early 2026-12-10 review: none for 008.
+- Of the files that 008 owns (`revert.ts`, `revert-bytes.ts`, `revert-text.ts`, `RevertConfirm.tsx`, `file_replace.rs`, `file_facts.rs`), only `revert.ts` and `RevertConfirm.tsx` changed in v0.1.7..v0.1.8 (`git log --no-merges`). Both are read. Shared files that 008 also edits (`HunkControls.tsx`, `hunk-publish.ts`, `workbench-review.ts`, `process_requests.rs`, `wsl.rs`) changed through other features; their feature reviews own them. T093 is done.
+
+### Host Text size runs (2026-12-21)
+
+- User-attended runs on the host. User decision 2026-12-21: "Run K12–K14 on your PC".
+- Host: Windows 11 build 10.0.26300, WebView2 159.0.4402.72, 120 DPI. `devicePixelRatio` was 1.25, and the window inner size was 1280×800.
+- Code: worktree l3 at 9f67fa66. `tests/windows` is unchanged since 19d84d53. The source `ORIGIN` lines name worktree l3.
+- App copy: built from 19d84d53, `arbareto.exe` SHA-256 4d126ed10df1cf7f7b6295d6bbcb9c60e56df0bf11fd49d66580863f1a1477df. Every app `ORIGIN` line names this copy.
+- The 001 T422 case printed `text-scale registry=150 css=1.5` and `registry=225 css=2.25`. So the app applies the Windows Text size on the host.
+- `revert-packaged.test.ts` "SC-009 at text size 150%" at Text size 150%: 0 pass, 1 fail. "SC-009 at text size 225%" at Text size 225%: 0 pass, 1 fail.
+- Both failed at session setup with `TIMEOUT: no element named "References"`. This is before the 001 T438 text-scale assert, so no `RECORD` line printed.
+- Cause (test harness, from the code): `headerRows` in `src/frontend/layout/profiles.ts` knows only the text scales 1 and 2.25. Any other scale throws `UnmeasuredLayoutError`, and `chooseProfile` then gives "constrained" at any window size. At 225% and 1280×800, the profile is also constrained. The constrained profile starts with References collapsed. The revert harness waits for the UIA "References" tree and never opens the section.
+- Not proven: the SC-009 steps after the setup, in the constrained Commit view. They did not run.
+- The UIA `GetFocusedElement` check of T080 did not run.
+- Logs in local scratch `s150` and `s225`.
+- 2026-12-27, T080, system focus. In `revert-packaged.test.ts`, `uiaFocusOnCancel` calls `GetFocusedElement` when the app window is in the foreground. Otherwise it prints "system focus unverified". Run 20261227-015249 in the Windows Sandbox printed no such line. It gave 7 pass, 5 skip, 0 fail on app copy `930f68e9c7a9…`. The text size cases at 150% and 225% gave 1 pass each on app copy `381ff44a…`.

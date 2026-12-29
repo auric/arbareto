@@ -14,7 +14,7 @@ import { useFixtureRoot } from "./fixture-root";
 import { envelope, makeRepo, oracle, payload, registered, rows, search, SHELL, withService } from "./file-search-harness";
 import { waitFor } from "./history-view-harness";
 import { shortDeadline } from "./hunk-harness";
-import { caseTest } from "./service-harness";
+import { caseTest, RESPONSE_WAIT_MS } from "./service-harness";
 
 printOrigin("../../src/git-service/file-search.ts", import.meta.dir);
 printOrigin("../../src/contracts/limits.ts", import.meta.dir);
@@ -37,7 +37,7 @@ describe("bounds", () => {
       expect(SearchFilesResult.safeParse(r.result).success).toBe(true);
       expect({ count: r.result!.matchCount, state: r.result!.state }).toEqual({ count: SEARCH_MATCHES, state: { kind: "limited", reason: "SEARCH_MATCHES" } });
       expect(rows(r.result!)).toEqual(oracle(repo, null, "m", UNTRACKED).rows.slice(0, SEARCH_MATCHES));
-      await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+      await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
     }),
     TIMEOUT_MS,
   );
@@ -59,7 +59,7 @@ describe("bounds", () => {
         kept++;
       }
       expect({ count: r.result!.matchCount, state: r.result!.state }).toEqual({ count: kept, state: { kind: "limited", reason: "SEARCH_OUTPUT_BYTES" } });
-      await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+      await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
     }),
     TIMEOUT_MS,
   );
@@ -79,7 +79,7 @@ describe("bounds", () => {
       expect(encoded(found.groups)).toBeLessThanOrEqual(SEARCH_RESULT_BYTES);
       const next = all[found.matchCount]!;
       expect(encoded(found.groups) + encoded({ line: next[1], column: next[2], lineBytes: next[3], shortened: next[4] }) + 1).toBeGreaterThan(SEARCH_RESULT_BYTES);
-      await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+      await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
     }),
     TIMEOUT_MS,
   );
@@ -98,14 +98,14 @@ describe("Cancel and the deadline (FR-019)", () => {
         await service.cancel(await service.operationId(request));
         const response = await service.response(request);
         expect({ state: response.state, result: response.result }).toEqual({ state: "canceled", result: undefined });
-        await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+        await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
       } finally {
         resume();
       }
       shortDeadline(service, isUserGrep).arm();
       const late = await search(service, v, null, "c", UNTRACKED);
       expect({ state: late.state, code: late.code }).toEqual({ state: "failed", code: "DEADLINE" });
-      await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+      await waitFor("no live process", () => service.runner.liveRecorded() === 0, RESPONSE_WAIT_MS);
     }),
     TIMEOUT_MS,
   );

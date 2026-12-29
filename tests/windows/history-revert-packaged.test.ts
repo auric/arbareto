@@ -15,10 +15,11 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
+import { processEntries } from "../git/win32";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { assertTextScale, connectPage, freePort, INSIDE_WINDOW, keyEvents, MOD, stillPicture, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
 import { close, contrastThemeOn, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -173,14 +174,14 @@ async function emulate(c: Cdp, scheme: Exclude<Scheme, "windows-contrast">): Pro
   await settle(c);
 }
 async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Promise<void> {
-  const shot = (await c.send("Page.captureScreenshot", { format: "png" })) as { data: string };
-  const png = Buffer.from(shot.data, "base64");
+  const { data, places } = await stillPicture(c, `${TASK} ${scheme}`, targets);
+  const png = Buffer.from(data, "base64");
   const file = join(fixtureDir("evidence"), `${scheme}-${crypto.randomUUID()}.png`);
   writeFileSync(file, png);
   console.log(`CAPTURE_PNG ${TASK}: ${file}`);
   const image = decodePng(new Uint8Array(png));
-  for (const [pair, expression] of targets) {
-    const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
+  for (const [i, [pair]] of targets.entries()) {
+    const r = places[i] ?? null;
     if (r === null) throw new Error(`no element for ${pair}`);
     const x = Math.max(0, Math.round(r.x * r.dpr));
     const y = Math.max(0, Math.round(r.y * r.dpr));
@@ -190,10 +191,6 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
     expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
   }
 }
-// Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
-const textScale = () => (powershellJson(`$v = (Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Accessibility' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-ConvertTo-Json -Compress -InputObject $(if ($null -eq $v) { 100 } else { [int]$v })`) as number);
-
 // GetFocusedElement gives the system focus, which exists only in the foreground window. An agent session never owns the foreground.
 // Chromium `AXPlatformNodeWin` sets HasKeyboardFocus on the element with the DOM focus, with no window focus check.
 async function uiaFocusOnCancel(processId: number, what: string, other: string): Promise<void> {
@@ -281,7 +278,7 @@ async function runReply(ipc: IpcLog, n: number): Promise<RunReply> {
 const outcomes = (reply: RunReply) => (reply.result?.files ?? []).map((f) => ({ outcome: f.outcome, code: f.code, reason: f.reason }));
 
 describe.skipIf(process.platform !== "win32")("T045 packaged History revert", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {
@@ -293,19 +290,17 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The installed 0.1.5 package does not hold feature 012, so the cases run only on an app-folder copy (tasks.md T049).
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
@@ -368,7 +363,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
@@ -658,6 +653,53 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
     caseTimeout(40),
   );
 
+  // ---- Data-model §10: the marks after a Refresh ----
+
+  test.skipIf(reason !== null)(
+    "the marked files stay marked after F5; Shift+Down extends the range from its start, and the confirmation counts every marked file",
+    async () => {
+      const w = build("refresh-marks");
+      const names = [1, 2, 3, 4, 5].map((i) => `r${i}.txt`);
+      for (const name of names) writeFileSync(join(w.repo, name), base("r"));
+      g(w.repo, ["add", "--", ...names]);
+      g(w.repo, ["commit", "-q", "--no-verify", "-m", "c2"], undefined, { GIT_AUTHOR_DATE: "2026-01-09T00:00:00+0000", GIT_COMMITTER_DATE: "2026-01-09T00:00:00+0000" });
+      const c2 = rev(w.repo, "HEAD");
+      const before = state(w.repo);
+      const s = await session("refresh-marks", { ...w, c1: c2 });
+      const marked = `[...document.querySelectorAll('[data-section=changedFiles] [role=treeitem][aria-selected=true]')].map((r) => r.getAttribute('aria-label').split(', ')[0])`;
+      const marks = (n: number) => until<string[]>(s.c, `the ${n} marked files`, marked, (v) => js(v) === js(names.slice(0, n)));
+      try {
+        await toFile(s, c2, names[0]!, "added");
+        await press(s.c, "Enter");
+        await marks(1);
+        for (const n of [2, 3]) {
+          await press(s.c, "ArrowDown", MOD.Shift);
+          await marks(n);
+        }
+        const listings = s.ipc.finished("read_commit_changes").length;
+        await press(s.c, "F5");
+        // A `REPOSITORY_CHANGED` reply gives a second request.
+        for (let n = listings + 1, end = performance.now() + ACTION_WAIT_MS; ; n++) {
+          const call = (await s.ipc.wait("read_commit_changes", n, Math.max(0, end - performance.now())))[n - 1]!;
+          const reply = await s.ipc.body<{ state: string; result?: { oid?: string } }>(call);
+          if (reply.state === "succeeded" && reply.result?.oid === c2) break;
+        }
+        await settle(s.c);
+        await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
+        await marks(3);
+        await press(s.c, "ArrowDown", MOD.Shift);
+        await marks(4);
+        await press(s.c, "r");
+        await confirmOpen(s, `Revert the change of ${short(c2)} in 4 files?`, "Revert change");
+        await press(s.c, "Escape");
+        await closedWithoutRun(s, "Escape", before);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
+  );
+
   // ---- SC-012: themes, forced colors, and the text sizes ----
 
   // SC-012 checks of the open History revert modal in one scheme: names, focus style, contrast, the danger border in forced colors, and the Tab cycle.
@@ -743,7 +785,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
   );
 
   // Spec SC-012: the text size is a user setting, so the case runs at the current size only.
-  const scale = process.platform === "win32" && reason === null ? textScale() : null;
+  const scale = process.platform === "win32" && reason === null ? windowsTextSize() : null;
   if (scale !== null) console.log(`OBSERVATION ${TASK}: text scale ${scale}%`);
   for (const size of SCALES) {
     const scaleReason = reason ?? (scale === size ? null : `missing capability text-scale-${size}: the current text size is ${scale}% (set Settings > Accessibility > Text size to ${size}% and run again)`);
@@ -753,12 +795,12 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
       async () => {
         const w = build(`scale-${size}`);
         const s = await session(`scale-${size}`, w);
-        const inside = `const inside = (b) => b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;`;
         try {
+          await assertTextScale(s.c, `${TASK} SC-012 ${size}%`, size);
           await toFile(s, w.c1, "f.txt");
           await press(s.c, "r");
           await confirmOpen(s, `Revert the change of ${short(w.c1)} in f.txt?`, "Revert change");
-          const modal = await s.c.evaluate<unknown>(`(() => { ${inside} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`);
+          const modal = await s.c.evaluate<unknown>(`(() => { ${INSIDE_WINDOW} const d = ${DIALOG}; return { dialog: inside(d.getBoundingClientRect()), overflow: d.scrollWidth > d.clientWidth, buttons: [...d.querySelectorAll('button')].map((b) => ({ text: b.textContent.trim(), inside: inside(b.getBoundingClientRect()) })) }; })()`);
           console.log(`GEOMETRY ${TASK}: ${size}% modal ${js(modal)}`);
           expect(modal).toEqual({ dialog: true, overflow: false, buttons: [{ text: "Cancel", inside: true }, { text: "Revert change", inside: true }] });
           await keyTo(s.c, "Tab", "the danger button", (a) => a.dialog && a.text === "Revert change");
@@ -769,7 +811,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
           await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
           // Spec SC-012 "usable", 004 plan.md D16: a menu taller than the space beside its row scrolls. Each item must lie in the popup and the window when the keyboard highlights it.
           // Chromium ScrollIntoView rounds the scroll offset to whole device pixels (paint_layer_scrollable_area.cc, ToRoundedVector2d), so an item edge can pass the popup edge by at most 0.5 device pixel.
-          const geometry = `(() => { ${inside} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r, row: box(${fileRow("f.txt", "modified")}), innerHeight, side: m.getAttribute('data-side'), scrollHeight: m.scrollHeight, clientHeight: m.clientHeight, scrollTop: m.scrollTop }; })()`;
+          const geometry = `(() => { ${INSIDE_WINDOW} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r, row: box(${fileRow("f.txt", "modified")}), innerHeight, side: m.getAttribute('data-side'), scrollHeight: m.scrollHeight, clientHeight: m.clientHeight, scrollTop: m.scrollTop }; })()`;
           const highlighted = `(${MENU})?.querySelector('[role=menuitem][data-highlighted]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
           const outside: string[] = [];
           await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === FIRST_ITEM);

@@ -2193,6 +2193,7 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - `build`: 11:28:40Z to 11:37:51Z, 9 min 11 s. The SC-006 limit is 90 min.
 - The user `auric` approved the `publish` job. The record does not give the approval time. `publish` waited for the approval from 11:37:51Z and ran from 15:17:55Z to 15:18:26Z.
 - Release "Arbareto Preview v0.1.8": published 2026-12-20T15:18:22Z, `isDraft` false, `isPrerelease` true, `isImmutable` true. The release was published 27 s after the publish job start. The approval time is not recorded, so the record gives no approval-to-published bound for SC-006.
+- Approval time (read 2026-12-20, read-only `gh api`, the source of the v0.1.4 to v0.1.7 records): deployment 8703823523 (environment `release`, ref `v0.1.8`, sha f5b0aec5) has these statuses: `waiting` at 11:37:53Z (two), `queued` at 15:17:52Z, `in_progress` at 15:17:55Z, `success` at 15:18:27Z. The change from `waiting` to `queued` at 15:17:52Z is the approval time. SC-006: approval to published is 30 s (limit 15 min). This supersedes the line above.
 - `releases/latest` gives HTTP 404. So no release is latest.
 - The publish log has no `RELEASE_CHECK` refusal. `GH_TOKEN` occurs only in the step "Publish the release".
 - The release body holds the SmartScreen note (body line 79) and the attestation command with `--signer-workflow` (body line 97).
@@ -2209,7 +2210,7 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - The About URLs give HTTP 200: `tree/f5b0aec5…` and `releases/download/v0.1.8/arbareto-0.1.8-hunspell-source.tar.gz`.
 - The release installer hash differs from the dry-run hash (292ef0fb…). The two are separate builds.
 - T026 did not run for 0.1.8, as for 0.1.6 and 0.1.7. The dry-run Actions build is the build evidence (pre-tag record).
-- `OBSERVATION v0.1.8 release: v0.1.8 at f5b0aec5 (tag object 1c00c4e8), prerelease, immutable, not latest, four files; build 9 min 11 s; publish approved by the user, published 27 s after the publish start, approval time not recorded; downloads equal the API digests; sha256sum and sums verify OK; attestation exit 0 on four files with the release.yml signer, tamper and wrong-signer controls exit 1`
+- `OBSERVATION v0.1.8 release: v0.1.8 at f5b0aec5 (tag object 1c00c4e8), prerelease, immutable, not latest, four files; build 9 min 11 s; publish approved by the user, published 27 s after the publish start, approval time not recorded (added 2026-12-20: approval 15:17:52Z from the deployment statuses, 30 s to published); downloads equal the API digests; sha256sum and sums verify OK; attestation exit 0 on four files with the release.yml signer, tamper and wrong-signer controls exit 1`
 
 ### v0.1.8 Sandbox runs (2026-12-20, reference host)
 
@@ -2220,6 +2221,26 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
   - `DisplayVersion=0.1.8`. About: `Build: 0.1.8 f5b0aec5db0e5fc4562c84f8687a877cc3875f9e`.
 - T039 on the release installer: 34 of 34 checks pass, 0 fail, 0 skip, driver exit 0.
 - The upgrade and uninstall kit ran only on the dry-run installer (32 of 32, pre-tag record), as in v0.1.7.
-- Kit gap of T042: after each run, the kit stopped only its own respawned `WindowsSandboxServer` and recorded its PID.
+- Kit gap of T042: before each run, the runner stopped the `WindowsSandboxServer` that appeared after its own `wsb list` call, and recorded its PID. The runner does not stop a server after the run. Runner file: local scratch `run-kit.ps1`, SHA-256 32cfc083b55088c346373d8f27a46f5039d5bf13930aa36737ae83b6c0333512.
 - `OBSERVATION T030 v0.1.8: release installer 75ed1bd4…, 14 of 14 checks; About Build: 0.1.8 f5b0aec5; DisplayVersion 0.1.8; driver exit 0`
 - `OBSERVATION T039 v0.1.8: 75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5; 34 of 34; driver exit 0`
+
+### v0.1.9 pre-tag verification (2026-12-29, dry-run merge 49ad0269)
+
+- Source: the gate logs in local scratch (`v019-gate`) and read-only Git commands. This record follows the v0.1.8 record.
+- User decisions: on 2026-12-27, the user allowed the push of the code to the temporary public branch `release-dry-run`. On 2026-12-29, the user started the trial. Neither decision covers a push to `main`, the tag, or the release.
+- Package: app copy of 902692b8, `arbareto.exe` SHA-256 163b9e82…, `arbareto-git.exe` SHA-256 3a2a46bf…. The `arbareto-git.exe` of the dry-run installer has the same SHA-256.
+- Dry-run merge: 49ad0269, the merge of `origin/main` 7b2b7f9c and 945782b9. Its tree equals the tree of 945782b9.
+- Delta since the package: `git diff --name-only 902692b8 49ad0269 -- src src-tauri package.json bun.lock .github` lists nothing. `-- scripts` lists only `scripts/private-paths.ts`. `-- tests` lists test files only.
+- Gate: every functional test is green. Git tests in parallel 4,423 pass. Serial tests 876 pass, 22 skip. Every packaged file is green in the Windows Sandbox at 100 % text size. The 44 WSL files are green on Ubuntu-26.04.
+- `tests/wsl/registration.test.ts` on Ubuntu-24.04 at 49ad0269: 46 pass, 6 skip, 0 fail. `cargo check --locked` in Ubuntu-26.04 at 49ad0269: `EXIT=0`.
+- The user accepted the missed speed and memory budgets on 2026-12-26 and 2026-12-29. The values are in the feature records, among them 013 T102 and 014 T054. 004 T195 ships as an open case (user decision 2026-12-27).
+- Pre-upload checks on 49ad0269: install, typecheck, schemas, groups, and the release check exit 0. Release tests 86 pass, 0 fail. The pre-push scan passed at the push.
+- Read-back 2026-12-29: `main` is 7b2b7f9c. No v0.1.9 ref exists. Immutable releases are on. The environment `release` has a reviewer.
+- Release dry run (2026-12-29): run 52522973390 on 49ad0269. `build` success in 9 min 29 s, `publish` skipped. Runner image `windows-2025-vs2026` 20261213.340.1, as for v0.1.8. `sums.ts verify` exit 0. Archive check `ARCHIVE RESULT EQUAL`: hunspell 721 of 721, hunspell-wasm 51 of 51. The notices file names Bun 1.5.0.
+- Dry-run installer: SHA-256 8d28c5f9…, 67,386,631 bytes. The v0.1.8 dry-run installer had 46,730,777 bytes. `arbareto-git.exe` grew from 117,579,264 to 164,936,704 bytes. The growth came with the first local build on Bun 1.5.0 (T435). No budget sets a limit for these values.
+- Sandbox runs of the dry-run installer, logs in local scratch (`v019-t030-dry`, `v019-t039-dry`, `v019-upgrade-dry`): T030 passed 14 of 14 checks; T039 passed 34 of 34; the upgrade from the v0.1.8 release installer (75ed1bd4…) passed 32 of 32.
+- Update check on the installed programs of the dry-run installer (018 T051, Windows Sandbox): 1 pass, 0 fail. The first start skipped the case, because it used the wrong Sandbox account.
+- The branch `release-dry-run` was deleted after these runs.
+- T026 did not run for 0.1.9, as for the releases since 0.1.6. The Actions dry-run build is the build evidence.
+- Open: the user's approval of the push to `main`, the tag, and the release. After the release: T030 and T039 on the release installer.

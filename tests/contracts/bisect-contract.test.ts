@@ -47,9 +47,14 @@ describe("contract Δ1 and Δ3: operations and review payloads", () => {
       [{ action: "bisect-mark", commit: OID.slice(0, 12), mark: "bad" }, "INVALID_REQUEST"],
       [{ action: "bisect-mark", commit: "HEAD", mark: "bad" }, "INVALID_REQUEST"],
       [{ action: "bisect-mark", commit: OID, mark: "new" }, "INVALID_REQUEST"],
+      // Tasks.md T095: the bar sends its HEAD as a full object ID.
+      [{ action: "bisect-mark", commit: OID, mark: "bad", expectHead: OID }, "ok"],
+      [{ action: "bisect-mark", commit: OID, mark: "bad", expectHead: OID.slice(0, 12) }, "INVALID_REQUEST"],
       [{ action: "bisect-next" }, "ok"],
       [{ action: "bisect-next", commit: OID }, "INVALID_REQUEST"],
       [{ action: "bisect-stop", stay: true }, "ok"],
+      [{ action: "bisect-stop", stay: true, expect: { head: OID, bad: null } }, "ok"],
+      [{ action: "bisect-stop", stay: true, expect: { head: OID } }, "INVALID_REQUEST"],
       [{ action: "bisect-stop" }, "INVALID_REQUEST"],
       [{ action: "bisect-stop", stay: true, ref: "HEAD" }, "INVALID_REQUEST"],
     ];
@@ -106,5 +111,14 @@ describe("contract Δ4 and Δ5: refusals and stale reasons", () => {
       ["range-unavailable", false],
     ];
     for (const [reason, valid] of reasons) expect({ reason, valid: ok(envelope.BisectState, state({ state: "unsupported", reason: reason as never })) }).toEqual({ reason, valid });
+  });
+});
+
+describe("contract Δ4: history row labels", () => {
+  test("a row takes the three bisect label kinds; another bisect kind refuses", () => {
+    const row = (kind: string) => ({ index: 0, oid: OID, parents: [], cell: null, labels: [{ kind, name: "refs/bisect/x", invalidUtf8: false }], checkout: false });
+    for (const [kind, valid] of [["bisect-bad", true], ["bisect-good", true], ["bisect-skip", true], ["bisect-new", false]] as const) {
+      expect({ kind, valid: ok(envelope.HistoryViewRow, row(kind)) }).toEqual({ kind, valid });
+    }
   });
 });

@@ -130,6 +130,8 @@ const isStashList = (value: unknown): value is StashListResult => isObject(value
 const isBisectState = (value: unknown): value is BisectState => isObject(value) && typeof value.state === "string";
 // Data-model §3 rule 1: a read that gives no state shows `unknown`. The bar then offers Refresh and Stop.
 const UNREAD: BisectState = { state: "unknown", bad: null, good: [], skip: [], head: null, rangeCount: null, ancestorsOk: false, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false };
+/** The marks that History shows as labels. The service sorts `good` and `skip`. */
+const marksOf = (bisect: BisectState | null) => JSON.stringify(bisect === null ? [null, [], []] : [bisect.bad, bisect.good, bisect.skip]);
 const isEntriesPage = (value: unknown): value is ReadEntriesResult => isObject(value) && Array.isArray(value.entries);
 export const isRegistration = (value: unknown): value is Registration => isObject(value) && typeof value.repositoryId === "string" && typeof value.generation === "number";
 const comparisonFields = (value: unknown): ComparisonFields | null =>
@@ -199,15 +201,22 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   // Feature 027 FR-026: a `backgroundFetch` end event during a reconcile read. One full read follows that read.
   let backgroundDue = false;
   let historyInFlight = 0;
-  let latestRefs: object | null = null;
+  // `waiters`: the `onFollowed` calls that this read must make. A newer refs read of the same epoch takes them.
+  let latestRefs: { waiters: Followed[] } | null = null;
   let latestStashes: object | null = null;
   let latestBisect: object | null = null;
+  // The bisect marks that the newest History view can show as labels, or null before the first known marks (feature 024 FR-022).
+  let labelMarks: string | null = null;
   let comparisonsInFlight = 0;
   // Contract §11 "Change polling": the WSL poll timer, a poll that fell due during another read, and the running poll.
   let pollTimer: unknown = null;
   let pollDue = false;
-  // Feature 008 contract Δ8: the revert runs in flight. No change poll starts while one runs.
+  // Contract §11 "Change polling": the workbench runs that hold the change polls. No change poll starts while one holds them.
   let runs = 0;
+  // The revert runs among them. Feature 008 spec FR-036: their temporary files must not show, so no focus return read runs either on Windows.
+  let reverts = 0;
+  // The reconcile read of each `run` response. `mutationEnded` with the same response sends no second read.
+  const runReads = new WeakMap<BridgeResponse, Promise<string | null>>();
   let poll: { operationId: string | null; cancel: boolean } | null = null;
   let focused = false;
   let interval: unknown = null;
@@ -236,7 +245,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
 
   /**
    * `onEnd` runs once when this read ends with any result, also after a newer open drops it. It gets the snapshot ID of the reply, or null.
-   * `onFollowed` runs once after the replies of the `readRefs` and `readStashes` that this read starts, or at the read end when it starts none.
+   * `onFollowed` runs once after the replies of the `readRefs` and `readStashes` that this read starts, or at the read end when it starts none. A newer `readRefs` before the `readRefs` reply takes the wait.
    */
   function readWorkspace(refresh: boolean, check: Check, isPoll = false, onEnd?: (snapshotId: string | null) => void, onFollowed?: Followed) {
     if (!repository) return void (onEnd?.(null), onFollowed?.());
@@ -447,13 +456,17 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   function requestRefs(onFollowed?: Followed) {
     if (!repository) return void onFollowed?.();
     const e = epoch;
-    const token = {};
+    const token = { waiters: latestRefs?.waiters.splice(0) ?? [] };
+    if (onFollowed) token.waiters.push(onFollowed);
     latestRefs = token;
+    const followed = () => token.waiters.splice(0).forEach((waiter) => waiter());
     const seq = nextRequestSeq();
     void bridge.readRefs({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
       // Contract §5 "Pending reads": a newer `readRefs` supersedes this one.
-      if (e !== epoch || latestRefs !== token) return void onFollowed?.();
-      onRefs(response, seq, onFollowed);
+      if (e !== epoch || latestRefs !== token) return followed();
+      // The stash read of this response ends its waits, also when a newer refs read starts before it ends.
+      const waiters = token.waiters.splice(0);
+      onRefs(response, seq, () => waiters.forEach((waiter) => waiter()));
     });
   }
 
@@ -507,21 +520,35 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       latestBisect = null;
       // A canceled read shows nothing, as for `readStashes`.
       if (response.state === "canceled") return void set({ bisectReading: false });
-      set({ bisect: response.state === "succeeded" && isBisectState(response.result) ? response.result : UNREAD, bisectReading: false });
+      const bisect = response.state === "succeeded" && isBisectState(response.result) ? response.result : UNREAD;
+      set({ bisect, bisectReading: false });
+      onMarks(bisect);
     });
+  }
+
+  /** Feature 024 US2 scenario 3: `refsDigest` excludes the bisect refs, so changed marks open a new History view. The state `unknown` holds no known marks. */
+  function onMarks(bisect: BisectState | null) {
+    if (bisect?.state === "unknown") return;
+    const before = labelMarks;
+    labelMarks = marksOf(bisect);
+    if (before !== null && before !== labelMarks) history?.refresh();
   }
 
   function clearBisect() {
     latestBisect = null;
     set({ bisect: null, bisectReading: false });
+    onMarks(null);
   }
 
   // The Windows interval poll. A WSL workspace polls through `armPoll` instead (contract §11 "Change polling").
   // Without a snapshot, the location is unknown, and contract §11 forbids `changes` for WSL.
   function tick() {
-    if (!repository || !focused || pendingReads > 0 || paging !== null || runs > 0 || wsl()) return;
+    if (!repository || !focused || pendingReads > 0 || paging !== null || (!focusRead() && (runs > 0 || wsl()))) return;
     readWorkspace(false, fullDue || state.workspace === null ? "full" : "changes");
   }
+
+  // Contract §3: a focus return sends a full read, also during a workbench run. `tick` sends one at a time, and a full read clears `fullDue`.
+  const focusRead = () => fullDue && runs > 0 && reverts === 0;
 
   function onFocus(next: boolean) {
     const returned = next && !focused;
@@ -529,7 +556,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     if (!next) pollDue = false;
     if (!returned || !repository) return;
     fullDue = true;
-    if (wsl()) readWorkspace(false, "full");
+    if (wsl() && !focusRead()) readWorkspace(false, "full");
     else tick();
   }
 
@@ -564,6 +591,24 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       void read.then(end);
     });
 
+  /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves with the snapshot ID of the reconcile read, or null. The caller shows the completion notice. */
+  function mutationEnded(operation: string, response: BridgeResponse): Promise<string | null> {
+    const started = runReads.get(response);
+    if (started !== undefined) return started;
+    if (APPROVAL_OPERATIONS.has(operation) && response.code !== undefined && APPROVAL_ENDED.has(response.code) && state.selection) requestComparison(state.selection.entryId);
+    // Contract §9: an expired submodule token starts no Git process. The Submodules group answers it with a new `reviewSubmodules`, which a read would race.
+    if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") {
+      update({});
+      return Promise.resolve(null);
+    }
+    const read = new Promise<string | null>((resolve) => {
+      reconciling = readWorkspace(false, "full", false, resolve) ?? null;
+      update({});
+    });
+    reconciled = read;
+    return read;
+  }
+
   function reset() {
     epoch++;
     repository = null;
@@ -579,6 +624,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     latestRefs = null;
     latestStashes = null;
     latestBisect = null;
+    labelMarks = null;
     historyInFlight = 0;
     comparisonsInFlight = 0;
     if (pollTimer !== null) clock.clearTimeout(pollTimer);
@@ -586,6 +632,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     pollDue = false;
     poll = null;
     runs = 0;
+    reverts = 0;
     latest = null;
   }
 
@@ -612,7 +659,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
 
     /**
      * The user Refresh action: F5, the header Refresh button, or the State unknown Refresh. `read` resolves with the snapshot ID of its workspace read, or null.
-     * `followed` resolves after the replies of the `readRefs` and `readStashes` that the read starts. The service runs 2 reads per workspace in arrival order. A read sent after `followed` cannot delay the stash list (feature 015 plan.md budget B7).
+     * `followed` resolves after the replies of the `readRefs` and `readStashes` that the read starts. The service runs 2 reads per workspace, and at most 1 of them is a background read (contract §5). A read sent after `followed` cannot delay the stash list (feature 015 plan.md budget B7).
      */
     refresh(): { read: Promise<string | null>; followed: Promise<void> } {
       if (!repository) return { read: Promise.resolve(null), followed: Promise.resolve() };
@@ -654,34 +701,38 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       if (hunkId === null || hunks.some((h) => h.hunkId === hunkId)) set({ selectedHunk: hunkId });
     },
 
-    /** Feature 008 contract Δ8: pauses the change polls for one revert run. Call the result after `mutationEnded` of the run, so the reconcile read goes first. */
-    pausePolls(): () => void {
+    /** Contract §11 "Change polling": sends one `runWorkbench` and holds the change polls. Its end starts the reconcile read before the polls resume. `revert` marks a run of feature 008 or 012. */
+    async run(send: (onProgress: OnProgress) => Promise<BridgeResponse>, onProgress?: OnProgress, revert = false): Promise<BridgeResponse> {
       const e = epoch;
-      let done = false;
-      runs++;
-      return () => {
-        if (done || e !== epoch) return;
-        done = true;
-        runs--;
-        readEnded();
+      let held = false;
+      const hold = (next: boolean) => {
+        if (next === held || e !== epoch) return;
+        held = next;
+        runs += next ? 1 : -1;
+        if (revert) reverts += next ? 1 : -1;
+        if (!next) readEnded();
       };
+      hold(true);
+      try {
+        const response = await send((event) => {
+          // A merge tool, or a process with the stall flag (contract §6), can wait for a person for hours. The polls run meanwhile.
+          hold(event.phase !== "mergetool" && event.stalled !== true);
+          onProgress?.(event);
+        });
+        // An own bisect action gives its new marks, and its caller opens the new History view.
+        const own = isObject(response.result) ? response.result.bisect : null;
+        if (e === epoch && isBisectState(own) && own.state !== "unknown") labelMarks = marksOf(own);
+        if (e === epoch) runReads.set(response, mutationEnded("runWorkbench", response));
+        return response;
+      } catch (error) {
+        if (e === epoch) readWorkspace(false, "full");
+        throw error;
+      } finally {
+        hold(false);
+      }
     },
 
-    /** Reads the workspace in full to reconcile after a mutation (contract §3). Resolves with the snapshot ID of the reconcile read, or null. The caller shows the completion notice. */
-    mutationEnded(operation: string, response: BridgeResponse): Promise<string | null> {
-      if (APPROVAL_OPERATIONS.has(operation) && response.code !== undefined && APPROVAL_ENDED.has(response.code) && state.selection) requestComparison(state.selection.entryId);
-      // Contract §9: an expired submodule token starts no Git process. The Submodules group answers it with a new `reviewSubmodules`, which a read would race.
-      if (operation === "updateSubmodules" && response.state === "rejected" && response.code === "APPROVAL_EXPIRED") {
-        update({});
-        return Promise.resolve(null);
-      }
-      const read = new Promise<string | null>((resolve) => {
-        reconciling = readWorkspace(false, "full", false, resolve) ?? null;
-        update({});
-      });
-      reconciled = read;
-      return read;
-    },
+    mutationEnded,
 
     /**
      * A repository review (003 plan.md D12): it waits for the reconcile read of the last mutation and names the newest generation.

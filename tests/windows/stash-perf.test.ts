@@ -19,13 +19,13 @@ import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import { buildLargeRepo, H200K } from "../git/history-fixtures";
 import type { GitHost } from "../git/remote-fixtures";
-import { processCreationTime, terminateRecorded, type JobAccounting } from "../git/win32";
+import { type JobAccounting, processCreationTime, processEntries, terminateRecorded } from "../git/win32";
 import { printOrigin } from "../origin";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslExec, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, IPC_ORIGIN, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, HOOK_LIMIT_MS, powershellJson, PROBE_TIMEOUT_MS, readAppFolder, selectGit, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { buildPerfRepo, PERF_M } from "./perf-fixtures";
 import { appCopy } from "./stash-app";
 import { b7Start, type IpcRecord } from "./stash-perf-start";
@@ -206,7 +206,7 @@ function groupShows(rows: readonly StashRow[]): string {
   return `${head} && ${row("firstElementChild", rows[0]!)} && ${row("lastElementChild", rows.at(-1)!)}`;
 }
 // StashesGroup.tsx: the row children are the icon, then the selector and message spans (as stash-packaged.test.ts `GROUP_ROWS`).
-const GROUP_ROWS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')].map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.textContent ?? null, label: r.getAttribute('aria-label'), posinset: r.getAttribute('aria-posinset'), setsize: r.getAttribute('aria-setsize') }; })`;
+const GROUP_ROWS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')].map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.firstElementChild?.textContent ?? null, label: r.getAttribute('aria-label'), posinset: r.getAttribute('aria-posinset'), setsize: r.getAttribute('aria-setsize') }; })`;
 const PANEL = `(document.querySelector('[data-slot=stash-panel]')?.closest('section') ?? null)`;
 const PANEL_FIELD = `document.querySelector('[data-slot=stash-panel] textarea')`;
 const STASH_BUTTON = `((${PANEL})?.querySelector('[data-slot=panel-foot] button[aria-keyshortcuts="Control+Enter"]') ?? null)`;
@@ -514,7 +514,7 @@ for (const check of [PAGE, FACTS, nothingOpen, FOCUSED_ITEM, statusTexts, NOTICE
 for (const a of ACTS) for (const check of [a.busy, a.reviewed, a.ready, a.confirm, a.outcome(SAMPLE_ENTRY)]) parses(check);
 
 describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () => {
-  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.5.0 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {
@@ -527,19 +527,17 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       console.log(`STOPPED ${TASK}: ${app.pid}`);
     }
   };
-  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterEach(stopOwned, HOOK_LIMIT_MS);
   afterAll(async () => {
     await stopOwned();
     close();
-  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  }, HOOK_LIMIT_MS);
   useFixtureRoot();
 
-  // The 012 discovery form: without `ARBARETO_APP_DIR`, no case starts an app. The installed package does not hold feature 015.
-  const appDir = process.env.ARBARETO_APP_DIR ? null : "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)";
-  const discovery = appDir === null ? findInstalledApp(readAppFolder) : { skip: appDir };
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? appCopy(discovery.app) : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
-  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const others = installed === null ? [] : processEntries().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =
     installed === null ? (discovery as { skip: string }).skip : GIT === null ? "Git executable absent" : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}` : null;
   if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
@@ -590,7 +588,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     const top = wsl ? null : gitText(underRoot(folder), ["rev-parse", "--show-toplevel"]).trim();
     const shown = (v: string | null) => (top === null ? v !== null && v.startsWith(`${basename(folder)}, `) : v === `${basename(top)}, ${top}`);
     // One app instance at a time (OS process records).
-    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    const left = processEntries().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
     if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
     const port = freePort();
@@ -598,7 +596,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     const app = startInstalledApp(installed!, env);
     owned.add(app);
     console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
-    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    await selectGit(app.pid);
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);

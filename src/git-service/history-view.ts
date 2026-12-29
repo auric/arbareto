@@ -12,6 +12,7 @@ import {
   HISTORY_FILTER_PATH_BYTES,
   HISTORY_FIND_DEADLINE_MS,
   HISTORY_FIND_PAGE_ROWS,
+  HISTORY_FIND_PAGE_ROWS_MAX,
   HISTORY_REVISION_DEADLINE_MS,
   HISTORY_REVISION_OUTPUT_BYTES,
   HISTORY_COMMIT_OBJECT_BYTES,
@@ -33,9 +34,9 @@ import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { batchCommandArgs, historyLoadArgs, historyRefsArgs, historySearchArgs, isObjectId, replaceRefsArgs, peelCommitArgs, resolveRevisionArgs, topologyPathArgs, type ObjectFormat, type SearchFields } from "./commands";
 import { createCollector, exitKind, firstEnd, isChannelPath, isDeadlineStop, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
-import { captureHead, checkFailedRead, CLOSED, commitTextOf, DAMAGED_STORE_REMEDY, isStop, readShallow, readStep, sharedListing, small, type CommitText, type HistoryReaderOptions, type Shallow, type Stop } from "./history";
+import { captureHead, checkFailedRead, CLOSED, commitTextOf, DAMAGED_STORE_REMEDY, isStop, readShallow, readStep, sharedListing, small, subjectTextOf, type HistoryReaderOptions, type Shallow, type Stop } from "./history";
 import { HistoryLayout } from "./history-layout";
-import { HEADER_BYTES, readHeaders } from "./history-parser";
+import { HEADER_BYTES, readHeaders, type CommitObject } from "./history-parser";
 import { MATCHING_REMEDY, matchStream, probeFields, probeMatching, SearchMerge, type ProbeRun } from "./history-search";
 import { HistoryTopology, type TopologyFailure } from "./history-topology";
 import type { DiagnosticCause } from "./log";
@@ -236,9 +237,14 @@ async function hiddenParents(runner: GitRunner, t: ProcessTarget, stash: { oid: 
 
 // A streamed `cat-file --batch-command -Z` answer with one `contents <oid>` command per OID (gitdoc git-cat-file "-Z").
 // Content above HISTORY_COMMIT_OBJECT_BYTES is counted but not kept. A malformed answer stops the process through `limited`.
-export function objectStream(oids: readonly string[], objectFormat: ObjectFormat) {
-  const answers: (CommitText | "large" | "missing")[] = [];
+export const objectStream = (oids: readonly string[], objectFormat: ObjectFormat) => decodedStream(oids, objectFormat, commitTextOf);
+
+// `decode` gives the answer of one commit, or null for a malformed one.
+// Feature 019 contract Δ5: the `decode` of a find gives true for a match. A full block of HISTORY_FIND_PAGE_ROWS answers with a match ends the read, so no later commit can fail it.
+function decodedStream<T>(oids: readonly string[], objectFormat: ObjectFormat, decode: (object: Pick<CommitObject, "content" | "encoding">) => T | null) {
+  const answers: (T | "large" | "missing")[] = [];
   let broken = false;
+  let enough = false;
   let header: number[] = [];
   let size = -1;
   let filled = 0;
@@ -247,6 +253,10 @@ export function objectStream(oids: readonly string[], objectFormat: ObjectFormat
   const fail = () => {
     broken = true;
   };
+  const add = (answer: T | "large" | "missing") => {
+    answers.push(answer);
+    enough = answers.length < oids.length && answers.length % HISTORY_FIND_PAGE_ROWS === 0 && (answers as unknown[]).includes(true);
+  };
   const onHeader = () => {
     const text = Buffer.from(header).toString("latin1");
     header = [];
@@ -254,7 +264,7 @@ export function objectStream(oids: readonly string[], objectFormat: ObjectFormat
     const missing = MISSING.exec(text);
     if (missing !== null) {
       if (missing[1] !== oid) return fail();
-      answers.push("missing");
+      add("missing");
       return;
     }
     const found = FOUND.exec(text);
@@ -264,12 +274,12 @@ export function objectStream(oids: readonly string[], objectFormat: ObjectFormat
     content = size <= HISTORY_COMMIT_OBJECT_BYTES ? new Uint8Array(size) : null;
   };
   const onContent = () => {
-    if (content === null) answers.push("large");
+    if (content === null) add("large");
     else {
       const headers = readHeaders(content, HEX[objectFormat]);
-      const text = headers === null ? null : commitTextOf({ content, encoding: headers.encoding });
-      if (text === null) return fail();
-      answers.push(text);
+      const answer = headers === null ? null : decode({ content, encoding: headers.encoding });
+      if (answer === null) return fail();
+      add(answer);
     }
     size = -1;
     content = null;
@@ -277,7 +287,7 @@ export function objectStream(oids: readonly string[], objectFormat: ObjectFormat
   return {
     push(chunk: Uint8Array): void {
       bytes += chunk.length;
-      for (let at = 0; at < chunk.length && !broken; ) {
+      for (let at = 0; at < chunk.length && !broken && !enough; ) {
         if (answers.length === oids.length) return fail();
         if (size < 0) {
           const nul = chunk.indexOf(NUL, at);
@@ -306,10 +316,14 @@ export function objectStream(oids: readonly string[], objectFormat: ObjectFormat
     },
     records: 0,
     get limited() {
-      return broken;
+      return broken || enough;
     },
-    // The answers in request order, or the failure. Every OID needs one answer, and no partial record may remain.
-    result(): (CommitText | "large" | "missing")[] | "MALFORMED_GIT_OUTPUT" {
+    get enough() {
+      return enough;
+    },
+    // The answers in request order, or the failure. Every OID needs one answer, and no partial record may remain. After `enough`, the later answers are absent.
+    result(): (T | "large" | "missing")[] | "MALFORMED_GIT_OUTPUT" {
+      if (enough) return answers;
       if (broken || answers.length !== oids.length || size >= 0 || header.length > 0) return "MALFORMED_GIT_OUTPUT";
       return answers;
     },
@@ -719,9 +733,7 @@ export function createHistoryViews({
   const navProbe = (commits: typeof HEADER_PROBE_COMMITS, runs: readonly NavProbeRun[]) => runs.map((run) => ({ ...run, oids: probeMatches(commits, run) }));
 
   // Plan.md D6: the header cases run once per `gitInstallationId`, as the 002 matching probe does.
-  // Contract Δ2: the WSL shell has no header probe script yet, so a WSL header search gives WSL_UNSUPPORTED and runs no probe.
   async function headerProbe(view: View, s: Search, t: ProcessTarget): Promise<ViewOutcome | null> {
-    if (view.workspace.wsl !== undefined) return failed("WSL_UNSUPPORTED");
     const key = `${view.installation.gitInstallationId}\0header`;
     const result =
       probes.get(key) ??
@@ -732,9 +744,7 @@ export function createHistoryViews({
   }
 
   // Contract Δ4: the date probe runs before the first date search of each view. The view stays fresh on DATE_FILTER_UNSUPPORTED.
-  // Contract Δ4: the WSL shell has no `dateProbe` script yet, so a WSL date search gives WSL_UNSUPPORTED and runs no probe.
   async function dateProbe(view: View, s: Search, t: ProcessTarget): Promise<ViewOutcome | null> {
-    if (view.workspace.wsl !== undefined) return failed("WSL_UNSUPPORTED");
     const result = view.dateProbe ?? (await probeFields(runner, t, { stream: DATE_PROBE_STREAM, tip: DATE_PROBE_TIP, runs: navProbe(DATE_PROBE_COMMITS, dateRuns) }, () => (s.cause = "probe-folder-remove")));
     if (isStop(result)) return probeStop(view, result);
     view.dateProbe = result;
@@ -921,18 +931,20 @@ export function createHistoryViews({
     return "unknown";
   }
 
-  // The text of `oids` from one `cat-file --batch-command -Z` (contract Δ3, deadline HISTORY_TEXT_DEADLINE_MS).
-  async function readText(view: View, t: ProcessTarget, oids: readonly string[]): Promise<(CommitText | "large")[] | ViewOutcome> {
-    const stream = objectStream(oids, view.workspace.objectFormat);
+  // The text of `oids` from one `cat-file --batch-command -Z` (contract Δ3).
+  // `findMs`: the deadline of a find read (feature 019 contract Δ5). Git then buffers its output, so each block and the end of the input need a `flush`.
+  async function readText<T>(view: View, t: ProcessTarget, oids: readonly string[], decode: (object: Pick<CommitObject, "content" | "encoding">) => T | null, findMs?: number): Promise<(T | "large")[] | ViewOutcome> {
+    const stream = decodedStream(oids, view.workspace.objectFormat, decode);
+    const flush = (i: number) => (findMs !== undefined && ((i + 1) % HISTORY_FIND_PAGE_ROWS === 0 || i === oids.length - 1) ? "flush\0" : "");
     let exit: GitExit;
     try {
       exit = await runner.run({
         operationId: t.operationId,
         context: contextOf(view.workspace),
-        arguments: batchCommandArgs(),
-        input: new TextEncoder().encode(oids.map((oid) => `contents ${oid}\0`).join("")),
+        arguments: batchCommandArgs(findMs !== undefined),
+        input: new TextEncoder().encode(oids.map((oid, i) => `contents ${oid}\0${flush(i)}`).join("")),
         environmentPolicy: "read",
-        limits: { deadlineMs: HISTORY_TEXT_DEADLINE_MS },
+        limits: { deadlineMs: findMs ?? HISTORY_TEXT_DEADLINE_MS },
         stdout: stream,
         stderr: small(),
         signal: t.signal,
@@ -952,11 +964,11 @@ export function createHistoryViews({
       if (found === "deadline") return { result: "deadline" };
       return failed(found.code, refusalOf(stale(view, found)));
     }
-    if (answers === "MALFORMED_GIT_OUTPUT" || exit.exitCode !== 0) {
+    if (answers === "MALFORMED_GIT_OUTPUT" || (exit.exitCode !== 0 && !stream.enough)) {
       const code: ErrorCode = exit.exitCode !== 0 && !stream.limited ? "GIT_FAILED" : "MALFORMED_GIT_OUTPUT";
       return failed(code, refusalOf(stale(view, { code })));
     }
-    return answers as (CommitText | "large")[];
+    return answers as (T | "large")[];
   }
 
   // `s` is the search of `searchId`. In filter mode, `index` and the list count matches (contract Δ3).
@@ -984,7 +996,7 @@ export function createHistoryViews({
     const { topology, layout } = view;
     const oids = Array.from({ length: end - start }, (_, i) => topology.oid(rowAt(i)));
     const cells = filter === null ? layout.cellsOf({ start, end }) : filter.merge.cells(start, end);
-    const text = p.text === "none" ? null : await readText(view, t, oids);
+    const text = p.text === "none" ? null : await readText(view, t, oids, commitTextOf);
     if (text !== null && !Array.isArray(text)) return text;
     const head = view.head.state === "unborn" ? null : view.head.oid;
     const rows = oids.map((oid, i) => {
@@ -1025,24 +1037,26 @@ export function createHistoryViews({
     // The k-th visited index. An index that passes the end of the list wraps to the other end.
     const indexAt = (k: number) => (((p.from + step * k) % count) + count) % count;
     const wrappedAt = (k: number) => (step === 1 ? p.from + k >= count : p.from - k < 0);
+    // Contract Δ5: a row above HISTORY_COMMIT_OBJECT_BYTES has no subject, so it never matches.
+    const isMatch = (object: Pick<CommitObject, "content">) => subjectTextOf(object)?.toLowerCase().startsWith(prefix) ?? null;
     let searched = 0;
     let last = 0;
+    let size = HISTORY_FIND_PAGE_ROWS;
     const started = performance.now();
-    for (let k = 0; k < count; k += HISTORY_FIND_PAGE_ROWS) {
+    while (searched < count) {
       if (t.signal.aborted || view.released) return { result: "canceled" };
-      if (performance.now() - started > HISTORY_FIND_DEADLINE_MS) return { result: "deadline" };
-      // The search of a filter-mode list ended without success, so its matches are gone (contract Δ3).
-      if (filter !== null && view.search !== filter) return { result: "canceled" };
-      const page = Array.from({ length: Math.min(HISTORY_FIND_PAGE_ROWS, count - k) }, (_, i) => indexAt(k + i));
+      const left = HISTORY_FIND_DEADLINE_MS - (performance.now() - started);
+      if (left < 0) return { result: "deadline" };
+      const page = Array.from({ length: Math.min(size, count - searched) }, (_, i) => indexAt(searched + i));
       const rows = filter === null ? page : page.map((q) => filter.merge.rowOf(q));
-      const text = await readText(view, t, rows.map((row) => view.topology.oid(row)));
-      if (!Array.isArray(text)) return text;
-      for (let i = 0; i < page.length; i++) {
-        const found = text[i]!;
-        // Contract Δ5: a row above HISTORY_COMMIT_OBJECT_BYTES has no subject, so it never matches.
-        if (found !== "large" && found.subject.toLowerCase().startsWith(prefix)) return { result: "succeeded", value: { target: "found", row: page[i]!, wrapped: wrappedAt(k + i) } };
-      }
+      const answers = await readText(view, t, rows.map((row) => view.topology.oid(row)), isMatch, Math.max(1, Math.floor(left)));
+      if (!Array.isArray(answers)) return answers;
+      // The search of a filter-mode list ended without success, or a newer search replaced it, so its matches are gone (contract Δ3).
+      if (filter !== null && view.search !== filter) return { result: "canceled" };
+      const at = answers.indexOf(true);
+      if (at !== -1) return { result: "succeeded", value: { target: "found", row: page[at]!, wrapped: wrappedAt(searched + at) } };
       searched += page.length;
+      size = Math.min(size * 4, HISTORY_FIND_PAGE_ROWS_MAX);
       if (performance.now() - last >= PROGRESS_MS && registry.get(t.operationId)?.state === "running") {
         last = performance.now();
         registry.progress(t.operationId, "history-find", { searched });
@@ -1300,9 +1314,11 @@ export function createHistoryViews({
         if (step.exit.exitCode === null) return failed("GIT_FAILED");
         // Research.md R1: git-rev-parse(1) defines only zero and non-zero for `--verify -q`.
         if (step.exit.exitCode !== 0) return failed("REVISION_NOT_RESOLVED");
-        const line = out.limited ? null : /^([0-9a-f]+)\n$/.exec(latin1(out.take()));
-        if (line === null || !isObjectId(line[1]!, t.workspace.objectFormat)) return failed("MALFORMED_GIT_OUTPUT");
-        oid = line[1]!;
+        const line = out.limited ? null : /^(\^?)([0-9a-f]+)\n$/.exec(latin1(out.take()));
+        if (line === null || !isObjectId(line[2]!, t.workspace.objectFormat)) return failed("MALFORMED_GIT_OUTPUT");
+        // gitrevisions(7): `^<rev>` excludes commits. Git prints it as `^<oid>` with exit 0, and it names no commit to go to.
+        if (line[1] === "^") return failed("REVISION_NOT_RESOLVED");
+        oid = line[2]!;
       }
       return { result: "succeeded", value: { oid } };
     },

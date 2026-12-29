@@ -9,8 +9,8 @@ import { CANCELED_PUSH_TEXT } from "../../src/git-service/sync";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { buildBase, copyOf, isPush, logHook, NETWORK_LIMITS, outcome, phasesOf, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
-import { gitRun, refMap, revParse } from "./remote-fixtures";
+import { buildBase, copyOf, hidesPushCredentials, isPush, logHook, NETWORK_LIMITS, outcome, phasesOf, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
+import { gitOut, gitRun, refMap, revParse } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
 import { callsFrom, refusalOf, register, remoteCalls, reviewed, reviewSync, sendSync, sync, TIMEOUT_MS, until, withSync, type SyncResult } from "./sync-harness";
 
@@ -19,7 +19,7 @@ useFixtureRoot();
 
 const TASK = "T016";
 const SHELL = ["shell-double"] as const;
-const PUSH_ARGS = (remote: string, ref: string) => ["--no-lazy-fetch", "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", remote, `${ref}:${ref}`];
+const PUSH_ARGS = (remote: string, oid: string, ref: string) => ["--no-lazy-fetch", "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", remote, `${oid}^{object}:${ref}`];
 
 let base: Base | null = null;
 // A copy with `vA` (annotated, on `origin/feature`), `vOld` (annotated, on `main`), and `v1` (lightweight, on `main`). The remote holds no tag.
@@ -52,7 +52,7 @@ describeGit("one-tag push (017 T016)", () => {
       const response = await service.response<SyncResult>(requestId);
       expect(outcome(response)).toEqual(SUCCEEDED);
       expect(response.result).toEqual({ action: "push-tag", push: { status: "created", oldObjectId: null, newObjectId: null, reasonText: null, lease: false, upstreamWritten: false, upstreamNotSet: false, outputTail: expect.any(String) } });
-      expect(remoteCalls(service, from).map((c) => [c.arguments, c.environmentPolicy, c.limits])).toEqual([[PUSH_ARGS("origin", ref), "remote", NETWORK_LIMITS]]);
+      expect(remoteCalls(service, from).map((c) => [c.arguments, c.environmentPolicy, c.limits])).toEqual([[PUSH_ARGS("origin", revParse(a.h, a.repo, ref), ref), "remote", NETWORK_LIMITS]]);
       expect(phasesOf(service, requestId)).toContain("sync-push");
       // Spec FR-014: flag `=` gives "already on the remote".
       const again = await sync(service, r, (await reviewed(service, r, payloadOf("vA", "origin"))).syncReviewToken);
@@ -75,7 +75,7 @@ describeGit("one-tag push (017 T016)", () => {
       const response = await sync(service, r, (await reviewed(service, r, payloadOf("v1", "origin"))).syncReviewToken);
       expect(outcome(response)).toEqual({ state: "failed", code: "PUSH_REJECTED" });
       expect({ status: response.result!.push!.status, reason: response.result!.reason }).toEqual({ status: "rejected", reason: "rejected" });
-      expect(remoteCalls(service, from).map((c) => c.arguments)).toEqual([PUSH_ARGS("origin", "refs/tags/v1")]);
+      expect(remoteCalls(service, from).map((c) => c.arguments)).toEqual([PUSH_ARGS("origin", revParse(a.h, a.repo, "refs/tags/v1"), "refs/tags/v1")]);
     });
     expect(stateOf(a)).toEqual(before);
   }, TIMEOUT_MS);
@@ -160,6 +160,54 @@ describeGit("one-tag push (017 T016)", () => {
     expect(stateOf(a)).toEqual(before);
   }, TIMEOUT_MS);
 
+  caseTest(TASK, "T056: a tag that moves between the run check and the push sends the reviewed object ID, not the new one", SHELL, async () => {
+    for (const name of ["v1", "vA"]) {
+      const a = own();
+      const ref = `refs/tags/${name}`;
+      const bound = revParse(a.h, a.repo, ref);
+      const moved = revParse(a.h, a.repo, "refs/tags/vOld");
+      await withSync(`t056-${name}`, async (service) => {
+        const r = await register(service, a.repo);
+        const review = await reviewed(service, r, payloadOf(name, "origin"));
+        const release = service.runner.holdStart(isPush);
+        const requestId = sendSync(service, r, review.syncReviewToken);
+        try {
+          await until(() => service.runner.calls.some(isPush), "held push");
+          gitRun(a.h, a.repo, ["update-ref", ref, moved]);
+        } finally {
+          release();
+        }
+        const response = await service.response<SyncResult>(requestId);
+        expect({ name, remote: stateOf(a).remote[ref] }).toEqual({ name, remote: bound });
+        // The fresh reads see the external move of the local tag.
+        expect({ ...outcome(response), status: response.result!.push!.status }).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS", status: "created" });
+      });
+    }
+  }, TIMEOUT_MS);
+
+  // Git matches a push source against ref names before object IDs, so `<oid>` alone sends the ref with that name.
+  caseTest(TASK, "T056: a branch or a tag named like the reviewed object ID never replaces the pushed object; a tag object stays a tag object", SHELL, async () => {
+    const a = own();
+    gitRun(a.h, a.repo, ["tag", "-a", "-m", "nested", "vNested", "vA"]);
+    const other = revParse(a.h, a.repo, "refs/tags/vOld");
+    await withSync("t056-hex", async (service) => {
+      const r = await register(service, a.repo);
+      for (const under of ["refs/heads", "refs/tags"]) {
+        for (const [name, type] of [["v1", "commit"], ["vA", "tag"], ["vNested", "tag"]] as const) {
+          const ref = `refs/tags/${name}`;
+          const bound = revParse(a.h, a.repo, ref);
+          const hex = `${under}/${bound}`;
+          gitRun(a.h, a.repo, ["update-ref", hex, under === "refs/heads" ? `${other}^{commit}` : other]);
+          const response = await sync(service, r, (await reviewed(service, r, payloadOf(name, "origin"))).syncReviewToken);
+          const remote = stateOf(a).remote[ref]!;
+          expect({ hex, ...outcome(response), remote, type: gitOut(a.h, a.origin, ["cat-file", "-t", remote]).trim() }).toEqual({ hex, ...SUCCEEDED, remote: bound, type });
+          gitRun(a.h, a.repo, ["update-ref", "-d", hex]);
+          gitRun(a.h, a.origin, ["update-ref", "-d", ref]);
+        }
+      }
+    });
+  }, TIMEOUT_MS);
+
   // Spec FR-015: git-push(1) runs the pre-push hook (githooks(5)), so the tag push waits for the `sync` approval.
   caseTest(TASK, "FR-015: the pre-push hook of a tag push runs only after sync approval and gets the tag line; before it the review refuses with TRUST_REQUIRED, contacts no remote, and the hook log stays empty", SHELL, async () => {
     const a = own();
@@ -179,6 +227,67 @@ describeGit("one-tag push (017 T016)", () => {
       expect(outcome(await sync(service, r, (await reviewed(service, r, payloadOf("vA", "origin"))).syncReviewToken))).toEqual(SUCCEEDED);
     });
     const tip = revParse(a.h, a.repo, ref);
-    expect(a.h.read(log)!.toString("utf8")).toBe(`${ref} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
+    expect(a.h.read(log)!.toString("utf8")).toBe(`${tip}^{object} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
   }, TIMEOUT_MS);
+
+  // git-push(1): `remote.<name>.push` gives the refspecs of a push without a refspec. So the explicit refspec must decide alone.
+  caseTest(TASK, "FR-011: with remote.origin.push for branches and tags, Push sends only refs/tags/v1 to refs/tags/v1; equal to Git's own push on a copy", SHELL, async () => {
+    const a = own();
+    const b = own();
+    for (const c of [a, b]) {
+      gitRun(c.h, c.repo, ["branch", "extra", "main"]);
+      for (const refspec of ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/mapped/*"]) gitRun(c.h, c.repo, ["config", "--add", "remote.origin.push", refspec]);
+    }
+    const ref = "refs/tags/v1";
+    const before = stateOf(a);
+    await withSync("t016-remote-push", async (service) => {
+      const r = await register(service, a.repo);
+      expect(outcome(await sync(service, r, (await reviewed(service, r, payloadOf("v1", "origin"))).syncReviewToken))).toEqual(SUCCEEDED);
+    });
+    gitRun(b.h, b.repo, ["push", "-q", "--no-follow-tags", "--", "origin", `${ref}:${ref}`]);
+    expect(stateOf(a).remote).toEqual(stateOf(b).remote);
+    expect(stateOf(a)).toEqual({ ...before, remote: { ...before.remote, [ref]: before.refs[ref] } });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-013: a remote helper URL and remote.origin.vcs refuse the approved review with remote-helper before any network use", SHELL, async () => {
+    const cases: [string, (c: Copy) => string[]][] = [
+      ["foo:: URL", (c) => ["remote.origin.url", `foo::${c.origin}`]],
+      ["remote.origin.vcs", () => ["remote.origin.vcs", "arbareto-none"]],
+    ];
+    for (const [name, entry] of cases) {
+      const a = own();
+      gitRun(a.h, a.repo, ["config", ...entry(a)]);
+      const before = stateOf(a);
+      await withSync("t016-helper", async (service) => {
+        const r = await register(service, a.repo);
+        expect((await service.approveTrust(r.repositoryId)).state).toBe("succeeded");
+        const from = service.runner.calls.length;
+        expect({ name, ...refusalOf(await reviewSync(service, r, payloadOf("v1", "origin"))) }).toEqual({ name, state: "failed", code: "SYNC_UNAVAILABLE", result: { reason: "remote-helper" } });
+        expect(remoteCalls(service, from)).toEqual([]);
+      });
+      expect(stateOf(a)).toEqual(before);
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-017: while another tag push runs, a second tag push gives BUSY and starts no push; the first push ends", SHELL, async () => {
+    const a = own();
+    await withSync("t016-busy", async (service) => {
+      const r = await register(service, a.repo);
+      const first = await reviewed(service, r, payloadOf("vA", "origin"));
+      const second = await reviewed(service, r, payloadOf("v1", "origin"));
+      const release = service.runner.holdStart(isPush);
+      const requestId = sendSync(service, r, first.syncReviewToken);
+      try {
+        await until(() => service.runner.calls.some(isPush), "held push");
+        expect(outcome(await sync(service, r, second.syncReviewToken))).toEqual({ state: "rejected", code: "BUSY" });
+      } finally {
+        release();
+      }
+      expect(outcome(await service.response(requestId))).toEqual(SUCCEEDED);
+      expect(callsFrom(service).filter(isPush)).toHaveLength(1);
+    });
+    expect(Object.keys(stateOf(a).remote).filter((k) => k.startsWith("refs/tags/"))).toEqual(["refs/tags/vA"]);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-076: a push URL with a user and a password never shows in the plan, the result, the progress, the log, or a command record", SHELL, () => hidesPushCredentials(own(), "t016-credentials", payloadOf("vA", "origin")), TIMEOUT_MS);
 });

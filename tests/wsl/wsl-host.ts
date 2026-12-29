@@ -6,10 +6,14 @@
 // The one exception is `terminateOrderDistro`: T252 ends the two dedicated distros that `ARBARETO_WSL_ORDER_DISTROS` names, and no other distro.
 
 import { afterAll, beforeAll, test } from "bun:test";
+import { isUtf8 } from "node:buffer";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import rebaseEditor from "../../src/contracts/rebase-editor.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
 import { WSL_FILE_BOUNDS, type WslFileResult, type WslFilesCall, type WslIndexPart, type WslIndexResult } from "../../src/contracts/channel";
+import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
+import { withCaseFacts } from "../git/case-facts";
 import { printOrigin } from "../origin";
 
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
@@ -106,7 +110,7 @@ export function parseProbe(text: string): ProbeFacts {
 // ---- The `fileFacts` Perl probe (gaps.md W3) ----
 
 // The Perl texts start with the shared `perlHead` lines, as `texts` in `src-tauri/src/wsl.rs` joins them.
-export const perlText = (name: "fileFacts" | "wslFiles"): string => [...wslProcess.perlHead, ...wslProcess[name]].join("\n");
+export const perlText = (name: "fileFacts" | "wslFiles" | "template" | "rebasePlan"): string => [...wslProcess.perlHead, ...wslProcess[name]].join("\n");
 export const FACTS_TEXT: string = perlText("fileFacts");
 export const IDENTITY_TEXT: string = wslProcess.identity.join("\n");
 
@@ -256,6 +260,14 @@ const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 
 // Stdin of the text: the bound in bytes, then the entries and the mode fields, each ended by NUL.
 export function wslFilesInput(request: WslFilesCall): Uint8Array {
+  if (request.mode === "template") return new Uint8Array();
+  if (request.mode === "rebasePlanRemove") return new TextEncoder().encode(`${request.planId}\0`);
+  if (request.mode === "rebasePlan") {
+    // `editor.sh` comes from the shell. Each file is its name, its size, and its raw bytes.
+    const program = new TextEncoder().encode(`${rebaseEditor.program.join("\n")}\n`);
+    const files = [{ name: "editor.sh", data: program }, ...request.files.map((f) => ({ name: f.name, data: Uint8Array.fromBase64(f.bytes) }))];
+    return Buffer.concat([Buffer.from(`${request.planId}\0${files.length}\0`), ...files.flatMap((f) => [Buffer.from(`${f.name}\0${f.data.length}\0`), f.data])]);
+  }
   const entry = (e: { root: (typeof ROOTS)[number]; path: readonly string[] }) => [String(ROOTS.indexOf(e.root)), String(e.path.length), ...e.path];
   // Mode `tool` reads no file bytes. The shell sends the compared bound, and the text ignores it.
   const tokens = [String(WSL_FILE_BOUNDS[request.mode === "tool" ? "COMPARED_RAW_VERSION_BYTES" : request.bound])];
@@ -394,6 +406,27 @@ function modeRecord(r: Records, request: WslFilesCall, i: number): WslFileResult
       const regular = r.flag();
       return kind === "toolFile" && regular !== null ? { kind, regular } : null;
     }
+    case "template": {
+      if (kind === "absent") return { kind };
+      if (kind === "error") return errorRecord(r, 0);
+      const length = count(r.number());
+      const path = kind === "template" && length !== null && length >= 1 ? r.raw(BigInt(length)) : null;
+      const state = r.token();
+      if (path === null || !isUtf8(path)) return null;
+      const result = { kind: "template" as const, path: Buffer.from(path).toString("utf8") };
+      if (state === "missing" || state === "not-file" || state === "too-large" || code(state) !== null) return { ...result, refused: state as "missing" | "not-file" | "too-large" | PosixCode };
+      const size = state === "data" ? count(r.number()) : null;
+      const data = size !== null && size <= COMMIT_MESSAGE_BYTES ? r.raw(BigInt(size)) : null;
+      return data === null ? null : { ...result, bytes: data.toBase64() };
+    }
+    case "rebasePlan": {
+      if (kind === "error") return errorRecord(r, 0);
+      const length = count(r.number());
+      const folder = kind === "written" && length !== null && length >= 1 && length <= LINK_BYTES ? r.raw(BigInt(length)) : null;
+      return folder === null || !isUtf8(folder) ? null : { kind: "written", folder: Buffer.from(folder).toString("utf8") };
+    }
+    case "rebasePlanRemove":
+      return kind === "removed" || kind === "absent" ? { kind } : kind === "error" ? errorRecord(r, 0) : null;
   }
 }
 
@@ -552,7 +585,7 @@ export function wslTest(name: string, needs: readonly WslCapability[], body: (ho
     test.skip(`${name} (SKIP: ${missing})`, () => {});
     return;
   }
-  test(name, () => body(detected() as WslHost), timeoutMs);
+  test(name, () => withCaseFacts(() => body(detected() as WslHost)), timeoutMs);
 }
 
 // ---- Owned fixture folder ----

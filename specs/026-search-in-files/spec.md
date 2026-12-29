@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-10
 
-**Status**: Draft
+**Status**: Shipped in 0.1.8 for Windows repositories. In 0.1.9, the search also works in WSL repositories (merge 6412e838) (status updated 2026-12-25)
 
 **Input**: Main-session description (2026-12-10): find text in the files of a commit or of the working tree with `git grep`. Use fixed strings by default, with a regular-expression option and a case option. The working-tree search has an option for untracked files. Results are grouped by file. A match opens in the file view, in Blame, or in the diff. Output is bounded and the search supports Cancel. The Ctrl+Shift+F key that 013 reserved starts the search. Inputs: the user answer of 2026-11-25 ("it comes later"), the user decision of 2026-12-10 (implement all missing Git Extensions features), 013 spec.md Scope Boundaries and FR-050, 014 spec.md Scope Boundaries, and the 002 research R4 on filter text.
 
@@ -138,7 +138,7 @@ A developer turns on "Match case" or "Regular expression" before a search.
 
 ### User Story 5 - Search in a WSL repository (Priority: P3)
 
-Scope note 2026-12-15 (user decision): this story moves to 0.1.9 (tasks T024 and T040). In 0.1.8, a search in a WSL repository refuses with `WSL_UNSUPPORTED` and shows "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Windows repositories are not affected. The requirements of this story stay.
+Scope note 2026-12-15 (user decision): this story moves to 0.1.9 (tasks T024 and T040; note 2026-12-20: also T014, the WSL route of T022, and the T040 part of T043). In 0.1.8, a search in a WSL repository refuses with `WSL_UNSUPPORTED` and shows "Find in files is not available for WSL repositories yet." (user decision 2026-12-16). Windows repositories are not affected. The requirements of this story stay. Update 2026-12-25: User Story 5 is built, and `file-search-wsl.test.ts` is green (merge 6412e838).
 
 A developer works in a repository inside a WSL distribution. The search works as in a Windows repository.
 
@@ -175,7 +175,7 @@ A developer works in a repository inside a WSL distribution. The search works as
 
 ### Scope Boundaries
 
-Include a search view for the text of one commit tree or of the working tree, opened with Ctrl+Shift+F, from the History file-list row menu, and from the History commit row menu. Include fixed text, "Match case", "Regular expression", and "Include untracked files". Include results grouped by file, the match targets file view, Blame, and diff, the bounds, Cancel, and WSL parity.
+Include a search view for the text of one commit tree or of the working tree, opened with Ctrl+Shift+F, from the History file-list row menu, and from the History commit row menu. Include fixed text, "Match case", "Regular expression", and "Include untracked files". Include results grouped by file, the match targets file view, Blame, and diff, the bounds, Cancel, and WSL parity. Scope note 2026-12-15: WSL parity moves to 0.1.9; 0.1.8 refuses a WSL search with `WSL_UNSUPPORTED` (user decision 2026-12-16).
 
 Exclude a search of the index (`--cached`), of several commits, or of the history (pickaxe `-S` and `-G`). The 002 exclusion of content filters stays. Exclude a path limit, context lines, whole-word matching, `--and`/`--or` expressions, replace, and a search inside submodules. Exclude ignored files. Exclude Blame of working-tree lines. Exclude the Commit view as a start point, and the Linux qualification (feature 009). Exclude the scopes of features 016 to 025.
 
@@ -227,7 +227,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-007**: Fixed mode MUST match literal text. "Match case" off MUST add `-i`. Case folding MUST follow 002 FR-023: "є" matches "Є", "ß" matches "ẞ", and "ß" does not match "SS". The grep probe (FR-009) verifies these cases.
 - **FR-008**: "Regular expression" MUST use Perl-compatible expressions (`-P`). It MUST NOT fall back to another flavor.
-- **FR-009**: A grep probe MUST run once per Git installation per service session, before the first search. It MUST check the FR-007 cases in fixed mode and one non-ASCII case in regex mode. A failed fixed case MUST refuse every search with a typed reason. A failed regex case MUST make only "Regular expression" unavailable. Note 2026-12-11 (late batch): while the probe runs, the view shows "Checking how this Git searches text…" and the controls wait (Clarifications, plan D8 state 1).
+- **FR-009**: A grep probe MUST run once per Git installation per service session, before the first search. It MUST check the FR-007 cases in fixed mode and one non-ASCII case in regex mode. A failed fixed case MUST refuse every search with a typed reason. A failed regex case MUST make only "Regular expression" unavailable. Note 2026-12-11 (late batch): while the probe runs, the view shows "Checking how this Git searches text…" and the controls wait (Clarifications, plan D8 state 1). Fixed 2026-12-25: a regex run that does not complete is not a failed regex case. "Regular expression" stays available, and the view probes again at the next open.
 - **FR-010**: The text MUST hold 1 to 1,024 bytes in UTF-8. A line break or a NUL MUST get a typed refusal that names the character (002 FR-026, FR-028). In fixed mode, a backslash followed by "E" MUST also get the 002 FR-028 refusal. This refusal also applies with "Match case" on. Git quotes the text with `\Q...\E` only for `-F -i` with non-ASCII text. The refusal is stricter than needed but safe. No Git process MUST start after a refusal.
 - **FR-011**: The search MUST start only at Enter or at the Search button. A pause in typing MUST NOT start a search.
 
@@ -245,17 +245,18 @@ This feature changes these texts for builds that include it. Each earlier line g
 **Opening a match**
 
 - **FR-020**: The search view MUST keep the commit details and the right region of History. Selecting a match row MUST show the file view of FR-021 at once.
-- **FR-021**: For a commit match, the file view MUST be the 014 "File tree" tab: the reveal of the path, the content of the stored blob, a scroll to the line, and a line mark. For a working-tree match, the file view MUST show the current bytes of the working file under the 014 FR-026 size and line bounds. It MUST make no binary decision, because Git searched the file as text. When the bytes of the match line differ from the kept line bytes, it MUST state "This line changed after the search. Search again." A kept line that was shortened MUST compare its first 1,024 bytes only. Note 2026-12-11 (late batch): the working-file pane has the heading "Working file" (Clarifications).
-- **FR-022**: "Blame" (B) MUST open the 005 blame view for a commit match at that commit, scrolled to the line. Escape and Back MUST return to the search view with the match selected.
+- **FR-021**: For a commit match, the file view MUST be the 014 "File tree" tab: the reveal of the path, the content of the stored blob, a scroll to the line, and a line mark. For a working-tree match, the file view MUST show the current bytes of the working file under the 014 FR-026 size and line bounds. It MUST make no binary decision, because Git searched the file as text. When the bytes of the match line differ from the kept line bytes, it MUST state "This line changed after the search. Search again." A kept line that was shortened MUST compare its first 1,024 bytes only. Note 2026-12-11 (late batch): the working-file pane has the heading "Working file" (Clarifications). Fixed 2026-12-25: a commit match also ends a 016 comparison and closes the stash details. After D, a click or Enter on the same commit match shows the File tree again.
+- **FR-022**: "Blame" (B) MUST open the 005 blame view for a commit match at that commit, scrolled to the line. Escape and Back MUST return to the search view with the match selected. Amended (2026-12-25, 7122df02): Back from Blame keeps the file that the user selected last. Fixed 2026-12-25: Blame does not open when the user leaves the search view during the tree read.
 - **FR-023**: For a working-tree match, Blame MUST be unavailable with the reason "Blame shows committed lines. Search a commit to blame this line."
-- **FR-024**: "Show diff" (D) MUST select the file in the 005 "Changed files" tab for a commit match, when the file is a changed row of the commit. It MUST scroll to the new-side line when a hunk holds it. For a working-tree match, it MUST open the Commit view with that row selected, when the file is a changed row there. Otherwise it MUST be unavailable with the reason "This commit does not change this file." or "This file has no working changes." Note (2026-12-15): plan.md D7 now holds two more reasons and the 019 notice, all approved by the user. A limited listing gives "This commit lists too many files. Arbareto cannot open this match.". An incomplete status read gives "The list of changed files is not complete. Arbareto cannot show this diff.". A commit that the shown History list does not hold shows the 019 notice "Commit <short ID> is not in the shown history." with its actions.
+- **FR-024**: "Show diff" (D) MUST select the file in the 005 "Changed files" tab for a commit match, when the file is a changed row of the commit. It MUST scroll to the new-side line when a hunk holds it. For a working-tree match, it MUST open the Commit view with that row selected, when the file is a changed row there. Otherwise it MUST be unavailable with the reason "This commit does not change this file." or "This file has no working changes." Note (2026-12-15): plan.md D7 now holds two more reasons and the 019 notice, all approved by the user. A limited listing gives "This commit lists too many files. Arbareto cannot open this match.". An incomplete status read gives "The list of changed files is not complete. Arbareto cannot show this diff.". A commit that the shown History list does not hold shows the 019 notice "Commit <short ID> is not in the shown history." with its actions. Amended (2026-12-25, 7122df02, 86bd820f): The line jump belongs to the commit and the file of the match. It runs once. Another commit or file cancels it, and a Refresh keeps it. Fixed 2026-12-25: D goes to the new-side line, not to the hunk start. D on a commit match also ends a 016 comparison and closes the stash details.
 - **FR-025**: "Copy path" and "Copy line" MUST copy the path or the kept line text as plain text.
 
 **Platform, safety, and logs**
 
-- **FR-026**: The search MUST work for WSL repositories under the 001 WSL rules. The results MUST equal Git's own `git grep` inside the distro.
+- **FR-026**: The search MUST work for WSL repositories under the 001 WSL rules. The results MUST equal Git's own `git grep` inside the distro. Scope note 2026-12-15: moves to 0.1.9; 0.1.8 refuses with `WSL_UNSUPPORTED` (user decision 2026-12-16). Update 2026-12-25: built (merge 6412e838).
 - **FR-027**: The window MUST keep the 001 SC-005 response targets during every search (002 FR-052).
-- **FR-028**: Logs and diagnostics MUST NOT hold the search text, line text, or file content. They MAY hold the operation, the scope OID, the option flags, the counts, the outcomes, and the codes.
+- **FR-028**: Logs and diagnostics MUST NOT hold the search text, line text, or file content. They MAY hold the operation, the scope OID, the option flags, the counts, the outcomes, and the codes. Note 2026-12-20 (user decision 2026-12-20): when the user sets `GIT_TRACE` or a trace2 target, Git writes the search argv, with the search text, to that file. The user accepts this. Arbareto keeps the user's trace settings. This file is the user's own Git configuration, not an Arbareto log (research.md R10).
+  - Note 2026-12-20 (orchestrator default 2026-12-20): 0.1.8 breaks FR-028. The 018 command log keeps the grep argv with the search text, and its Save as writes that text to a file. T047 fixed it on the trunk for 0.1.9 (amended 2026-12-24). README.md "Known issues" records the 0.1.8 defect.
 - **FR-029**: The search view, its options, and the results MUST be keyboard accessible, with accessible names, tooltips with their keys, and visible focus. The results list and the file view MUST be selectable regions (004 FR-118). Note 2026-12-11 (late batch): the buttons show "Search", "Cancel", and "Back to History"; the key shows in the tooltip (Clarifications).
 
 ### Key Entities *(include if feature involves data)*
@@ -264,7 +265,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **Match**: path bytes, line number, column, kept line bytes, a shortened flag.
 - **File group**: path bytes, its matches in Git's order.
 - **Search result**: groups, match count, file count, state (complete, limited, canceled, failed), stderr text when present.
-- **Grep probe result**: fixed cases pass or fail, regex case pass or fail, per Git installation per session.
+- **Grep probe result**: fixed cases pass or fail, regex case pass, fail, or unknown, per Git installation per session.
 
 ## Success Criteria *(mandatory)*
 

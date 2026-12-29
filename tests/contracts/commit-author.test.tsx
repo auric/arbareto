@@ -16,6 +16,8 @@ import {
   commitWith,
   describedBy,
   failed,
+  HEAD,
+  loadTray,
   mountTray,
   ok,
   openMenu,
@@ -32,6 +34,7 @@ import {
 
 printOrigin("../../src/frontend/commit/CommitTray.tsx", import.meta.dir);
 registerDom();
+await loadTray();
 
 afterEach(unmountTrays);
 
@@ -74,6 +77,8 @@ describe("author field (FR-007, FR-008, plan.md D8)", () => {
       const field = (await openField(t))!;
       await typeInto(field, value);
       expect(describedBy(field)).toContain(reason);
+      // T050, FR-035: the refusal is announced while the field keeps the focus.
+      expect([...t.host.querySelectorAll('[role="alert"]')].map((e) => text(e))).toEqual([reason]);
       expect(commitReason(t)).toBe(reason);
       expect(unavailable(button(COMMIT_LABEL, t.host))).toBe(true);
       expect(unavailable(button(PUSH_LABEL, t.host))).toBe(true);
@@ -96,6 +101,47 @@ describe("author field (FR-007, FR-008, plan.md D8)", () => {
   test("the review and the commit carry options.author (FR-009, FR-032)", async () => {
     const t = await mountTray({ draft: "Fix the parser" });
     await applyAuthor(t);
+    await commitWith(t, ended("succeeded"));
+    const author = { name: "Lee Sample", email: "lee@example.com" };
+    expect(t.callsOf("reviewCommit")[0]!.payload.options).toEqual({ author });
+    expect(t.callsOf("commit")[0]!.payload.options).toEqual({ author });
+  });
+
+  test("T048: Commit without Enter uses a valid value that the field holds (user decision 2026-12-21)", async () => {
+    const t = await mountTray({ draft: "Fix the parser" });
+    await typeInto((await openField(t))!, "Ada Example <ada@example.org>");
+    await commitWith(t, ended("succeeded"));
+    const author = { name: "Ada Example", email: "ada@example.org" };
+    expect(t.callsOf("reviewCommit")[0]!.payload.options).toEqual({ author });
+    expect(t.callsOf("commit")[0]!.payload.options).toEqual({ author });
+  });
+
+  test("T048: Amend with an untouched prefilled author field sends no author", async () => {
+    const t = await mountTray({ amend: { headOid: HEAD.oid, message: "Old message", text: "Old message" } });
+    expect((await openField(t))!.value).toBe(VALUE);
+    await click(button(COMMIT_LABEL, t.host));
+    expect(t.callsOf("reviewCommit")[0]!.payload.options).toBeUndefined();
+    await t.reply("reviewCommit", ok({ ...commitReviewed(fixtureId(0x106)), amend: { headOid: HEAD.oid, message: "Old message", upstream: null, rewritesUpstream: false } }));
+    expect(t.callsOf("commit")[0]!.payload.options).toBeUndefined();
+  });
+
+  for (const key of ["Escape", "Enter"]) {
+    test(`${key} during an IME composition keeps the author field open with its text`, async () => {
+      const t = await mountTray({ draft: "Fix the parser" });
+      const field = (await openField(t))!;
+      await typeInto(field, VALUE);
+      await pressKey(field, key, { isComposing: true });
+      expect(authorField() === field).toBe(true);
+      expect(field.value).toBe(VALUE);
+    });
+  }
+
+  test("T048: Escape on a typed value keeps the earlier applied author", async () => {
+    const t = await mountTray({ draft: "Fix the parser" });
+    await applyAuthor(t);
+    const field = (await openField(t))!;
+    await typeInto(field, "Ada Example <ada@example.org>");
+    await pressKey(field, "Escape");
     await commitWith(t, ended("succeeded"));
     const author = { name: "Lee Sample", email: "lee@example.com" };
     expect(t.callsOf("reviewCommit")[0]!.payload.options).toEqual({ author });

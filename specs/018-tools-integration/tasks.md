@@ -339,6 +339,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-26: app copy `381ff44a26b4…`, host. PowerShell 7 starts within 57 ms. Open in Explorer takes at most 478.6 ms against 1 s. T053 and T056 are done.
   - Status 2026-12-26: the update check has no time from any build. A local build starts no check. No record of 0.1.8 holds one, and `update-check.ts` changed after 0.1.8. `update-check.test.ts` covers only the 10 s end. Open: Windows Terminal (T052), and the T051 case of `no-network.test.ts` on a preview build of 0.1.9.
   - Status 2026-12-28: the attended session of T052 gave no start time for Windows Terminal. Open: that time (T052), and the T051 case of `no-network.test.ts` on a preview build of 0.1.9.
+  - Status 2026-12-29: the T051 case ran on the installed programs of the 0.1.9 dry-run installer (channel `preview`), in the Windows Sandbox. 1 pass, 0 fail. With the setting off, no connection. With the setting on, one connection, and the check ended in 62 ms with `NETWORK`, because the test listener closes at once. No main-thread task was longer than 50 ms. The time of a real GitHub answer has no record. Open: the start time of Windows Terminal, with T052. Target: the next version.
 
 ## Phase 11: WSL (`Local: WSL`)
 
@@ -349,16 +350,18 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
 
 ## Phase 12: Close
 
-- [ ] T060 Update README "Features" and CHANGELOG with the user-visible changes only. Depends on T058, T059.
+- [x] T060 Update README "Features" and CHANGELOG with the user-visible changes only. Depends on T058, T059.
   - Open 2026-12-11: needs T058 and T059.
   - Status 2026-12-20: the 0.1.8 part is done: CHANGELOG.md 0.1.8 line 21 and README.md line 55 list the command log. The 0.1.9 part is open.
   - Status 2026-12-25: CHANGELOG.md 0.1.9 and README.md name the 0.1.9 tools, the text settings, and the update check. Open: T058.
   - Status 2026-12-26: the user approved the release notes of 0.1.9 (user decision 2026-12-26). Open: T058.
-- [ ] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
+  - Done 2026-12-29: README.md and CHANGELOG.md name the changes of this feature. The open part of T058 changes neither text.
+- [x] T061 Run `/speckit-analyze` and fix CRITICAL and HIGH findings. Depends on T060.
   - Open 2026-12-11: needs T060.
   - Status 2026-12-25: the analyze ran on the code of 27632ea7, and its document findings are corrected. Open: T060.
   - Status 2026-12-25: The diff of `src` from 27632ea7 to 0795ae82 was read. It changes shared dialog and dock layout, and the trust and background fetch code. It adds no work for this feature. After T060, only this record closes.
   - Status 2026-12-25: ten `src` files changed between 27632ea7 and 0795ae82. They were checked against the documents of 001, 004, 023, and 027, and the documents are corrected. No code contradicts them. So the analyze holds for the release code. Open: T060.
+  - Done 2026-12-29: a consistency check of the records up to 945782b9 found no CRITICAL or HIGH finding.
 - [x] T062 Dispatch `reviewer` for the batch: ponytail-review, correctness, security (redaction, URL check, process start), heuristics, and `web-design-guidelines` for UI. Depends on T061.
   - Open 2026-12-11: needs the independent review.
   - Status 2026-12-20: a post-release review of v0.1.7..v0.1.8 ran on the 018 code (research.md R11; report in local scratch review-0118/018-027.md). It did not check the `update-check.ts` body beyond the early review, the test bodies, or the `DockedPanel` focus return. Not ticked. Target: 0.1.9 (orchestrator default 2026-12-20).

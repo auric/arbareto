@@ -2,7 +2,7 @@
 
 Each section lists the changes that a user of Arbareto sees in that release.
 
-## [0.1.9] - unreleased
+## [0.1.9] - 2026-12-29
 
 A preview release for Windows 11 x64.
 

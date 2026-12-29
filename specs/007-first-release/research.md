@@ -2225,8 +2225,22 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - `OBSERVATION T030 v0.1.8: release installer 75ed1bd4…, 14 of 14 checks; About Build: 0.1.8 f5b0aec5; DisplayVersion 0.1.8; driver exit 0`
 - `OBSERVATION T039 v0.1.8: 75ed1bd4904529000e47b6e09a2a69f43b8ad6d265424626b3685748f8daa9e5; 34 of 34; driver exit 0`
 
-### v0.1.9 pre-tag verification (open)
+### v0.1.9 pre-tag verification (2026-12-29, dry-run merge 49ad0269)
 
-- User decision 2026-12-27: the code may go to the temporary public branch `release-dry-run`, to build the installer. The branch is deleted afterwards.
-- This permission does not cover a push to `main`, the tag, or the release. Each needs its own approval of the user.
-- Status 2026-12-28: the dry run has not run. No installer of 0.1.9 from GitHub exists, and no Sandbox run T030 or T039 of it.
+- Source: the gate logs in local scratch (`v019-gate`) and read-only Git commands. This record follows the v0.1.8 record.
+- User decisions: on 2026-12-27, the user allowed the push of the code to the temporary public branch `release-dry-run`. On 2026-12-29, the user started the trial. Neither decision covers a push to `main`, the tag, or the release.
+- Package: app copy of 902692b8, `arbareto.exe` SHA-256 163b9e82…, `arbareto-git.exe` SHA-256 3a2a46bf…. The `arbareto-git.exe` of the dry-run installer has the same SHA-256.
+- Dry-run merge: 49ad0269, the merge of `origin/main` 7b2b7f9c and 945782b9. Its tree equals the tree of 945782b9.
+- Delta since the package: `git diff --name-only 902692b8 49ad0269 -- src src-tauri package.json bun.lock .github` lists nothing. `-- scripts` lists only `scripts/private-paths.ts`. `-- tests` lists test files only.
+- Gate: every functional test is green. Git tests in parallel 4,423 pass. Serial tests 876 pass, 22 skip. Every packaged file is green in the Windows Sandbox at 100 % text size. The 44 WSL files are green on Ubuntu-26.04.
+- `tests/wsl/registration.test.ts` on Ubuntu-24.04 at 49ad0269: 46 pass, 6 skip, 0 fail. `cargo check --locked` in Ubuntu-26.04 at 49ad0269: `EXIT=0`.
+- The user accepted the missed speed and memory budgets on 2026-12-26 and 2026-12-29. The values are in the feature records, among them 013 T102 and 014 T054. 004 T195 ships as an open case (user decision 2026-12-27).
+- Pre-upload checks on 49ad0269: install, typecheck, schemas, groups, and the release check exit 0. Release tests 86 pass, 0 fail. The pre-push scan passed at the push.
+- Read-back 2026-12-29: `main` is 7b2b7f9c. No v0.1.9 ref exists. Immutable releases are on. The environment `release` has a reviewer.
+- Release dry run (2026-12-29): run 52522973390 on 49ad0269. `build` success in 9 min 29 s, `publish` skipped. Runner image `windows-2025-vs2026` 20261213.340.1, as for v0.1.8. `sums.ts verify` exit 0. Archive check `ARCHIVE RESULT EQUAL`: hunspell 721 of 721, hunspell-wasm 51 of 51. The notices file names Bun 1.5.0.
+- Dry-run installer: SHA-256 8d28c5f9…, 67,386,631 bytes. The v0.1.8 dry-run installer had 46,730,777 bytes. `arbareto-git.exe` grew from 117,579,264 to 164,936,704 bytes. The growth came with the first local build on Bun 1.5.0 (T435). No budget sets a limit for these values.
+- Sandbox runs of the dry-run installer, logs in local scratch (`v019-t030-dry`, `v019-t039-dry`, `v019-upgrade-dry`): T030 passed 14 of 14 checks; T039 passed 34 of 34; the upgrade from the v0.1.8 release installer (75ed1bd4…) passed 32 of 32.
+- Update check on the installed programs of the dry-run installer (018 T051, Windows Sandbox): 1 pass, 0 fail. The first start skipped the case, because it used the wrong Sandbox account.
+- The branch `release-dry-run` was deleted after these runs.
+- T026 did not run for 0.1.9, as for the releases since 0.1.6. The Actions dry-run build is the build evidence.
+- Open: the user's approval of the push to `main`, the tag, and the release. After the release: T030 and T039 on the release installer.

@@ -80,6 +80,7 @@ test.each([
   "file:C:/Users/ME/.gitconfig",
   "C:\\Users\\",
   "/home/u/repo",
+  "/home/me/repo",
   "/home/dev/repo/.git/hooks/pre-commit",
   "/home/user/arbareto",
   "/home/./wt",

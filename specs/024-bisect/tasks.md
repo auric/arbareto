@@ -209,7 +209,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Decision 2026-12-11 (budgets, plan.md "Budgets"): the cold time of each SC-007 measure gets at most 2 times its warm median budget. The input response while each run goes uses the 001 SC-005 targets. CPU seconds and process-tree private bytes stay records with no budget, as in 010 D9. A cold or input-response miss stays a failure.
   - Status (2026-12-20): no run. 0.1.8 shipped bisect without the SC-007 measurement. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/bisect-perf.test.ts` exists (86de56b5). No case ran against an app yet. Open: the run on a quiet PC, and the control on an app copy.
-  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`. Mark to updated bar is missed: 2,100.0 ms against 1,000 ms, and cold 5,780.2 ms against 2,000 ms. `readBisect` is missed: 286.6 ms against 150 ms. Each miss waits for the user's decision. The control adds its 2 s to `readBisect`. The records are in plan.md "Budgets".
+  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`. Mark to updated bar is missed: 2,100.0 ms against 1,000 ms, and cold 5,780.2 ms against 2,000 ms. `readBisect` is missed: 286.6 ms against 150 ms. The user accepted each miss on 2026-12-26. The control adds its 2 s to `readBisect`. The records are in plan.md "Budgets".
   - Done 2026-12-26: accepted by the user on 2026-12-26. Mark to updated bar: 2,100.0 ms (1,000 ms), cold 5,780.2 ms (2,000 ms). `readBisect`: 286.6 ms (150 ms). Repair planned after 0.1.9. The control is recorded above.
 
 ## Phase 9: WP7 — WSL (Local: WSL)

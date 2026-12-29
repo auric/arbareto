@@ -172,7 +172,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Done 2026-12-22: the T025 cases and `set_terminal_stores_the_choice_that_read_tool_settings_answers` are green. Control: a missing folder that counts as started turns "each shell refusal gives its code" red. Each file came back by SHA-256.
 - [x] T030 [US2] Implement the menu items, the refusals, and Settings > Tools. Depends on T005, T026, T029.
   - Open 2026-12-11: frontend work is not built.
-  - Status 2026-12-24: the code is built (cd6e3898), and `open-tools.test.tsx` covers it. Open: a control record for the menu items and the refusals. The new refusal texts of plan.md "Texts" wait for the user approval.
+  - Status 2026-12-24: the code is built (cd6e3898), and `open-tools.test.tsx` covers it. Open: a control record for the menu items and the refusals. The new refusal texts of plan.md "Texts" have the user approval of 2026-12-26.
   - Record 2026-12-24: `open-tools.test.tsx` is green (14 pass, 0 fail). Controls: Open in Explorer that sends `openTerminal` turns 4 cases red. A missing program without the Terminal settings action turns 3 cases red. A failed save that counts as saved turns the Settings page case red. Each file came back by SHA-256. Open: the user approval of the refusal texts.
   - Done 2026-12-26: the user approved the refusal texts. The tests and the controls are recorded above.
 
@@ -232,7 +232,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 - [x] T044 [US5] Implement the menu items and status texts. Depends on T005, T042, T043.
   - Open 2026-12-11: frontend work is not built. (closed 2026-12-24)
   - Status 2026-12-24: the menu items and the status texts are built, and the T043 tests cover them. Open: T042, and the user approval of the browser `START_FAILED` text (plan.md "Create pull request").
-  - Status 2026-12-24: the texts without a remote name or a reference also wait for the user approval (plan.md "Create pull request").
+  - Status 2026-12-24: the texts without a remote name or a reference also have the user approval of 2026-12-26 (plan.md "Create pull request").
   - Done 2026-12-26: the user approved the texts of plan.md "Create pull request". T042 is done.
 
 ## Phase 9: User Story 6 — Update check (P2)
@@ -254,7 +254,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Done 2026-12-22: the T047 cases are green, and both T047 controls are red.
 - [x] T049 [P] [US6] Failing DOM tests: Settings > Updates with its note and the local-build reason, the status line notice with Release page and Dismiss, no notice on failure, the About row values (FR-035).
   - Open 2026-12-11: the DOM test file does not exist.
-  - Text requirement 2026-12-11: the Settings > Updates note must say that a change takes effect at the next start. The text needs user approval (plan.md "Texts").
+  - Text requirement 2026-12-11: the Settings > Updates note must say that a change takes effect at the next start. The user approved the text on 2026-12-26 (plan.md "Texts").
   - User decision 2026-12-11: a check that ends without a service result shows "Check failed (NO_RESULT)", never "Not checked" (data-model §4). The `NO_RESULT` code is not in the contract enums yet. Add it to `src/contracts/update-check.ts` and the shell status before or with this task. No user decision blocks T049.
   - Status 2026-12-24: `updates.test.tsx` covers the note, the reason, the notice, the failures, and the About values. Open: the text for the next start, its user approval, the user approval of "Checking…", and the control record.
   - Record 2026-12-24: `updates.test.tsx` is green (19 pass, 0 fail). Control: a local-build checkbox without its reason in the description turns the local-build case red. The file came back by SHA-256. Open: the text for the next start, its user approval, and the user approval of "Checking…".
@@ -307,7 +307,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: correction. `command-log-packaged.test.ts` is green (1 pass) on the app copy of 0795ae82, but it covers only the keys, the copy, and Clear. Open: the 1,000 records with the paint budget, the status refresh, Save as…, and the profile folder check. These parts have no packaged case.
   - Status 2026-12-25: the packaged cases exist (e916a7bf, 7036d684, 6e09b605, 42c1316b). They are green in the Windows Sandbox on app copy `ca00c2d8…`, but not for the paint budget. They cover the keys, the status refresh with 1,000 records, Save as…, and the profile folder. A saved text of 2,462,646 bytes took 727 ms. A control build that drops the first saved row turned both save cases red. The password check has no control of its own.
   - Status 2026-12-25: open: the first paint of 1,000 records within 100 ms on a quiet PC. The Windows Sandbox gave 535 ms cold and 602 ms in the slowest warm run. Its times do not count.
-  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`. The first paint of 1,000 records takes 365.4 ms cold and at most 318.7 ms warm. The budget is 100 ms. This miss waits for the user's decision. The status refresh meets its targets (p95 at most 32 ms, longest task 96 ms). The other cases are green in the Windows Sandbox on this copy (3 pass).
+  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`. The first paint of 1,000 records takes 365.4 ms cold and at most 318.7 ms warm. The budget is 100 ms. The user accepted this miss on 2026-12-26. The status refresh meets its targets (p95 at most 32 ms, longest task 96 ms). The other cases are green in the Windows Sandbox on this copy (3 pass).
   - Done 2026-12-26: accepted by the user on 2026-12-26. The first paint of 1,000 records takes 365.4 ms cold and at most 318.7 ms warm (100 ms). Repair planned after 0.1.9.
 - [x] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
@@ -334,7 +334,7 @@ Note 2026-12-20: the shipped US1 smoke file is `tests/windows/command-log-packag
   - Status 2026-12-25: each row of "Budgets" now has a measurement (96f0b5a9, 42c1316b). The poll read is in `command-log-time.test.ts`. The terminal and Explorer start are in the T052 and T053 cases. The font change and its long tasks are in the T054 case. The update check is in the T051 case of `no-network.test.ts`. That case checks no budget. It prints the time and the long tasks, and only on a preview build.
   - Status 2026-12-25: open: every time on a quiet PC, T053, Windows Terminal, PowerShell 7, and the update check on a preview build. In the Windows Sandbox, the font change took 78 to 86 ms with no long task. Its times do not count.
   - Status 2026-12-26: poll read, append, and heap growth meet the budgets on a quiet PC (T016). Append p95 0.0056 ms, poll read at most 0.0609 ms, heap growth 659,506 bytes.
-  - Status 2026-12-26: on a quiet PC, Git Bash starts within 20 ms (app copy `381ff44a26b4…`). On app copy `ca00c2d8…`, Open in Explorer took at most 387.1 ms against 1 s. The font change took at most 26.9 ms against 100 ms, with no long task. The first paint of the command log is missed (T055) and waits for the user's decision. Open: T053, Windows Terminal, and the update check on a preview build.
+  - Status 2026-12-26: on a quiet PC, Git Bash starts within 20 ms (app copy `381ff44a26b4…`). On app copy `ca00c2d8…`, Open in Explorer took at most 387.1 ms against 1 s. The font change took at most 26.9 ms against 100 ms, with no long task. The first paint of the command log is missed (T055). The user accepted this miss on 2026-12-26. Open: T053, Windows Terminal, and the update check on a preview build.
   - Status 2026-12-26: accepted by the user on 2026-12-26: the first paint of the command log (T055). Repair planned after 0.1.9. Open: T053, Windows Terminal, and the update check on a preview build.
   - Status 2026-12-26: app copy `381ff44a26b4…`, host. PowerShell 7 starts within 57 ms. Open in Explorer takes at most 478.6 ms against 1 s. T053 and T056 are done.
   - Status 2026-12-26: the update check has no time from any build. A local build starts no check. No record of 0.1.8 holds one, and `update-check.ts` changed after 0.1.8. `update-check.test.ts` covers only the 10 s end. Open: Windows Terminal (T052), and the T051 case of `no-network.test.ts` on a preview build of 0.1.9.

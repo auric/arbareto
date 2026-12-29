@@ -26,7 +26,7 @@ The user gave these decisions on 2026-11-25.
 
 ### Session 2026-11-25 (plan)
 
-The plan design and the main-session decisions of 2026-11-25 changed these lines. The user approved the Shift+R key through the defaults list of Session 2026-11-25 (scope), not through a board. Only the texts that boards 1 to 9 show are approved. plan.md D11 lists the approved texts and the texts that wait for the user's review (Session 2026-11-25 (analyze)).
+The plan design and the main-session decisions of 2026-11-25 changed these lines. The user approved the Shift+R key through the defaults list of Session 2026-11-25 (scope), not through a board. The user approved the texts of boards 1 to 9 on 2026-11-25 and every other text on 2026-12-03 (Session 2026-12-03 (texts)). plan.md D11 lists the texts.
 
 - Shift+R opens the action 2 review in the History file list (main-session decision 3). "Action 2 has no key" is gone (Scope Boundaries, User Story 2, FR-028, FR-045, SC-010, Defaults).
 - A renamed file with unstaged changes at its new path refuses action 1 with `unstaged-changes` (main-session decision 6). A new path without an index entry refuses with `not-tracked` (FR-018).

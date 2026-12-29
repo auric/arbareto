@@ -261,7 +261,7 @@ Note 2026-12-20: task IDs T007 to T009 are not used.
   - Status 2026-12-24: `tests/windows/history-nav-perf.test.ts` exists (262164e5). No case ran against an app yet. The two cases of 1,000,000 commits skip until that fixture exists. Open: the fixture, and the run on a quiet PC.
   - Status 2026-12-25: T039 is done. Open: the 1,000,000-commit fixture, and the run on a quiet PC.
   - Status 2026-12-26: the quiet run on the old code missed B1 (11,965 ms against 3,000 ms). 4ff1b033 makes the service part about four times faster, near 3,000 ms (research.md "Observations"). Open: the packaged B1 number on the new app copy, B5 of the find (16 MiB), and the other rows. No waiver exists.
-  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B1 (2,962.8 ms against 3,000 ms), B2, B4, and SC-010 are met. B3 cold (2,607.8 ms against 2,569.6 ms) and B5 are missed. B5: a find adds up to 230.9 MiB against 16 MiB. The first-parent view and the selected scope add up to 221.8 MiB against 128 MiB. Each miss waits for the user's decision. The records are in research.md "Observations".
+  - Status 2026-12-26: quiet PC, app copy `381ff44a26b4…`: B1 (2,962.8 ms against 3,000 ms), B2, B4, and SC-010 are met. B3 cold (2,607.8 ms against 2,569.6 ms) and B5 are missed. B5: a find adds up to 230.9 MiB against 16 MiB. The first-parent view and the selected scope add up to 221.8 MiB against 128 MiB. The user accepted each miss on 2026-12-26. The records are in research.md "Observations".
   - Done 2026-12-26: accepted by the user on 2026-12-26. B3 cold: 2,607.8 ms (2,569.6 ms). B5 of a find: up to 230.9 MiB (16 MiB). B5 of the first-parent view: 21.8 MiB (16 MiB) and 221.8 MiB (128 MiB). B5 of the selected scope: 189.0 MiB (128 MiB). Repair planned after 0.1.9.
 - [x] T043 Responsiveness under slow Git: a delayed `rev-parse` and a slow find search keep the window responsive, and Cancel responds within the 001 targets. Depends on T039.
   - Open 2026-12-11: needs a packaged run.
@@ -406,5 +406,5 @@ Gate status: freeze #3 (6660f454) gate found no 019 red (`history-nav-packaged.t
   - Status 2026-12-25: the shared case is red 1 time, green 4 times in the Windows Sandbox, app copy of 1d5cdbef. Later commits changed the app code. Open: the rerun on the final copy, and the open parts above.
   - Status 2026-12-25: the position check of the Author tooltip is green on app copy `ca00c2d8…` (0795ae82, Windows Sandbox build 26100.10251). Open: only the control record.
   - Done 2026-12-25: the control is red. With the tooltip on the top side, the case "UX20f" fails. It came back by SHA-256, and the file was green before the control (21 pass).
-- [x] T062 Ask the user to approve the icon `ListFilterIcon` of "Show only this tag's history" (spec.md FR-051, plan.md). Record the answer and the date. Waits for the user. Target: 0.1.9.
+- [x] T062 Ask the user to approve the icon `ListFilterIcon` of "Show only this tag's history" (spec.md FR-051, plan.md). Record the answer and the date. The user answered on 2026-12-26. Target: 0.1.9.
   - Done 2026-12-26: the user approved `ListFilterIcon`.

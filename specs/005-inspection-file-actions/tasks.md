@@ -482,7 +482,7 @@ description: "Task list for the History Inspection and Commit View File Actions 
 ### Stale reasons of Commit view file actions
 
 - [x] T138 Add Commit view Delete (`file-actions`) and the ignore-save to the stale-reason list. Today they show "Delete did not start: STALE_REVIEW" or a general refusal. The 005 contract names no reason for them. Moved to 0.1.9 (release lead 2026-12-15).
-  - Status (2026-12-22): the code and its cases are merged. Control: no stale text turns the T138 cases of `inspection-delete.test.tsx` and `inspection-ignore.test.tsx` red. Open: the user approves the text, as 010 T025.
+  - Status (2026-12-22): the code and its cases are merged. Control: no stale text turns the T138 cases of `inspection-delete.test.tsx` and `inspection-ignore.test.tsx` red. The user approved the text on 2026-12-26.
   - Done 2026-12-27: the user approved the text on 2026-12-26 (row 246 of the text list for 0.1.9). The code shows exactly that text. The two older texts for changed files and a changed ignore file are the same as in 0.1.8.
 
 ### Post-0.1.8 records (2026-12-20)

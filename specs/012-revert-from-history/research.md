@@ -1474,7 +1474,7 @@ Effect:
 
 ### T098 run (2026-12-03)
 
-Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session does not prove that T098 prevents the B7 misses. T098 changes a B7 measurement condition, and T095 waits for the user's decision. [measured]
+Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session does not prove that T098 prevents the B7 misses. T098 changes a B7 measurement condition, and the user decided T095 on 2026-12-03. [measured]
 
 Superseded (2026-12-03): the user reverted T098 and changed the B7 rule. See R7 "User decisions (2026-12-03)".
 

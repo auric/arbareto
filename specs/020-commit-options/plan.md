@@ -210,7 +210,7 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-template-unset | No commit template is set. |
 | T-template-fixup | A fixup commit uses no message. (approved 2026-12-11) |
 | T-template-repo | This repository sets the template {path} ({scope} settings). Select Start from template to load it. |
-| T-template-relative | The template {path} depends on this repository ({scope} settings). Select Start from template to load it. (new 2026-12-24, needs the user's approval) |
+| T-template-relative | The template {path} depends on this repository ({scope} settings). Select Start from template to load it. (new 2026-12-24, approved by the user on 2026-12-26) |
 | T-template-missing | Arbareto cannot load the template {path}. The file does not exist. |
 | T-template-notfile | Arbareto cannot load the template {path}. It is not a file. |
 | T-template-large | Arbareto cannot load the template {path}. It is larger than 64 KiB. |

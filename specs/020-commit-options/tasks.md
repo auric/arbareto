@@ -249,7 +249,7 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
   - Open (2026-12-11): needs a packaged run.
   - Status 2026-12-20: the file does not exist. B1 to B3 and SC-002 are not verified in 0.1.8 (research.md "Post-release records"). Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/commit-options-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
-  - Status 2026-12-26: quiet PC, app copy `ca00c2d8…`: B1 and B3 are met. B2 is missed: p95 421.5 ms against 150 ms. This miss waits for the user's decision. This task also waits for T040.
+  - Status 2026-12-26: quiet PC, app copy `ca00c2d8…`: B1 and B3 are met. B2 is missed: p95 421.5 ms against 150 ms. The user accepted this miss on 2026-12-26. This task also waits for T040.
   - Status 2026-12-26: accepted by the user on 2026-12-26: B2 has a p95 of 421.5 ms (150 ms), app copy `ca00c2d8…`. Repair planned after 0.1.9. This task waits only for T040.
   - Done 2026-12-26: T040 is done. B1 and B3 are met, and the user accepted the miss of B2 on 2026-12-26.
 
@@ -297,6 +297,6 @@ Moved to 0.1.9 (user decision 2026-12-15): T029, T030, T031.
 **Source**: the UX audit of 2026-12-22 (local scratch ux-audit). The user approved the list UX1 to UX20i on 2026-12-22. A text marked "Draft" is not approved.
 
 - [x] T051 [US2] UX17: when a commit fails while `user.name` or `user.email` is absent, say what is missing. Offer a button to the "User" page of Settings. After the failure, call `readCommitIdentity` (contract Δ4) and use its `Missing` value. Never read the Git message. A complete identity keeps the failure text of today, and Git's output stays visible in each case. Files: `src/frontend/commit/CommitTray.tsx`, `src/frontend/status/OperationStatus.tsx`, and `src/frontend/app/Workbench.tsx`. Drafts: "Git settings have no user email. Set it in Git settings." and the button "Open Git settings". Red test first in `tests/contracts/workbench-commit.test.tsx`: name, email, and both missing; a complete identity; a failed identity read. Spec: FR-036. Plan: D5. Agent: frontend-implementer. Target: 0.1.9. Status (2026-12-22): done. The cases are in `tests/contracts/commit-and-push.test.tsx`. A value that exists and that Git cannot use keeps the present text.
-- [x] T052 Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
-  - Also waits for the user: FR-002 against the code. The spec resets the author override after each commit that Git started. The code keeps it after `failed` (plan.md, author reset decision). The user selects the spec change or the code change.
+- [x] T052 Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. The user answered on 2026-12-26. Target: 0.1.9.
+  - Also decided by the user on 2026-12-26: FR-002 against the code. The spec resets the author override after each commit that Git started. The code keeps it after `failed` (plan.md, author reset decision). The user selected the spec change.
   - Done 2026-12-26: the user approved the waiting texts of plan.md "Texts". The user also selected the spec change for FR-002: the author override stays after `failed`.

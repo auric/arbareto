@@ -284,7 +284,7 @@
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
   - Status (2026-12-20): no run. 0.1.8 shipped 025 without the SC-004 and SC-005 measurements. Target: 0.1.9 (user decision 2026-12-20).
   - Status 2026-12-24: `tests/windows/submodule-manage-perf.test.ts` exists (14a730c3). No case ran against an app yet. Open: the run on a quiet PC.
-  - Status 2026-12-26: quiet PC, app copy `ca00c2d8…`: SC-004 is missed, 1,240 ms cold and 1,178.9 ms warm against 500 ms. This miss waits for the user's decision. SC-005 and the UI stall limit are met. The records are in plan.md "Budgets".
+  - Status 2026-12-26: quiet PC, app copy `ca00c2d8…`: SC-004 is missed, 1,240 ms cold and 1,178.9 ms warm against 500 ms. The user accepted this miss on 2026-12-26. SC-005 and the UI stall limit are met. The records are in plan.md "Budgets".
   - Done 2026-12-26: accepted by the user on 2026-12-26: SC-004 takes 1,240 ms cold and 1,178.9 ms warm (500 ms), app copy `ca00c2d8…`. Repair planned after 0.1.9.
 - [x] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
@@ -342,7 +342,7 @@ Source: the post-release review 2026-12-20 (research.md "Post-release review 202
   - Done (2026-12-22, commit 86b85a79): a refusal with a field gives the focus to that field. A refusal with no field goes to a live region. The DOM case is green, and its control is red.
 - [x] T054 FR-003. Suspicion, not verified (follow-up review 2026-12-20 (local scratch review-0118/followup-B.md)): `run` in `src/frontend/submodules/manage.tsx:101-102` calls `setLines([line])` without a repository check, and `ParentButton` (`Workbench.tsx:3071`) has no busy gate. If the service allows `openRecentRepository` during a run, the outcome line of a submodule shows in the group of the parent. Probe it first. Smallest fix if it holds: skip `setLines` when `target()?.repositoryId !== t.repositoryId`. Target: 0.1.9.
   - Done 2026-12-22: the service refuses another repository with `BUSY`, but a linked worktree opens during a run. The line and the Add panel now stay with their own repository. Controls red: each repository check removed.
-- [x] T055 FR-063. Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. Waits for the user. Target: 0.1.9.
+- [x] T055 FR-063. Ask the user to approve the texts of plan.md "Texts" that wait. Record the answer and the date in each row. The user answered on 2026-12-26. Target: 0.1.9.
   - Done 2026-12-26: the user approved the waiting texts of plan.md "Texts". Each row has the date.
 
 ---

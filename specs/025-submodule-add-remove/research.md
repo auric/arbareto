@@ -75,7 +75,7 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Decision: `git submodule init -- <path>` for an inactive row only.
 - Probe: with `submodule.m1.active=false`, init exited 0 and set `true`. It also writes the URL and the update mode from `.gitmodules`.
 - Refusal: an update mode that 001 FR-049 refuses (`!command`, unknown value) refuses Initialize. Git `submodule-config.c` dies on it.
-- Active rule (spec FR-050, Default, awaiting the user): Git `submodule.c` `is_submodule_active`. The explicit `submodule.<name>.active` value wins. Without it, a set `submodule.active` decides by its pathspecs (`ls-files` matches them). Without both, a `submodule.<name>.url` setting makes the row active. A value that is no boolean refuses `active-value`, because `repo_config_get_bool` dies on it. User decision 2026-12-11 (late batch): approved.
+- Active rule (spec FR-050, default approved by the user on 2026-12-11): Git `submodule.c` `is_submodule_active`. The explicit `submodule.<name>.active` value wins. Without it, a set `submodule.active` decides by its pathspecs (`ls-files` matches them). Without both, a `submodule.<name>.url` setting makes the row active. A value that is no boolean refuses `active-value`, because `repo_config_get_bool` dies on it. User decision 2026-12-11 (late batch): approved.
 - Programs: probe: `submodule init` ran the parent `core.fsmonitor` (parent trust, FR-007) and no submodule program. So Initialize asks no FR-050 confirmation. User decision 2026-12-11 (late batch): approved; plan.md D8 has no Initialize program dialog sentence.
 
 ## R7. Why no separate Deinitialize

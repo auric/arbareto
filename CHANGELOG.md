@@ -54,6 +54,7 @@ A preview release for Windows 11 x64.
 - Settings ▸ Remotes tells you before it saves a URL that needs a Git helper program. Rename and Remove also tell you when another Git configuration level still names the remote as the default push remote.
 - Stage and Unstage are much faster for many files. Cancel also works during the file checks.
 - After Refresh (F5), the lists of remotes and submodules no longer delay the other data that you wait for.
+- The installer is larger (67 MB, before 47 MB), because it contains a newer Bun version.
 
 ### Fixed
 
